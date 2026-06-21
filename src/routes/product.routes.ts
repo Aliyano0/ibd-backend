@@ -1,0 +1,185 @@
+import { Router } from 'express';
+import * as productController from '@controllers/product.controller.js';
+import { authenticate, requireAdmin } from '@middleware/auth.middleware.js';
+import { validateBody, validateQuery } from '@middleware/validate.middleware.js';
+import { uploadMultipleImages } from '@middleware/upload.middleware.js';
+import {
+  createCategorySchema,
+  updateCategorySchema,
+  createProductSchema,
+  updateProductSchema,
+  createVariantSchema,
+  updateVariantSchema,
+  addProductImageSchema,
+  updateProductImageSchema,
+  addSpecificationSchema,
+  updateSpecificationSchema,
+  addInventoryLogSchema,
+  productQuerySchema,
+  categoryQuerySchema,
+} from '@validators/product.validator.js';
+
+const router = Router();
+
+// ============================================
+// CATEGORY ROUTES
+// ============================================
+
+// Public routes
+router.get('/categories', validateQuery(categoryQuerySchema), productController.getCategories);
+router.get('/categories/:id', productController.getCategoryById);
+router.get('/categories/:id/products', productController.getProductsByCategory);
+router.get('/categories/slug/:slug', productController.getCategoryBySlug);
+router.get('/categories/slug/:slug/products', productController.getProductsByCategorySlug);
+
+// Admin-only routes
+router.post(
+  '/categories',
+  authenticate,
+  requireAdmin,
+  validateBody(createCategorySchema),
+  productController.createCategory,
+);
+router.put(
+  '/categories/:id',
+  authenticate,
+  requireAdmin,
+  validateBody(updateCategorySchema),
+  productController.updateCategory,
+);
+router.delete('/categories/:id', authenticate, requireAdmin, productController.deleteCategory);
+
+// ============================================
+// PRODUCT ROUTES
+// ============================================
+
+// Public routes
+router.get('/products', validateQuery(productQuerySchema), productController.getProducts);
+router.get('/products/featured', productController.getFeaturedProducts);
+router.get('/products/new-arrivals', productController.getNewArrivals);
+router.get('/products/:id', productController.getProductById);
+router.get('/products/slug/:slug', productController.getProductBySlug);
+
+// Admin-only routes
+router.post(
+  '/products',
+  authenticate,
+  requireAdmin,
+  validateBody(createProductSchema),
+  productController.createProduct,
+);
+router.put(
+  '/products/:id',
+  authenticate,
+  requireAdmin,
+  validateBody(updateProductSchema),
+  productController.updateProduct,
+);
+router.delete('/products/:id', authenticate, requireAdmin, productController.deleteProduct);
+
+// ============================================
+// PRODUCT VARIANT ROUTES
+// ============================================
+
+// Public route
+router.get('/products/:productId/variants', productController.getVariantsByProduct);
+
+// Admin-only routes
+router.post(
+  '/variants',
+  authenticate,
+  requireAdmin,
+  validateBody(createVariantSchema),
+  productController.createVariant,
+);
+router.put(
+  '/variants/:id',
+  authenticate,
+  requireAdmin,
+  validateBody(updateVariantSchema),
+  productController.updateVariant,
+);
+router.delete('/variants/:id', authenticate, requireAdmin, productController.deleteVariant);
+
+// ============================================
+// PRODUCT IMAGE ROUTES
+// ============================================
+
+// Public route
+router.get('/products/:productId/images', productController.getProductImages);
+
+// Admin-only routes - Cloudinary Image Upload
+router.post(
+  '/products/:id/images',
+  authenticate,
+  requireAdmin,
+  uploadMultipleImages,
+  productController.uploadProductImages,
+);
+
+// Admin-only routes - Manual image URL entry (legacy support)
+router.post(
+  '/images',
+  authenticate,
+  requireAdmin,
+  validateBody(addProductImageSchema),
+  productController.addProductImage,
+);
+router.put(
+  '/images/:id',
+  authenticate,
+  requireAdmin,
+  validateBody(updateProductImageSchema),
+  productController.updateProductImage,
+);
+router.delete('/images/:id', authenticate, requireAdmin, productController.deleteProductImage);
+
+// ============================================
+// PRODUCT SPECIFICATION ROUTES
+// ============================================
+
+// Public route
+router.get('/products/:productId/specifications', productController.getSpecifications);
+
+// Admin-only routes
+router.post(
+  '/specifications',
+  authenticate,
+  requireAdmin,
+  validateBody(addSpecificationSchema),
+  productController.addSpecification,
+);
+router.put(
+  '/specifications/:id',
+  authenticate,
+  requireAdmin,
+  validateBody(updateSpecificationSchema),
+  productController.updateSpecification,
+);
+router.delete(
+  '/specifications/:id',
+  authenticate,
+  requireAdmin,
+  productController.deleteSpecification,
+);
+
+// ============================================
+// INVENTORY LOG ROUTES
+// ============================================
+
+// Admin-only routes
+router.post(
+  '/inventory',
+  authenticate,
+  requireAdmin,
+  validateBody(addInventoryLogSchema),
+  productController.addInventoryLog,
+);
+router.get(
+  '/products/:productId/inventory',
+  authenticate,
+  requireAdmin,
+  productController.getInventoryLogs,
+);
+
+export default router;

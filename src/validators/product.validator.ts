@@ -1,0 +1,180 @@
+import { z } from 'zod';
+
+// Category Validators
+export const createCategorySchema = z.object({
+  name: z.string().min(2, 'Category name must be at least 2 characters'),
+  slug: z
+    .string()
+    .min(2)
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must be lowercase with hyphens only'),
+  description: z.string().optional(),
+  parentId: z.string().optional(),
+  displayOrder: z.number().int().min(0).default(0),
+  isActive: z.boolean().default(true),
+});
+
+export const updateCategorySchema = z.object({
+  name: z.string().min(2).optional(),
+  slug: z
+    .string()
+    .min(2)
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+    .optional(),
+  description: z.string().optional(),
+  parentId: z.string().nullable().optional(),
+  displayOrder: z.number().int().min(0).optional(),
+  isActive: z.boolean().optional(),
+});
+
+// Product Validators
+export const createProductSchema = z.object({
+  name: z.string().min(2, 'Product name must be at least 2 characters'),
+  slug: z
+    .string()
+    .min(2)
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must be lowercase with hyphens only'),
+  description: z.string().optional(),
+  sku: z.string().min(2, 'SKU is required'),
+  categoryId: z.string().min(1, 'Category is required'),
+  price: z.number().positive('Price must be positive'),
+  stockQuantity: z.number().int().min(0).default(0),
+  lowStockThreshold: z.number().int().min(0).default(10),
+  weight: z.number().positive().optional(),
+  dimensions: z
+    .object({
+      length: z.number().positive(),
+      width: z.number().positive(),
+      height: z.number().positive(),
+    })
+    .optional(),
+  isFeatured: z.boolean().default(false),
+  isNewArrival: z.boolean().default(false),
+  locallyManufactured: z.boolean().default(false),
+  isActive: z.boolean().default(true),
+});
+
+export const updateProductSchema = z.object({
+  name: z.string().min(2).optional(),
+  slug: z
+    .string()
+    .min(2)
+    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+    .optional(),
+  description: z.string().optional(),
+  sku: z.string().min(2).optional(),
+  categoryId: z.string().optional(),
+  price: z.number().positive().optional(),
+  stockQuantity: z.number().int().min(0).optional(),
+  lowStockThreshold: z.number().int().min(0).optional(),
+  weight: z.number().positive().optional(),
+  dimensions: z
+    .object({
+      length: z.number().positive(),
+      width: z.number().positive(),
+      height: z.number().positive(),
+    })
+    .optional(),
+  isFeatured: z.boolean().optional(),
+  isNewArrival: z.boolean().optional(),
+  locallyManufactured: z.boolean().optional(),
+  isActive: z.boolean().optional(),
+});
+
+// Product Variant Validators
+export const createVariantSchema = z.object({
+  productId: z.string().min(1, 'Product ID is required'),
+  name: z.string().min(2, 'Variant name is required'),
+  sku: z.string().min(2, 'SKU is required'),
+  price: z.number().positive('Price must be positive'),
+  stockQuantity: z.number().int().min(0).default(0),
+  attributes: z.record(z.string(), z.string()).refine(
+    (val) => Object.keys(val).length > 0,
+    {
+      message: 'At least one attribute is required',
+    },
+  ),
+  isActive: z.boolean().default(true),
+});
+
+export const updateVariantSchema = z.object({
+  name: z.string().min(2).optional(),
+  sku: z.string().min(2).optional(),
+  price: z.number().positive().optional(),
+  stockQuantity: z.number().int().min(0).optional(),
+  attributes: z.record(z.string(), z.string()).optional(),
+  isActive: z.boolean().optional(),
+});
+
+// Product Image Validators
+export const addProductImageSchema = z.object({
+  productId: z.string().min(1, 'Product ID is required'),
+  url: z.string().url('Valid image URL is required'),
+  altText: z.string().optional(),
+  displayOrder: z.number().int().min(0).default(0),
+});
+
+export const updateProductImageSchema = z.object({
+  url: z.string().url().optional(),
+  altText: z.string().optional(),
+  displayOrder: z.number().int().min(0).optional(),
+});
+
+// Product Specification Validators
+export const addSpecificationSchema = z.object({
+  productId: z.string().min(1, 'Product ID is required'),
+  key: z.string().min(1, 'Specification key is required'),
+  value: z.string().min(1, 'Specification value is required'),
+});
+
+export const updateSpecificationSchema = z.object({
+  key: z.string().min(1).optional(),
+  value: z.string().min(1).optional(),
+});
+
+// Inventory Log Validators
+export const addInventoryLogSchema = z.object({
+  productId: z.string().min(1, 'Product ID is required'),
+  type: z.enum(['ADDITION', 'DEDUCTION', 'ADJUSTMENT'], {
+    message: 'Type must be ADDITION, DEDUCTION, or ADJUSTMENT',
+  }),
+  quantity: z.number().int(),
+  reason: z.string().optional(),
+});
+
+// Query Validators
+export const productQuerySchema = z.object({
+  page: z.string().optional().default('1'),
+  limit: z.string().optional().default('10'),
+  categoryId: z.string().optional(),
+  search: z.string().optional(),
+  isFeatured: z.string().optional(),
+  isNewArrival: z.string().optional(),
+  locallyManufactured: z.string().optional(),
+  minPrice: z.string().optional(),
+  maxPrice: z.string().optional(),
+  inStock: z.string().optional(),
+  sortBy: z.string().optional().default('createdAt'),
+  sortOrder: z.enum(['asc', 'desc']).optional().default('desc'),
+});
+
+export const categoryQuerySchema = z.object({
+  page: z.string().optional().default('1'),
+  limit: z.string().optional().default('10'),
+  parentId: z.string().optional(),
+  isActive: z.string().optional(),
+});
+
+// Type exports
+export type CreateCategoryData = z.infer<typeof createCategorySchema>;
+export type UpdateCategoryData = z.infer<typeof updateCategorySchema>;
+export type CreateProductData = z.infer<typeof createProductSchema>;
+export type UpdateProductData = z.infer<typeof updateProductSchema>;
+export type CreateVariantData = z.infer<typeof createVariantSchema>;
+export type UpdateVariantData = z.infer<typeof updateVariantSchema>;
+export type AddProductImageData = z.infer<typeof addProductImageSchema>;
+export type UpdateProductImageData = z.infer<typeof updateProductImageSchema>;
+export type AddSpecificationData = z.infer<typeof addSpecificationSchema>;
+export type UpdateSpecificationData = z.infer<typeof updateSpecificationSchema>;
+export type AddInventoryLogData = z.infer<typeof addInventoryLogSchema>;
+export type ProductQuery = z.infer<typeof productQuerySchema>;
+export type CategoryQuery = z.infer<typeof categoryQuerySchema>;

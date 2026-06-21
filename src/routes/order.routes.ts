@@ -1,0 +1,59 @@
+import { Router } from 'express';
+import * as orderController from '@controllers/order.controller.js';
+import { authenticate, requireAdmin } from '@middleware/auth.middleware.js';
+import { validateBody, validateQuery } from '@middleware/validate.middleware.js';
+import {
+  createOrderSchema,
+  updateOrderStatusSchema,
+  cancelOrderSchema,
+  orderQuerySchema,
+} from '@validators/order.validator.js';
+
+const router = Router();
+
+// ============================================
+// ORDER ROUTES
+// ============================================
+
+// User routes (authenticated)
+router.post(
+  '/orders',
+  authenticate,
+  validateBody(createOrderSchema),
+  orderController.createOrder,
+);
+
+router.get(
+  '/orders',
+  authenticate,
+  validateQuery(orderQuerySchema),
+  orderController.getUserOrders,
+);
+
+router.get('/orders/:orderId', authenticate, orderController.getOrderById);
+
+router.post(
+  '/orders/:orderId/cancel',
+  authenticate,
+  validateBody(cancelOrderSchema),
+  orderController.cancelOrder,
+);
+
+// Admin routes
+router.get(
+  '/admin/orders',
+  authenticate,
+  requireAdmin,
+  validateQuery(orderQuerySchema),
+  orderController.getAllOrders,
+);
+
+router.put(
+  '/admin/orders/:orderId/status',
+  authenticate,
+  requireAdmin,
+  validateBody(updateOrderStatusSchema),
+  orderController.updateOrderStatus,
+);
+
+export default router;

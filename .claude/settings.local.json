@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm run type-check)",
+      "Bash(npm install:*)",
+      "Bash(npm install --save-dev @types/bcryptjs)",
+      "Bash(npx prisma generate)",
+      "Bash(npm run dev)",
+      "Bash(curl:*)",
+      "Bash(jq:*)",
+      "Bash(npx prisma migrate dev --name simplify-order-model)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}

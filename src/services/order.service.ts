@@ -1,0 +1,506 @@
+import { prisma } from '@config/database.js';
+import { BadRequestError, NotFoundError, ForbiddenError } from '@utils/errors.js';
+import type {
+  CreateOrderData,
+  UpdateOrderStatusData,
+  CancelOrderData,
+  OrderQueryData,
+} from '@validators/order.validator.js';
+
+// ============================================
+// ORDER SERVICES
+// ============================================
+
+/**
+ * Create order from user's cart
+ */
+export const createOrder = async (userId: string, data: CreateOrderData) => {
+  // Get user's cart with items
+  const cart = await prisma.cart.findUnique({
+    where: { userId },
+    include: {
+      items: {
+        include: {
+          product: true,
+        },
+      },
+    },
+  });
+
+  if (!cart || cart.items.length === 0) {
+    throw new BadRequestError('Cart is empty');
+  }
+
+  // Validate stock availability and calculate totals
+  let subtotal = 0;
+  const orderItems: Array<{
+    productId: string;
+    variantId: string | null;
+    quantity: number;
+    unitPrice: number;
+    totalPrice: number;
+    productName: string;
+    sku: string;
+  }> = [];
+
+  for (const item of cart.items) {
+    // Check if product is active
+    if (!item.product.isActive) {
+      throw new BadRequestError(`Product "${item.product.name}" is no longer available`);
+    }
+
+    // Get variant if variantId exists
+    let variant = null;
+    if (item.variantId) {
+      variant = await prisma.productVariant.findUnique({
+        where: { id: item.variantId },
+      });
+
+      if (!variant) {
+        throw new NotFoundError('Product variant not found');
+      }
+      if (!variant.isActive) {
+        throw new BadRequestError(`Variant "${variant.name}" is no longer available`);
+      }
+      if (variant.stockQuantity < item.quantity) {
+        throw new BadRequestError(
+          `Insufficient stock for "${item.product.name} - ${variant.name}". Only ${variant.stockQuantity} available`,
+        );
+      }
+    } else {
+      if (item.product.stockQuantity < item.quantity) {
+        throw new BadRequestError(
+          `Insufficient stock for "${item.product.name}". Only ${item.product.stockQuantity} available`,
+        );
+      }
+    }
+
+    // Use current price (price at time of order)
+    const price = variant ? variant.price : item.product.price;
+    const unitPrice = Number(price);
+    const totalPrice = unitPrice * item.quantity;
+    subtotal += totalPrice;
+
+    orderItems.push({
+      productId: item.productId,
+      variantId: item.variantId,
+      quantity: item.quantity,
+      unitPrice,
+      totalPrice,
+      productName: item.product.name,
+      sku: variant ? variant.sku : item.product.sku,
+    });
+  }
+
+  // Use billing address same as shipping if specified
+  const billingAddress =
+    data.sameAsShipping || !data.billingAddress ? data.shippingAddress : data.billingAddress;
+
+  // Create order in transaction
+  const order = await prisma.$transaction(async (tx) => {
+    // Create order
+    const newOrder = await tx.order.create({
+      data: {
+        userId,
+        status: 'PENDING',
+        paymentMethod: data.paymentMethod,
+        paymentStatus: 'PENDING',
+        subtotal,
+        total: subtotal, // For now, no tax or shipping
+        shippingAddress: JSON.stringify(data.shippingAddress),
+        billingAddress: JSON.stringify(billingAddress),
+        notes: data.notes ?? null,
+        items: {
+          create: orderItems,
+        },
+      },
+      include: {
+        items: {
+          include: {
+            product: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+                images: {
+                  take: 1,
+                  orderBy: { displayOrder: 'asc' },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    // Reduce stock for each item
+    for (const item of cart.items) {
+      if (item.variantId) {
+        await tx.productVariant.update({
+          where: { id: item.variantId },
+          data: {
+            stockQuantity: {
+              decrement: item.quantity,
+            },
+          },
+        });
+      } else {
+        await tx.product.update({
+          where: { id: item.productId },
+          data: {
+            stockQuantity: {
+              decrement: item.quantity,
+            },
+          },
+        });
+      }
+    }
+
+    // Clear cart
+    await tx.cartItem.deleteMany({
+      where: { cartId: cart.id },
+    });
+
+    return newOrder;
+  });
+
+  // Parse addresses back to objects for response
+  return {
+    ...order,
+    shippingAddress: JSON.parse(order.shippingAddress as string),
+    billingAddress: JSON.parse(order.billingAddress as string),
+  };
+};
+
+/**
+ * Get user's orders
+ */
+export const getUserOrders = async (userId: string, query: OrderQueryData) => {
+  const { page = 1, limit = 10, status, sortBy = 'createdAt', sortOrder = 'desc' } = query;
+  const pageNum = Number(page);
+  const limitNum = Number(limit);
+  const skip = (pageNum - 1) * limitNum;
+
+  const where: any = { userId };
+
+  if (status) {
+    where.status = status;
+  }
+
+  const [orders, total] = await Promise.all([
+    prisma.order.findMany({
+      where,
+      include: {
+        items: {
+          include: {
+            product: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+                images: {
+                  take: 1,
+                  orderBy: { displayOrder: 'asc' },
+                },
+              },
+            },
+          },
+        },
+      },
+      orderBy: { [sortBy]: sortOrder },
+      skip,
+      take: limitNum,
+    }),
+    prisma.order.count({ where }),
+  ]);
+
+  // Parse addresses
+  const ordersWithParsedAddresses = orders.map((order) => ({
+    ...order,
+    shippingAddress: JSON.parse(order.shippingAddress as string),
+    billingAddress: JSON.parse(order.billingAddress as string),
+  }));
+
+  return {
+    orders: ordersWithParsedAddresses,
+    pagination: {
+      total,
+      page: pageNum,
+      limit: limitNum,
+      totalPages: Math.ceil(total / limitNum),
+    },
+  };
+};
+
+/**
+ * Get all orders (admin only)
+ */
+export const getAllOrders = async (query: OrderQueryData) => {
+  const { page = 1, limit = 10, status, userId, startDate, endDate, sortBy = 'createdAt', sortOrder = 'desc' } = query;
+  const pageNum = Number(page);
+  const limitNum = Number(limit);
+  const skip = (pageNum - 1) * limitNum;
+
+  const where: any = {};
+
+  if (status) {
+    where.status = status;
+  }
+
+  if (userId) {
+    where.userId = userId;
+  }
+
+  if (startDate || endDate) {
+    where.createdAt = {};
+    if (startDate) {
+      where.createdAt.gte = startDate;
+    }
+    if (endDate) {
+      where.createdAt.lte = endDate;
+    }
+  }
+
+  const [orders, total] = await Promise.all([
+    prisma.order.findMany({
+      where,
+      include: {
+        user: {
+          select: {
+            id: true,
+            email: true,
+            fullName: true,
+          },
+        },
+        items: {
+          include: {
+            product: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+                images: {
+                  take: 1,
+                  orderBy: { displayOrder: 'asc' },
+                },
+              },
+            },
+          },
+        },
+      },
+      orderBy: { [sortBy]: sortOrder },
+      skip,
+      take: limitNum,
+    }),
+    prisma.order.count({ where }),
+  ]);
+
+  // Parse addresses
+  const ordersWithParsedAddresses = orders.map((order) => ({
+    ...order,
+    shippingAddress: JSON.parse(order.shippingAddress as string),
+    billingAddress: JSON.parse(order.billingAddress as string),
+  }));
+
+  return {
+    orders: ordersWithParsedAddresses,
+    pagination: {
+      total,
+      page: pageNum,
+      limit: limitNum,
+      totalPages: Math.ceil(total / limitNum),
+    },
+  };
+};
+
+/**
+ * Get order by ID
+ */
+export const getOrderById = async (orderId: string, userId?: string, isAdmin = false) => {
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    include: {
+      user: {
+        select: {
+          id: true,
+          email: true,
+          fullName: true,
+          phoneNumber: true,
+        },
+      },
+      items: {
+        include: {
+          product: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+              sku: true,
+              images: {
+                take: 1,
+                orderBy: { displayOrder: 'asc' },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!order) {
+    throw new NotFoundError('Order not found');
+  }
+
+  // Check authorization (users can only view their own orders)
+  if (!isAdmin && order.userId !== userId) {
+    throw new ForbiddenError('You do not have permission to view this order');
+  }
+
+  // Parse addresses
+  return {
+    ...order,
+    shippingAddress: JSON.parse(order.shippingAddress as string),
+    billingAddress: JSON.parse(order.billingAddress as string),
+  };
+};
+
+/**
+ * Update order status (admin only)
+ */
+export const updateOrderStatus = async (orderId: string, data: UpdateOrderStatusData) => {
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+  });
+
+  if (!order) {
+    throw new NotFoundError('Order not found');
+  }
+
+  // Validate status transition
+  if (order.status === 'DELIVERED' || order.status === 'CANCELLED' || order.status === 'REFUNDED') {
+    throw new BadRequestError(`Cannot update order with status ${order.status}`);
+  }
+
+  const updatedOrder = await prisma.order.update({
+    where: { id: orderId },
+    data: {
+      status: data.status,
+      adminNotes: data.notes ?? null,
+    },
+    include: {
+      user: {
+        select: {
+          id: true,
+          email: true,
+          fullName: true,
+        },
+      },
+      items: {
+        include: {
+          product: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  // Parse addresses
+  return {
+    ...updatedOrder,
+    shippingAddress: JSON.parse(updatedOrder.shippingAddress as string),
+    billingAddress: JSON.parse(updatedOrder.billingAddress as string),
+  };
+};
+
+/**
+ * Cancel order
+ */
+export const cancelOrder = async (orderId: string, userId: string, data: CancelOrderData, isAdmin = false) => {
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    include: {
+      items: true,
+    },
+  });
+
+  if (!order) {
+    throw new NotFoundError('Order not found');
+  }
+
+  // Check authorization
+  if (!isAdmin && order.userId !== userId) {
+    throw new ForbiddenError('You do not have permission to cancel this order');
+  }
+
+  // Validate order can be cancelled
+  if (order.status === 'DELIVERED' || order.status === 'CANCELLED' || order.status === 'REFUNDED') {
+    throw new BadRequestError(`Cannot cancel order with status ${order.status}`);
+  }
+
+  if (!isAdmin && (order.status === 'SHIPPED' || order.status === 'PROCESSING')) {
+    throw new BadRequestError('Please contact support to cancel shipped or processing orders');
+  }
+
+  // Cancel order and restore stock
+  const cancelledOrder = await prisma.$transaction(async (tx) => {
+    // Update order status
+    const updated = await tx.order.update({
+      where: { id: orderId },
+      data: {
+        status: 'CANCELLED',
+        cancelReason: data.reason,
+        cancelledAt: new Date(),
+      },
+      include: {
+        items: {
+          include: {
+            product: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    // Restore stock for each item
+    for (const item of order.items) {
+      if (item.variantId) {
+        await tx.productVariant.update({
+          where: { id: item.variantId },
+          data: {
+            stockQuantity: {
+              increment: item.quantity,
+            },
+          },
+        });
+      } else {
+        await tx.product.update({
+          where: { id: item.productId },
+          data: {
+            stockQuantity: {
+              increment: item.quantity,
+            },
+          },
+        });
+      }
+    }
+
+    return updated;
+  });
+
+  // Parse addresses
+  return {
+    ...cancelledOrder,
+    shippingAddress: JSON.parse(cancelledOrder.shippingAddress as string),
+    billingAddress: JSON.parse(cancelledOrder.billingAddress as string),
+  };
+};
