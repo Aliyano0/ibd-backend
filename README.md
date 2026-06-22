@@ -1,92 +1,107 @@
-# Iqbal Book Depot Backend
+---
+title: IBD Backend API
+emoji: 📚
+colorFrom: blue
+colorTo: green
+sdk: docker
+app_port: 5000
+pinned: false
+license: mit
+---
 
-Backend API for Iqbal Book Depot e-commerce platform.
+# Iqbal Book Depot - Backend API
+
+Backend API for Iqbal Book Depot e-commerce platform running on Hugging Face Spaces.
+
+## Features
+
+- ✅ RESTful API with Express.js
+- ✅ PostgreSQL database with Prisma ORM
+- ✅ JWT authentication with refresh tokens
+- ✅ Email verification system
+- ✅ File upload with Cloudinary
+- ✅ Role-based access control (User/Admin)
+- ✅ Product catalog management
+- ✅ Shopping cart and orders
+- ✅ Payment processing (COD, Bank Transfer)
+
+## API Endpoints
+
+Once deployed, the API will be available at: `https://your-space-name.hf.space/api/v1`
+
+**Main Endpoints:**
+- Health Check: `/api/v1/health`
+- API Version: `/api/v1`
+- Authentication: `/api/v1/auth/*`
+- Products: `/api/v1/products`
+- Cart: `/api/v1/cart`
+- Orders: `/api/v1/orders`
+- Admin: `/api/v1/admin/*`
+
+## Environment Variables Required
+
+Configure these in your Hugging Face Space Settings → Variables:
+
+**Required:**
+- `DATABASE_URL` - Neon PostgreSQL connection string
+- `DIRECT_URL` - Neon direct connection string
+- `JWT_SECRET` - JWT signing secret (min 32 chars)
+- `JWT_REFRESH_SECRET` - Refresh token secret (min 32 chars)
+
+**Email (Recommended):**
+- `EMAIL_HOST` - SMTP host (e.g., smtp.gmail.com)
+- `EMAIL_PORT` - SMTP port (e.g., 587)
+- `EMAIL_SECURE` - false for TLS
+- `EMAIL_USER` - SMTP username
+- `EMAIL_PASSWORD` - SMTP password/app password
+- `EMAIL_FROM` - From email address
+
+**File Upload (Recommended):**
+- `CLOUDINARY_CLOUD_NAME` - Cloudinary cloud name
+- `CLOUDINARY_API_KEY` - Cloudinary API key
+- `CLOUDINARY_API_SECRET` - Cloudinary API secret
+
+**Optional:**
+- `FRONTEND_URL` - Frontend URL for CORS (default: http://localhost:3000)
+- `PORT` - Server port (default: 5000, must match app_port above)
+- `NODE_ENV` - Environment (default: production)
+- `LOG_LEVEL` - Logging level (default: info)
 
 ## Tech Stack
 
-- **Runtime:** Node.js 22.x LTS
-- **Language:** TypeScript 6.0.3
+- **Runtime:** Node.js 20 Alpine
 - **Framework:** Express.js 5.2.1
-- **Database:** Neon PostgreSQL (Serverless)
+- **Database:** PostgreSQL (Neon Serverless)
 - **ORM:** Prisma 7.8.0
-- **Authentication:** Better-auth 1.6.11 + JWT
+- **Authentication:** JWT with httpOnly cookies
 - **Validation:** Zod 4.4.3
+- **File Storage:** Cloudinary
+- **Email:** Nodemailer (SMTP)
 
-## Getting Started
+## Deployment on Hugging Face Spaces
 
-### Prerequisites
+See [HUGGINGFACE_DEPLOYMENT.md](./HUGGINGFACE_DEPLOYMENT.md) for detailed deployment instructions.
 
-- Node.js 22.x or higher
-- npm or pnpm
-- Neon PostgreSQL database
+## Local Development
 
-### Installation
-
-1. Clone the repository
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-
-3. Set up environment variables:
-   ```bash
-   cp .env.example .env
-   ```
-   Then edit `.env` with your actual values.
-
-4. Set up Prisma:
-   ```bash
-   npm run prisma:generate
-   npm run prisma:migrate
-   ```
-
-5. Start development server:
-   ```bash
-   npm run dev
-   ```
-
-The server will start at `http://localhost:5000`
-
-## Available Scripts
-
-- `npm run dev` - Start development server with hot reload
-- `npm run build` - Build for production
-- `npm run start` - Start production server
-- `npm run test` - Run tests
-- `npm run lint` - Check code quality
-- `npm run format` - Format code
-
-See `package.json` for all available scripts.
-
-## API Documentation
-
-API is available at: `http://localhost:5000/api/v1`
-
-Health check: `http://localhost:5000/api/v1/health`
-
-Detailed API documentation: See [FRONTEND_API_GUIDE.md](./FRONTEND_API_GUIDE.md)
-
-## Project Structure
-
-```
-src/
-├── config/         # Configuration files
-├── controllers/    # Request handlers
-├── services/       # Business logic
-├── middleware/     # Express middleware
-├── routes/         # Route definitions
-├── utils/          # Utility functions
-├── validators/     # Zod schemas
-├── types/          # TypeScript types
-├── jobs/           # Background jobs
-├── app.ts          # Express app
-└── server.ts       # Server entry point
+For local development with Docker:
+```bash
+./docker-run.sh
 ```
 
-## Environment Variables
+See [DOCKER.md](./DOCKER.md) for complete Docker documentation.
 
-See `.env.example` for all required environment variables.
+## Documentation
+
+- [API Documentation](./FRONTEND_API_GUIDE.md)
+- [Docker Setup](./DOCKER.md)
+- [Hugging Face Deployment](./HUGGINGFACE_DEPLOYMENT.md)
+- [Specifications](./spec/)
+
+## Support
+
+For issues or questions, please check the documentation or open an issue.
 
 ## License
 
-ISC
+MIT License

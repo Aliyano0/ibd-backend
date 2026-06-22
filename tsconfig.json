@@ -56,7 +56,7 @@
     "ignoreDeprecations": "6.0",
 
     // Path Aliases
-    // "baseUrl": ".",
+    "baseUrl": ".",
     "paths": {
       "@/*": ["./*"],
       "@config/*": ["./src/config/*"],

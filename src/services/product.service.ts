@@ -273,16 +273,21 @@ export const deleteCategory = async (id: string) => {
   }
 
   if (category._count.children > 0) {
-    throw new BadRequestError('Cannot delete category with subcategories');
+    throw new BadRequestError('Cannot delete category with subcategories. Please delete or move subcategories first.');
   }
 
-  if (category._count.products > 0) {
-    throw new BadRequestError('Cannot delete category with products');
-  }
+  // Soft delete: set isActive to false instead of deleting
+  // This preserves product relationships and prevents foreign key constraint violations
+  await prisma.category.update({
+    where: { id },
+    data: { isActive: false }
+  });
 
-  await prisma.category.delete({ where: { id } });
-
-  return { message: 'Category deleted successfully' };
+  return {
+    message: 'Category deleted successfully',
+    softDelete: true,
+    affectedProducts: category._count.products
+  };
 };
 
 // ============================================
@@ -571,15 +576,28 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
 };
 
 export const deleteProduct = async (id: string) => {
-  const product = await prisma.product.findUnique({ where: { id } });
+  const product = await prisma.product.findUnique({
+    where: { id },
+    include: {
+      orderItems: true,
+    }
+  });
 
   if (!product) {
     throw new NotFoundError('Product not found');
   }
 
-  await prisma.product.delete({ where: { id } });
+  // Soft delete: set isActive to false instead of deleting
+  // This preserves order history and referential integrity
+  await prisma.product.update({
+    where: { id },
+    data: { isActive: false }
+  });
 
-  return { message: 'Product deleted successfully' };
+  return {
+    message: 'Product deleted successfully',
+    softDelete: true
+  };
 };
 
 // ============================================

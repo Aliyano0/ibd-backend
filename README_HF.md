@@ -1,0 +1,107 @@
+---
+title: IBD Backend API
+emoji: 📚
+colorFrom: blue
+colorTo: green
+sdk: docker
+app_port: 5000
+pinned: false
+license: mit
+---
+
+# Iqbal Book Depot - Backend API
+
+Backend API for Iqbal Book Depot e-commerce platform running on Hugging Face Spaces.
+
+## Features
+
+- ✅ RESTful API with Express.js
+- ✅ PostgreSQL database with Prisma ORM
+- ✅ JWT authentication with refresh tokens
+- ✅ Email verification system
+- ✅ File upload with Cloudinary
+- ✅ Role-based access control (User/Admin)
+- ✅ Product catalog management
+- ✅ Shopping cart and orders
+- ✅ Payment processing (COD, Bank Transfer)
+
+## API Endpoints
+
+Once deployed, the API will be available at: `https://your-space-name.hf.space/api/v1`
+
+**Main Endpoints:**
+- Health Check: `/api/v1/health`
+- API Version: `/api/v1`
+- Authentication: `/api/v1/auth/*`
+- Products: `/api/v1/products`
+- Cart: `/api/v1/cart`
+- Orders: `/api/v1/orders`
+- Admin: `/api/v1/admin/*`
+
+## Environment Variables Required
+
+Configure these in your Hugging Face Space Settings → Variables:
+
+**Required:**
+- `DATABASE_URL` - Neon PostgreSQL connection string
+- `DIRECT_URL` - Neon direct connection string
+- `JWT_SECRET` - JWT signing secret (min 32 chars)
+- `JWT_REFRESH_SECRET` - Refresh token secret (min 32 chars)
+
+**Email (Recommended):**
+- `EMAIL_HOST` - SMTP host (e.g., smtp.gmail.com)
+- `EMAIL_PORT` - SMTP port (e.g., 587)
+- `EMAIL_SECURE` - false for TLS
+- `EMAIL_USER` - SMTP username
+- `EMAIL_PASSWORD` - SMTP password/app password
+- `EMAIL_FROM` - From email address
+
+**File Upload (Recommended):**
+- `CLOUDINARY_CLOUD_NAME` - Cloudinary cloud name
+- `CLOUDINARY_API_KEY` - Cloudinary API key
+- `CLOUDINARY_API_SECRET` - Cloudinary API secret
+
+**Optional:**
+- `FRONTEND_URL` - Frontend URL for CORS (default: http://localhost:3000)
+- `PORT` - Server port (default: 5000, must match app_port above)
+- `NODE_ENV` - Environment (default: production)
+- `LOG_LEVEL` - Logging level (default: info)
+
+## Tech Stack
+
+- **Runtime:** Node.js 20 Alpine
+- **Framework:** Express.js 5.2.1
+- **Database:** PostgreSQL (Neon Serverless)
+- **ORM:** Prisma 7.8.0
+- **Authentication:** JWT with httpOnly cookies
+- **Validation:** Zod 4.4.3
+- **File Storage:** Cloudinary
+- **Email:** Nodemailer (SMTP)
+
+## Deployment on Hugging Face Spaces
+
+See [HUGGINGFACE_DEPLOYMENT.md](./HUGGINGFACE_DEPLOYMENT.md) for detailed deployment instructions.
+
+## Local Development
+
+For local development with Docker:
+```bash
+./docker-run.sh
+```
+
+See [DOCKER.md](./DOCKER.md) for complete Docker documentation.
+
+## Documentation
+
+- [API Documentation](./FRONTEND_API_GUIDE.md)
+- [Docker Setup](./DOCKER.md)
+- [Hugging Face Deployment](./HUGGINGFACE_DEPLOYMENT.md)
+- [Specifications](./spec/)
+
+## Support
+
+For issues or questions, please check the documentation or open an issue.
+
+## License
+
+MIT License

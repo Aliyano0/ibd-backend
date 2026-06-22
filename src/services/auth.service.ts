@@ -14,6 +14,11 @@ import {
   NotFoundError,
 } from '@utils/errors.js';
 import type { AuthUser } from '@/src/types/express.js';
+import {
+  sendVerificationEmail,
+  sendPasswordResetEmail,
+  sendWelcomeEmail,
+} from '@services/email.service.js';
 
 const BCRYPT_ROUNDS = 12;
 const VERIFICATION_TOKEN_EXPIRY = 24 * 60 * 60 * 1000; // 24 hours
@@ -149,8 +154,8 @@ export const register = async (data: RegisterData) => {
     },
   });
 
-  // TODO: Send verification email
-  // await sendVerificationEmail(user.email, verificationToken);
+  // Send verification email
+  await sendVerificationEmail(user.email, verificationToken);
 
   return {
     user: {
@@ -187,7 +192,7 @@ export const verifyEmail = async (token: string) => {
   }
 
   // Update user email verification status
-  await prisma.user.update({
+  const updatedUser = await prisma.user.update({
     where: { id: verificationToken.userId },
     data: { emailVerified: true },
   });
@@ -196,6 +201,9 @@ export const verifyEmail = async (token: string) => {
   await prisma.verificationToken.delete({
     where: { id: verificationToken.id },
   });
+
+  // Send welcome email
+  await sendWelcomeEmail(updatedUser.email, updatedUser.fullName);
 
   return {
     message: 'Email verified successfully. You can now log in.',
@@ -235,8 +243,8 @@ export const resendVerificationEmail = async (email: string) => {
     },
   });
 
-  // TODO: Send verification email
-  // await sendVerificationEmail(user.email, verificationToken);
+  // Send verification email
+  await sendVerificationEmail(user.email, verificationToken);
 
   return {
     message: 'Verification email sent. Please check your inbox.',
@@ -444,8 +452,8 @@ export const requestPasswordReset = async (email: string) => {
     },
   });
 
-  // TODO: Send password reset email
-  // await sendPasswordResetEmail(user.email, resetToken);
+  // Send password reset email
+  await sendPasswordResetEmail(user.email, resetToken);
 
   return {
     message: 'If an account exists with this email, a password reset link has been sent.',

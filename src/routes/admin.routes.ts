@@ -18,6 +18,8 @@ import {
   createProductSchema,
   updateProductSchema,
   addInventoryLogSchema,
+  createCategorySchema,
+  updateCategorySchema,
 } from '@validators/product.validator.js';
 
 const router = Router();
@@ -98,5 +100,26 @@ router.post(
 
 // Get inventory logs for a product
 router.get('/products/:productId/inventory', productController.getInventoryLogs);
+
+// ============================================
+// CATEGORY MANAGEMENT (ADMIN ONLY)
+// ============================================
+
+// Create category
+router.post(
+  '/categories',
+  validateBody(createCategorySchema),
+  productController.createCategory
+);
+
+// Update category
+router.put(
+  '/categories/:id',
+  validateBody(updateCategorySchema),
+  productController.updateCategory
+);
+
+// Delete category
+router.delete('/categories/:id', productController.deleteCategory);
 
 export default router;
