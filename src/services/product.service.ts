@@ -398,8 +398,30 @@ export const getProducts = async (query: ProductQuery) => {
     where.stockQuantity = { gt: 0 };
   }
 
-  const orderBy: any = {};
-  orderBy[query.sortBy || 'createdAt'] = query.sortOrder || 'desc';
+  // Map sort options to Prisma orderBy
+  let orderBy: any = { createdAt: 'desc' }; // default
+
+  if (query.sortBy) {
+    switch (query.sortBy) {
+      case 'price_asc':
+        orderBy = { price: 'asc' };
+        break;
+      case 'price_desc':
+        orderBy = { price: 'desc' };
+        break;
+      case 'newest':
+        orderBy = { createdAt: 'desc' };
+        break;
+      case 'popular':
+        orderBy = { totalReviews: 'desc' };
+        break;
+      case 'rating':
+        orderBy = { averageRating: 'desc' };
+        break;
+      default:
+        orderBy = { createdAt: 'desc' };
+    }
+  }
 
   const [products, total] = await Promise.all([
     prisma.product.findMany({

@@ -422,7 +422,7 @@ export const getProductsByCategory = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const categoryId = getStringParam(req.params.categoryId, 'category ID');
+    const categoryId = getStringParam(req.params.id, 'category ID');
     const page = parseInt(req.query.page as string) || 1;
     const limit = parseInt(req.query.limit as string) || 20;
     const result = await productService.getProductsByCategory(categoryId, page, limit);
