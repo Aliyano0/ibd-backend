@@ -1,20 +1,39 @@
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import pg from 'pg';
 import logger from '@utils/logger.js';
 
 /**
  * Prisma Client Singleton
- * Uses DIRECT_URL for standard PostgreSQL connections (no WebSocket required)
+ * Uses PostgreSQL adapter for standard connections (no WebSocket required)
  */
 class DatabaseClient {
   private static instance: PrismaClient | null = null;
+  private static pool: pg.Pool | null = null;
+  private static connecting = false;
+  private static connected = false;
 
   private constructor() {
     // Private constructor to prevent direct instantiation
   }
 
-  public static getInstance(): PrismaClient {
-    if (!DatabaseClient.instance) {
+  public static async connect(): Promise<PrismaClient> {
+    if (this.instance && this.connected) {
+      return this.instance;
+    }
+
+    if (this.connecting) {
+      // Wait for existing connection attempt
+      while (this.connecting) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      if (this.instance) return this.instance;
+    }
+
+    this.connecting = true;
+
+    try {
       // Use DIRECT_URL for standard PostgreSQL, fallback to DATABASE_URL
       const databaseUrl = process.env.DIRECT_URL || process.env.DATABASE_URL;
       if (!databaseUrl) {
@@ -28,40 +47,81 @@ class DatabaseClient {
         usingDirectUrl: !!process.env.DIRECT_URL,
       });
 
-      // Create Prisma Client (uses DIRECT_URL from prisma.config.ts)
-      DatabaseClient.instance = new PrismaClient({
+      // Create PostgreSQL connection pool
+      this.pool = new pg.Pool({ connectionString: databaseUrl });
+
+      // Create PostgreSQL adapter
+      const adapter = new PrismaPg(this.pool);
+
+      // Create Prisma Client with PostgreSQL adapter
+      this.instance = new PrismaClient({
+        adapter,
         log: process.env.NODE_ENV === 'development'
           ? ['query', 'info', 'warn', 'error']
-          : ['error'],
+          : ['error', 'warn'],
       });
 
-      // Test connection on startup
-      DatabaseClient.instance.$connect()
-        .then(() => {
-          logger.info('✅ Database connected successfully');
-        })
-        .catch((error: unknown) => {
-          logger.error('❌ Database connection failed:', error);
-          process.exit(1);
-        });
-    }
+      // Connect with timeout
+      await Promise.race([
+        this.instance.$connect(),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('Database connection timeout after 30s')), 30000)
+        ),
+      ]);
 
-    return DatabaseClient.instance;
+      this.connected = true;
+      logger.info('✅ Database connected successfully');
+
+      return this.instance;
+    } catch (error: unknown) {
+      logger.error('❌ Database connection failed:', {
+        error: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined,
+      });
+
+      // Clean up failed instance
+      if (this.instance) {
+        await this.instance.$disconnect().catch(() => {});
+        this.instance = null;
+      }
+      if (this.pool) {
+        await this.pool.end().catch(() => {});
+        this.pool = null;
+      }
+
+      throw error;
+    } finally {
+      this.connecting = false;
+    }
+  }
+
+  public static getInstance(): PrismaClient {
+    if (!this.instance || !this.connected) {
+      throw new Error('Database not connected. Call connect() first.');
+    }
+    return this.instance;
   }
 
   public static async disconnect(): Promise<void> {
-    if (DatabaseClient.instance) {
-      await DatabaseClient.instance.$disconnect();
-      DatabaseClient.instance = null;
+    if (this.instance) {
+      await this.instance.$disconnect();
+      this.instance = null;
+      this.connected = false;
       logger.info('Database disconnected');
+    }
+    if (this.pool) {
+      await this.pool.end();
+      this.pool = null;
     }
   }
 }
 
-// Export singleton instance
-export const prisma = DatabaseClient.getInstance();
+// Export class for connection management in server.ts
+export default DatabaseClient;
 
-// Graceful shutdown handler
-process.on('beforeExit', async () => {
-  await DatabaseClient.disconnect();
+// Export prisma instance - will be initialized when connect() is called
+export const prisma = new Proxy({} as PrismaClient, {
+  get(_, prop) {
+    return DatabaseClient.getInstance()[prop as keyof PrismaClient];
+  },
 });

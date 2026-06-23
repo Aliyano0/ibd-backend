@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { createApp } from './app.js';
 import logger from '@utils/logger.js';
 import { APP_CONFIG } from '@utils/constants.js';
+import DatabaseClient from '@config/database.js';
 
 const PORT = process.env.PORT || 5000;
 const NODE_ENV = process.env.NODE_ENV || 'development';
@@ -9,8 +10,13 @@ const NODE_ENV = process.env.NODE_ENV || 'development';
 /**
  * Start the server
  */
-const startServer = (): void => {
+const startServer = async (): Promise<void> => {
   try {
+    // Connect to database first
+    logger.info('Starting application...');
+    await DatabaseClient.connect();
+
+    // Create Express app after database is connected
     const app = createApp();
 
     const server = app.listen(PORT, () => {
