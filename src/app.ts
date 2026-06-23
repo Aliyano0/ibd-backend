@@ -43,9 +43,25 @@ export const createApp = (): Express => {
   // Security middleware
   app.use(helmet());
 
-  // CORS configuration
+  // CORS configuration - Support multiple origins
+  const allowedOrigins = [
+    'http://localhost:3000',
+    'http://localhost:3001',
+    'https://ibd-frontend-tau.vercel.app',
+    process.env.FRONTEND_URL, // Allow custom frontend URL from env
+  ].filter(Boolean); // Remove undefined values
+
   const corsOptions = {
-    origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+    origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
+      // Allow requests with no origin (mobile apps, Postman, etc.)
+      if (!origin) return callback(null, true);
+
+      if (allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error('Not allowed by CORS'));
+      }
+    },
     credentials: true,
     optionsSuccessStatus: 200,
   };
