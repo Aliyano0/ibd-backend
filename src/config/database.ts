@@ -1,11 +1,10 @@
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
-import { PrismaNeon } from '@prisma/adapter-neon';
 import logger from '@utils/logger.js';
 
 /**
- * Prisma Client Singleton with Neon Adapter
- * For Prisma 7 with Neon serverless database
+ * Prisma Client Singleton
+ * Uses DIRECT_URL for standard PostgreSQL connections (no WebSocket required)
  */
 class DatabaseClient {
   private static instance: PrismaClient | null = null;
@@ -16,24 +15,21 @@ class DatabaseClient {
 
   public static getInstance(): PrismaClient {
     if (!DatabaseClient.instance) {
-      // Verify DATABASE_URL is set
-      const databaseUrl = process.env.DATABASE_URL;
+      // Use DIRECT_URL for standard PostgreSQL, fallback to DATABASE_URL
+      const databaseUrl = process.env.DIRECT_URL || process.env.DATABASE_URL;
       if (!databaseUrl) {
-        logger.error('DATABASE_URL environment variable is not set');
-        throw new Error('DATABASE_URL environment variable is not set');
+        logger.error('Neither DIRECT_URL nor DATABASE_URL environment variable is set');
+        throw new Error('Database connection URL not configured');
       }
 
       logger.info('Initializing database connection...', {
         hasUrl: !!databaseUrl,
         urlPrefix: databaseUrl.substring(0, 20),
+        usingDirectUrl: !!process.env.DIRECT_URL,
       });
 
-      // Create Neon adapter with connection string (adapter manages the pool internally)
-      const adapter = new PrismaNeon({ connectionString: databaseUrl });
-
-      // Create Prisma Client with adapter
+      // Create Prisma Client (uses DIRECT_URL from prisma.config.ts)
       DatabaseClient.instance = new PrismaClient({
-        adapter,
         log: process.env.NODE_ENV === 'development'
           ? ['query', 'info', 'warn', 'error']
           : ['error'],

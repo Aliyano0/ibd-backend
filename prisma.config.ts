@@ -9,6 +9,8 @@ export default defineConfig({
     path: "prisma/migrations",
   },
   datasource: {
-    url: process.env["DATABASE_URL"],
+    // Use DIRECT_URL for standard PostgreSQL connections (no WebSocket)
+    // This works in Docker environments like HF Space
+    url: process.env["DIRECT_URL"] || process.env["DATABASE_URL"],
   },
 });
