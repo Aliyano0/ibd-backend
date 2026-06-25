@@ -29,15 +29,88 @@ export const errorHandler = (
     return;
   }
 
-  // Handle Prisma errors
+  // Handle Prisma errors with detailed mapping
   if (err.name === 'PrismaClientKnownRequestError') {
-    sendError(res, HTTP_STATUS.BAD_REQUEST, 'Database error occurred', ERROR_CODES.DATABASE_ERROR);
+    const prismaError = err as any;
+
+    switch (prismaError.code) {
+      case 'P2002': // Unique constraint violation
+        const field = prismaError.meta?.target?.[0] || 'field';
+        sendError(
+          res,
+          HTTP_STATUS.CONFLICT,
+          `A record with this ${field} already exists`,
+          ERROR_CODES.DUPLICATE_ENTRY,
+          { field, value: prismaError.meta?.target }
+        );
+        return;
+
+      case 'P2025': // Record not found
+        sendError(
+          res,
+          HTTP_STATUS.NOT_FOUND,
+          'The requested record was not found',
+          ERROR_CODES.NOT_FOUND
+        );
+        return;
+
+      case 'P2003': // Foreign key constraint failed
+        sendError(
+          res,
+          HTTP_STATUS.BAD_REQUEST,
+          'Related record not found',
+          ERROR_CODES.INVALID_INPUT,
+          { field: prismaError.meta?.field_name }
+        );
+        return;
+
+      case 'P2014': // Invalid relation
+        sendError(
+          res,
+          HTTP_STATUS.BAD_REQUEST,
+          'Invalid relationship between records',
+          ERROR_CODES.INVALID_INPUT
+        );
+        return;
+
+      default:
+        sendError(
+          res,
+          HTTP_STATUS.BAD_REQUEST,
+          'Database operation failed',
+          ERROR_CODES.DATABASE_ERROR,
+          process.env.NODE_ENV === 'development' ? { code: prismaError.code } : undefined
+        );
+        return;
+    }
+  }
+
+  // Handle Prisma validation errors
+  if (err.name === 'PrismaClientValidationError') {
+    sendError(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      'Invalid data provided',
+      ERROR_CODES.VALIDATION_ERROR
+    );
     return;
   }
 
   // Handle validation errors (from Zod or other validators)
   if (err.name === 'ZodError') {
-    sendError(res, HTTP_STATUS.UNPROCESSABLE_ENTITY, 'Validation failed', ERROR_CODES.VALIDATION_ERROR, err);
+    const zodError = err as any;
+    const formattedErrors = zodError.errors.map((e: any) => ({
+      field: e.path.join('.'),
+      message: e.message,
+    }));
+
+    sendError(
+      res,
+      HTTP_STATUS.UNPROCESSABLE_ENTITY,
+      'Validation failed',
+      ERROR_CODES.VALIDATION_ERROR,
+      formattedErrors
+    );
     return;
   }
 
