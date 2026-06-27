@@ -40,14 +40,6 @@ export const createProductSchema = z.object({
   originalPrice: z.number().positive('Original price must be positive').optional(),
   stockQuantity: z.number().int().min(0).default(0),
   lowStockThreshold: z.number().int().min(0).default(10),
-  weight: z.number().positive().optional(),
-  dimensions: z
-    .object({
-      length: z.number().positive(),
-      width: z.number().positive(),
-      height: z.number().positive(),
-    })
-    .optional(),
   isFeatured: z.boolean().default(false),
   isNewArrival: z.boolean().default(false),
   locallyManufactured: z.boolean().default(false),
@@ -68,14 +60,6 @@ export const updateProductSchema = z.object({
   originalPrice: z.number().positive().optional().nullable(),
   stockQuantity: z.number().int().min(0).optional(),
   lowStockThreshold: z.number().int().min(0).optional(),
-  weight: z.number().positive().optional(),
-  dimensions: z
-    .object({
-      length: z.number().positive(),
-      width: z.number().positive(),
-      height: z.number().positive(),
-    })
-    .optional(),
   isFeatured: z.boolean().optional(),
   isNewArrival: z.boolean().optional(),
   locallyManufactured: z.boolean().optional(),

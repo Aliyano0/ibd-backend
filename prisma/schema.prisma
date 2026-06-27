@@ -141,8 +141,6 @@ model Product {
   originalPrice       Decimal? @db.Decimal(10, 2)
   stockQuantity       Int      @default(0)
   lowStockThreshold   Int      @default(10)
-  weight              Decimal? @db.Decimal(10, 2)
-  dimensions          String?  // JSON string: {length, width, height}
   isFeatured          Boolean  @default(false)
   isNewArrival        Boolean  @default(false)
   locallyManufactured Boolean  @default(false)
