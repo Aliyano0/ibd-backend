@@ -332,8 +332,6 @@ export const createProduct = async (data: CreateProductData) => {
       price: data.price,
       stockQuantity: data.stockQuantity,
       lowStockThreshold: data.lowStockThreshold,
-      weight: data.weight || null,
-      dimensions: data.dimensions ? JSON.stringify(data.dimensions) : null,
       isFeatured: data.isFeatured,
       isNewArrival: data.isNewArrival,
       locallyManufactured: data.locallyManufactured,
@@ -573,8 +571,6 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
   if (data.price !== undefined) updateData.price = data.price;
   if (data.stockQuantity !== undefined) updateData.stockQuantity = data.stockQuantity;
   if (data.lowStockThreshold !== undefined) updateData.lowStockThreshold = data.lowStockThreshold;
-  if (data.weight !== undefined) updateData.weight = data.weight;
-  if (data.dimensions !== undefined) updateData.dimensions = data.dimensions ? JSON.stringify(data.dimensions) : null;
   if (data.isFeatured !== undefined) updateData.isFeatured = data.isFeatured;
   if (data.isNewArrival !== undefined) updateData.isNewArrival = data.isNewArrival;
   if (data.locallyManufactured !== undefined) updateData.locallyManufactured = data.locallyManufactured;
