@@ -136,6 +136,7 @@ model Product {
   slug                String   @unique
   description         String?
   sku                 String   @unique
+  inStock             Boolean  @default(true)
   categoryId          String
   price               Decimal  @db.Decimal(10, 2)
   originalPrice       Decimal? @db.Decimal(10, 2)

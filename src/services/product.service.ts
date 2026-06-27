@@ -567,8 +567,10 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
   if (data.slug !== undefined) updateData.slug = data.slug;
   if (data.description !== undefined) updateData.description = data.description;
   if (data.sku !== undefined) updateData.sku = data.sku;
+  if (data.inStock !== undefined) updateData.inStock = data.inStock;
   if (data.categoryId !== undefined) updateData.categoryId = data.categoryId;
   if (data.price !== undefined) updateData.price = data.price;
+  if (data.originalPrice !== undefined) updateData.originalPrice = data.originalPrice;
   if (data.stockQuantity !== undefined) updateData.stockQuantity = data.stockQuantity;
   if (data.lowStockThreshold !== undefined) updateData.lowStockThreshold = data.lowStockThreshold;
   if (data.isFeatured !== undefined) updateData.isFeatured = data.isFeatured;

@@ -35,6 +35,7 @@ export const createProductSchema = z.object({
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must be lowercase with hyphens only'),
   description: z.string().optional(),
   sku: z.string().min(2, 'SKU is required'),
+  inStock: z.boolean().default(true),
   categoryId: z.string().min(1, 'Category is required'),
   price: z.number().positive('Price must be positive'),
   originalPrice: z.number().positive('Original price must be positive').optional(),
@@ -55,6 +56,7 @@ export const updateProductSchema = z.object({
     .optional(),
   description: z.string().optional(),
   sku: z.string().min(2).optional(),
+  inStock: z.boolean().default(true),
   categoryId: z.string().optional(),
   price: z.number().positive().optional(),
   originalPrice: z.number().positive().optional().nullable(),
@@ -94,13 +96,13 @@ export const updateVariantSchema = z.object({
 // Product Image Validators
 export const addProductImageSchema = z.object({
   productId: z.string().min(1, 'Product ID is required'),
-  url: z.string().url('Valid image URL is required'),
+  url: z.url('Valid image URL is required'),
   altText: z.string().optional(),
   displayOrder: z.number().int().min(0).default(0),
 });
 
 export const updateProductImageSchema = z.object({
-  url: z.string().url().optional(),
+  url: z.url().optional(),
   altText: z.string().optional(),
   displayOrder: z.number().int().min(0).optional(),
 });
