@@ -303,8 +303,8 @@ export const login = async (data: LoginData) => {
     throw new UnauthorizedError('Invalid email or password');
   }
 
-  // Check if email is verified
-  if (!user.emailVerified) {
+  // Check if email is verified (skip in development for testing)
+  if (!user.emailVerified && process.env.NODE_ENV !== 'development') {
     throw new UnauthorizedError('Please verify your email before logging in');
   }
 

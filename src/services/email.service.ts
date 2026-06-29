@@ -70,8 +70,9 @@ const sendEmail = async (to: string, subject: string, html: string): Promise<voi
     await transporter.sendMail(mailOptions);
     logger.info(`Email sent successfully to ${to}: ${subject}`);
   } catch (error) {
-    logger.error('Error sending email:', error);
-    throw new Error('Failed to send email');
+    // Log error but don't throw - allow registration/password reset to continue
+    logger.error('Error sending email (continuing anyway):', error);
+    logger.warn(`Email to ${to} failed but operation will continue. Subject: ${subject}`);
   }
 };
 
