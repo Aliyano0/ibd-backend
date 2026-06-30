@@ -98,11 +98,11 @@ export const createOrder = async (userId: string, data: CreateOrderData) => {
 
   // Create order in transaction
   const order = await prisma.$transaction(async (tx) => {
-    // Create order
+    // Create order - COD orders are auto-confirmed, others pending
     const newOrder = await tx.order.create({
       data: {
         userId,
-        status: 'PENDING',
+        status: data.paymentMethod === 'COD' ? 'CONFIRMED' : 'PENDING',
         paymentMethod: data.paymentMethod,
         paymentStatus: 'PENDING',
         subtotal,
@@ -381,12 +381,20 @@ export const updateOrderStatus = async (orderId: string, data: UpdateOrderStatus
     throw new BadRequestError(`Cannot update order with status ${order.status}`);
   }
 
+  // Prepare update data
+  const updateData: any = {
+    status: data.status,
+    adminNotes: data.notes ?? null,
+  };
+
+  // Set deliveredAt timestamp when status changes to DELIVERED
+  if (data.status === 'DELIVERED') {
+    updateData.deliveredAt = new Date();
+  }
+
   const updatedOrder = await prisma.order.update({
     where: { id: orderId },
-    data: {
-      status: data.status,
-      adminNotes: data.notes ?? null,
-    },
+    data: updateData,
     include: {
       user: {
         select: {
