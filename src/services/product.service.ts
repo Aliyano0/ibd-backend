@@ -142,7 +142,7 @@ export const getCategoryById = async (id: string) => {
       },
       _count: {
         select: {
-          products: true,
+          productCategories: true,
         },
       },
     },
@@ -176,7 +176,7 @@ export const getCategoryBySlug = async (slug: string) => {
       },
       _count: {
         select: {
-          products: true,
+          productCategories: true,
         },
       },
     },
@@ -313,13 +313,13 @@ export const createProduct = async (data: CreateProductData) => {
     throw new ConflictError('Product with this SKU already exists');
   }
 
-  // Verify category exists
-  const category = await prisma.category.findUnique({
-    where: { id: data.categoryId },
+  // Verify all categories exist
+  const categories = await prisma.category.findMany({
+    where: { id: { in: data.categoryIds } },
   });
 
-  if (!category) {
-    throw new NotFoundError('Category not found');
+  if (categories.length !== data.categoryIds.length) {
+    throw new NotFoundError('One or more categories not found');
   }
 
   const product = await prisma.product.create({
@@ -328,21 +328,31 @@ export const createProduct = async (data: CreateProductData) => {
       slug: data.slug,
       description: data.description || null,
       sku: data.sku,
-      categoryId: data.categoryId,
+      inStock: data.inStock,
       price: data.price,
+      originalPrice: data.originalPrice || null,
       stockQuantity: data.stockQuantity,
       lowStockThreshold: data.lowStockThreshold,
       isFeatured: data.isFeatured,
       isNewArrival: data.isNewArrival,
       locallyManufactured: data.locallyManufactured,
       isActive: data.isActive,
+      categories: {
+        create: data.categoryIds.map((categoryId) => ({
+          categoryId,
+        })),
+      },
     },
     include: {
-      category: {
-        select: {
-          id: true,
-          name: true,
-          slug: true,
+      categories: {
+        include: {
+          category: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+            },
+          },
         },
       },
     },
@@ -359,7 +369,11 @@ export const getProducts = async (query: ProductQuery) => {
   const where: any = {};
 
   if (query.categoryId) {
-    where.categoryId = query.categoryId;
+    where.categories = {
+      some: {
+        categoryId: query.categoryId,
+      },
+    };
   }
 
   if (query.search) {
@@ -428,11 +442,15 @@ export const getProducts = async (query: ProductQuery) => {
       take: limit,
       orderBy,
       include: {
-        category: {
-          select: {
-            id: true,
-            name: true,
-            slug: true,
+        categories: {
+          include: {
+            category: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+              },
+            },
           },
         },
         images: {
@@ -465,7 +483,11 @@ export const getProductById = async (id: string) => {
   const product = await prisma.product.findUnique({
     where: { id },
     include: {
-      category: true,
+      categories: {
+        include: {
+          category: true,
+        },
+      },
       variants: {
         where: { isActive: true },
         orderBy: { createdAt: 'asc' },
@@ -495,7 +517,11 @@ export const getProductBySlug = async (slug: string) => {
   const product = await prisma.product.findUnique({
     where: { slug },
     include: {
-      category: true,
+      categories: {
+        include: {
+          category: true,
+        },
+      },
       variants: {
         where: { isActive: true },
         orderBy: { createdAt: 'asc' },
@@ -550,14 +576,14 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
     }
   }
 
-  // Verify category exists if updating
-  if (data.categoryId) {
-    const category = await prisma.category.findUnique({
-      where: { id: data.categoryId },
+  // Verify categories exist if updating
+  if (data.categoryIds) {
+    const categories = await prisma.category.findMany({
+      where: { id: { in: data.categoryIds } },
     });
 
-    if (!category) {
-      throw new NotFoundError('Category not found');
+    if (categories.length !== data.categoryIds.length) {
+      throw new NotFoundError('One or more categories not found');
     }
   }
 
@@ -568,7 +594,6 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
   if (data.description !== undefined) updateData.description = data.description;
   if (data.sku !== undefined) updateData.sku = data.sku;
   if (data.inStock !== undefined) updateData.inStock = data.inStock;
-  if (data.categoryId !== undefined) updateData.categoryId = data.categoryId;
   if (data.price !== undefined) updateData.price = data.price;
   if (data.originalPrice !== undefined) updateData.originalPrice = data.originalPrice;
   if (data.stockQuantity !== undefined) updateData.stockQuantity = data.stockQuantity;
@@ -578,15 +603,34 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
   if (data.locallyManufactured !== undefined) updateData.locallyManufactured = data.locallyManufactured;
   if (data.isActive !== undefined) updateData.isActive = data.isActive;
 
+  // Handle category updates if provided
+  if (data.categoryIds) {
+    // Delete existing product-category associations
+    await prisma.productCategory.deleteMany({
+      where: { productId: id },
+    });
+
+    // Add categories relationship to update data
+    updateData.categories = {
+      create: data.categoryIds.map((categoryId) => ({
+        categoryId,
+      })),
+    };
+  }
+
   const updatedProduct = await prisma.product.update({
     where: { id },
     data: updateData,
     include: {
-      category: {
-        select: {
-          id: true,
-          name: true,
-          slug: true,
+      categories: {
+        include: {
+          category: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+            },
+          },
         },
       },
     },
@@ -957,11 +1001,15 @@ export const getFeaturedProducts = async (limit: number = 10) => {
     take: limit,
     orderBy: { createdAt: 'desc' },
     include: {
-      category: {
-        select: {
-          id: true,
-          name: true,
-          slug: true,
+      categories: {
+        include: {
+          category: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+            },
+          },
         },
       },
       images: {
@@ -992,11 +1040,15 @@ export const getNewArrivals = async (limit: number = 10) => {
     take: limit,
     orderBy: { createdAt: 'desc' },
     include: {
-      category: {
-        select: {
-          id: true,
-          name: true,
-          slug: true,
+      categories: {
+        include: {
+          category: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+            },
+          },
         },
       },
       images: {
@@ -1037,18 +1089,26 @@ export const getProductsByCategory = async (
   const [products, total] = await Promise.all([
     prisma.product.findMany({
       where: {
-        categoryId,
+        categories: {
+          some: {
+            categoryId,
+          },
+        },
         isActive: true,
       },
       skip,
       take: limit,
       orderBy: { createdAt: 'desc' },
       include: {
-        category: {
-          select: {
-            id: true,
-            name: true,
-            slug: true,
+        categories: {
+          include: {
+            category: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+              },
+            },
           },
         },
         images: {
@@ -1065,7 +1125,11 @@ export const getProductsByCategory = async (
     }),
     prisma.product.count({
       where: {
-        categoryId,
+        categories: {
+          some: {
+            categoryId,
+          },
+        },
         isActive: true,
       },
     }),
@@ -1105,18 +1169,26 @@ export const getProductsByCategorySlug = async (
   const [products, total] = await Promise.all([
     prisma.product.findMany({
       where: {
-        categoryId: category.id,
+        categories: {
+          some: {
+            categoryId: category.id,
+          },
+        },
         isActive: true,
       },
       skip,
       take: limit,
       orderBy: { createdAt: 'desc' },
       include: {
-        category: {
-          select: {
-            id: true,
-            name: true,
-            slug: true,
+        categories: {
+          include: {
+            category: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+              },
+            },
           },
         },
         images: {
@@ -1133,7 +1205,11 @@ export const getProductsByCategorySlug = async (
     }),
     prisma.product.count({
       where: {
-        categoryId: category.id,
+        categories: {
+          some: {
+            categoryId: category.id,
+          },
+        },
         isActive: true,
       },
     }),

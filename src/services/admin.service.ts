@@ -594,10 +594,14 @@ export const generateInventoryReport = async () => {
       isActive: true,
     },
     include: {
-      category: {
-        select: {
-          id: true,
-          name: true,
+      categories: {
+        include: {
+          category: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
         },
       },
     },
@@ -628,7 +632,9 @@ export const generateInventoryReport = async () => {
       id: product.id,
       name: product.name,
       sku: product.sku,
-      category: product.category?.name || 'Uncategorized',
+      category: product.categories && product.categories.length > 0
+        ? product.categories.map(pc => pc.category.name).join(', ')
+        : 'Uncategorized',
       price: Number(product.price),
       stockQuantity: product.stockQuantity,
       lowStockThreshold: product.lowStockThreshold,

@@ -121,9 +121,9 @@ model Category {
   updatedAt    DateTime   @updatedAt
 
   // Relations
-  parent   Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id])
-  children Category[] @relation("CategoryHierarchy")
-  products Product[]
+  parent            Category?          @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children          Category[]         @relation("CategoryHierarchy")
+  productCategories ProductCategory[]
 
   @@index([slug])
   @@index([parentId])
@@ -137,7 +137,6 @@ model Product {
   description         String?
   sku                 String   @unique
   inStock             Boolean  @default(true)
-  categoryId          String
   price               Decimal  @db.Decimal(10, 2)
   originalPrice       Decimal? @db.Decimal(10, 2)
   stockQuantity       Int      @default(0)
@@ -152,7 +151,7 @@ model Product {
   updatedAt           DateTime @updatedAt
 
   // Relations
-  category       Category              @relation(fields: [categoryId], references: [id])
+  categories     ProductCategory[]
   variants       ProductVariant[]
   images         ProductImage[]
   specifications ProductSpecification[]
@@ -163,11 +162,27 @@ model Product {
 
   @@index([slug])
   @@index([sku])
-  @@index([categoryId])
   @@index([isFeatured])
   @@index([isNewArrival])
   @@index([locallyManufactured])
   @@map("products")
+}
+
+// Junction table for many-to-many relationship between Product and Category
+model ProductCategory {
+  id         String   @id @default(cuid())
+  productId  String
+  categoryId String
+  createdAt  DateTime @default(now())
+
+  // Relations
+  product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, categoryId])
+  @@index([productId])
+  @@index([categoryId])
+  @@map("product_categories")
 }
 
 model ProductVariant {
