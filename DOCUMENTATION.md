@@ -1,0 +1,1214 @@
+# Iqbal Book Depot - Backend Documentation
+
+**Version:** 1.0.0
+**Last Updated:** July 1, 2026
+**Status:** Production Ready
+
+---
+
+## Table of Contents
+
+1. [Overview](#overview)
+2. [Architecture](#architecture)
+3. [Tech Stack](#tech-stack)
+4. [Getting Started](#getting-started)
+5. [Database Schema](#database-schema)
+6. [API Endpoints](#api-endpoints)
+7. [Authentication & Authorization](#authentication--authorization)
+8. [Features](#features)
+9. [Deployment](#deployment)
+10. [Development Guide](#development-guide)
+11. [Testing](#testing)
+12. [Security](#security)
+
+---
+
+## Overview
+
+Iqbal Book Depot Backend is a robust RESTful API built for an e-commerce platform specializing in stationery items and locally-manufactured registers/journals. The system provides comprehensive product management, user authentication, shopping cart, order processing, and admin capabilities.
+
+### Key Capabilities
+
+- **User Management**: Registration, login, email verification, profile management
+- **Product Catalog**: Multi-category products with variants, images, specifications
+- **Shopping Cart**: Persistent cart with quantity management
+- **Order Management**: Order placement, tracking, status updates
+- **Payment Processing**: COD and Bank Transfer support
+- **Admin Dashboard**: Product management, order processing, user management
+- **Review System**: Product reviews and ratings
+- **Badge System**: Manual and automatic product badges
+- **File Upload**: Image upload via Cloudinary integration
+- **Email System**: Transactional emails for verification and notifications
+
+---
+
+## Architecture
+
+### System Architecture
+
+```
+┌─────────────────┐
+│   Next.js       │
+│   Frontend      │
+│  (Port 3000)    │
+└────────┬────────┘
+         │ HTTP/REST
+         ▼
+┌─────────────────┐
+│   Express.js    │
+│   Backend API   │
+│  (Port 5000)    │
+└────────┬────────┘
+         │
+    ┌────┴────┐
+    │         │
+    ▼         ▼
+┌────────┐ ┌──────────┐
+│ Neon   │ │Cloudinary│
+│Postgres│ │  Images  │
+└────────┘ └──────────┘
+```
+
+### Application Structure
+
+```
+ibd-backend/
+├── src/
+│   ├── config/          # Configuration files
+│   │   ├── database.ts  # Prisma client setup
+│   │   ├── cloudinary.ts
+│   │   └── email.ts
+│   ├── controllers/     # Request handlers
+│   │   ├── auth.controller.ts
+│   │   ├── product.controller.ts
+│   │   ├── cart.controller.ts
+│   │   ├── order.controller.ts
+│   │   ├── review.controller.ts
+│   │   ├── user.controller.ts
+│   │   └── admin.controller.ts
+│   ├── middleware/      # Express middleware
+│   │   ├── auth.middleware.ts
+│   │   ├── error.middleware.ts
+│   │   ├── upload.middleware.ts
+│   │   └── validation.middleware.ts
+│   ├── routes/          # API routes
+│   │   ├── auth.routes.ts
+│   │   ├── product.routes.ts
+│   │   ├── cart.routes.ts
+│   │   ├── order.routes.ts
+│   │   ├── review.routes.ts
+│   │   ├── user.routes.ts
+│   │   └── admin.routes.ts
+│   ├── services/        # Business logic
+│   │   ├── auth.service.ts
+│   │   ├── product.service.ts
+│   │   ├── cart.service.ts
+│   │   ├── order.service.ts
+│   │   ├── review.service.ts
+│   │   ├── user.service.ts
+│   │   └── email.service.ts
+│   ├── validators/      # Zod validation schemas
+│   │   ├── auth.validator.ts
+│   │   ├── product.validator.ts
+│   │   ├── cart.validator.ts
+│   │   ├── order.validator.ts
+│   │   ├── review.validator.ts
+│   │   └── user.validator.ts
+│   ├── utils/           # Helper functions
+│   │   ├── logger.ts
+│   │   ├── response.ts
+│   │   └── asyncHandler.ts
+│   └── server.ts        # Application entry point
+├── prisma/
+│   ├── schema.prisma    # Database schema
+│   └── migrations/      # Database migrations
+├── specs/               # Feature specifications
+└── tests/               # Test files
+```
+
+---
+
+## Tech Stack
+
+### Core Technologies
+
+| Component | Technology | Version |
+|-----------|-----------|---------|
+| Runtime | Node.js | 20.x |
+| Framework | Express.js | 5.2.1 |
+| Language | TypeScript | 5.7.3 |
+| Database | PostgreSQL (Neon) | Latest |
+| ORM | Prisma | 7.8.0 |
+| Validation | Zod | 4.4.3 |
+| Authentication | JWT | jsonwebtoken 9.0.2 |
+| File Storage | Cloudinary | cloudinary 2.6.2 |
+| Email | Nodemailer | 6.9.17 |
+| Logging | Winston | 3.17.0 |
+| Testing | Jest + Supertest | Latest |
+
+### Key Libraries
+
+- **bcryptjs**: Password hashing
+- **cookie-parser**: Cookie parsing
+- **cors**: CORS handling
+- **helmet**: Security headers
+- **express-rate-limit**: Rate limiting
+- **multer**: File upload handling
+- **uuid**: Unique ID generation
+
+---
+
+## Getting Started
+
+### Prerequisites
+
+- Node.js 20.x or higher
+- PostgreSQL database (Neon recommended)
+- Cloudinary account (for image uploads)
+- SMTP server (for emails)
+
+### Installation
+
+1. **Clone the repository**
+   ```bash
+   git clone <repository-url>
+   cd ibd-backend
+   ```
+
+2. **Install dependencies**
+   ```bash
+   npm install
+   ```
+
+3. **Set up environment variables**
+   Create `.env` file:
+   ```env
+   # Database
+   DATABASE_URL="postgresql://user:pass@host:5432/db?sslmode=require"
+   DIRECT_URL="postgresql://user:pass@host:5432/db"
+
+   # JWT
+   JWT_SECRET="your-jwt-secret-min-32-characters"
+   JWT_REFRESH_SECRET="your-refresh-secret-min-32-characters"
+   JWT_ACCESS_EXPIRES_IN="15m"
+   JWT_REFRESH_EXPIRES_IN="7d"
+
+   # Cloudinary
+   CLOUDINARY_CLOUD_NAME="your-cloud-name"
+   CLOUDINARY_API_KEY="your-api-key"
+   CLOUDINARY_API_SECRET="your-api-secret"
+
+   # Email
+   EMAIL_HOST="smtp.gmail.com"
+   EMAIL_PORT="587"
+   EMAIL_SECURE="false"
+   EMAIL_USER="your-email@gmail.com"
+   EMAIL_PASSWORD="your-app-password"
+   EMAIL_FROM="noreply@iqbalbookdepot.com"
+
+   # Server
+   PORT="5000"
+   NODE_ENV="development"
+   FRONTEND_URL="http://localhost:3000"
+   LOG_LEVEL="info"
+   ```
+
+4. **Run database migrations**
+   ```bash
+   npx prisma migrate dev
+   ```
+
+5. **Generate Prisma client**
+   ```bash
+   npx prisma generate
+   ```
+
+6. **Start development server**
+   ```bash
+   npm run dev
+   ```
+
+   Server will be available at `http://localhost:5000/api/v1`
+
+### Docker Setup
+
+**Using Docker Compose:**
+```bash
+./docker-run.sh
+```
+
+See [DOCKER.md](./DOCKER.md) for complete Docker documentation.
+
+---
+
+## Database Schema
+
+### Core Models
+
+#### User
+- Authentication and profile information
+- Roles: USER, ADMIN
+- Email verification status
+- Password hash and reset tokens
+
+#### Product
+- Product catalog with variants
+- Multi-category support
+- Image gallery
+- Stock management
+- Badge system (SALE, HOT, NEW, LIMITED)
+- Specifications and variants
+
+#### Category
+- Hierarchical category structure
+- Parent-child relationships
+- Slug-based routing
+
+#### ProductCategory (Join Table)
+- Many-to-many relationship between products and categories
+- Allows products to belong to multiple categories
+
+#### Cart & CartItem
+- User shopping cart
+- Quantity management
+- Persistent across sessions
+
+#### Order & OrderItem
+- Order processing and tracking
+- Payment method support
+- Status tracking (pending, processing, shipped, delivered)
+- Shipping address
+
+#### Review
+- Product reviews and ratings
+- User verification
+- Admin moderation
+
+#### Address
+- User shipping addresses
+- Default address support
+
+### Database Diagram
+
+```
+User ─┬─> Cart ──> CartItem ──> Product
+      ├─> Order ──> OrderItem ──> Product
+      ├─> Review ──> Product
+      └─> Address
+
+Category ──> ProductCategory <── Product
+              (Many-to-Many)
+
+Product ─┬─> ProductImage
+         ├─> ProductVariant
+         └─> ProductSpecification
+```
+
+### Key Relationships
+
+- **User → Cart**: One-to-one (each user has one cart)
+- **User → Orders**: One-to-many (user can have multiple orders)
+- **User → Reviews**: One-to-many (user can write multiple reviews)
+- **User → Addresses**: One-to-many (user can have multiple addresses)
+- **Product → Categories**: Many-to-many (via ProductCategory)
+- **Product → Images**: One-to-many
+- **Product → Variants**: One-to-many
+- **Product → Specifications**: One-to-many
+- **Product → Reviews**: One-to-many
+
+---
+
+## API Endpoints
+
+### Base URL
+- **Development**: `http://localhost:5000/api/v1`
+- **Production**: `https://ibd-landhi-ibd-backend.hf.space/api/v1`
+
+### Response Format
+
+All API responses follow this structure:
+
+```typescript
+{
+  success: boolean;
+  message: string;
+  data?: any;
+  error?: string;
+}
+```
+
+### Authentication Endpoints
+
+#### POST /auth/register
+Register a new user account.
+
+**Request Body:**
+```json
+{
+  "email": "user@example.com",
+  "password": "SecurePass123!",
+  "fullName": "John Doe",
+  "phoneNumber": "+923001234567"
+}
+```
+
+**Response:** User object with verification email sent
+
+#### POST /auth/login
+Authenticate user and receive tokens.
+
+**Request Body:**
+```json
+{
+  "email": "user@example.com",
+  "password": "SecurePass123!"
+}
+```
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": {
+    "user": { "id": "...", "email": "...", "role": "USER" },
+    "accessToken": "eyJhbGc...",
+    "refreshToken": "eyJhbGc..."
+  }
+}
+```
+
+#### POST /auth/verify-email
+Verify user email with token from email link.
+
+**Request Body:**
+```json
+{
+  "token": "verification-token-from-email"
+}
+```
+
+#### POST /auth/refresh-token
+Get new access token using refresh token.
+
+**Request Body:**
+```json
+{
+  "refreshToken": "existing-refresh-token"
+}
+```
+
+#### POST /auth/logout
+Invalidate current refresh token.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+#### POST /auth/forgot-password
+Request password reset email.
+
+**Request Body:**
+```json
+{
+  "email": "user@example.com"
+}
+```
+
+#### POST /auth/reset-password
+Reset password using token from email.
+
+**Request Body:**
+```json
+{
+  "token": "reset-token-from-email",
+  "newPassword": "NewSecurePass123!"
+}
+```
+
+### Product Endpoints
+
+#### GET /products
+Get paginated list of products.
+
+**Query Parameters:**
+- `page`: Page number (default: 1)
+- `limit`: Items per page (default: 20, max: 100)
+- `category`: Filter by category slug
+- `search`: Search in name/description
+- `featured`: Filter featured products (true/false)
+- `newArrival`: Filter new arrivals (true/false)
+- `inStock`: Filter in-stock products (true/false)
+- `minPrice`: Minimum price filter
+- `maxPrice`: Maximum price filter
+- `sort`: Sort field (price, name, createdAt)
+- `order`: Sort order (asc, desc)
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": {
+    "products": [...],
+    "pagination": {
+      "page": 1,
+      "limit": 20,
+      "total": 150,
+      "totalPages": 8
+    }
+  }
+}
+```
+
+#### GET /products/:id
+Get product by ID.
+
+**Response:** Full product object with categories, images, variants, specifications
+
+#### GET /products/slug/:slug
+Get product by slug (for SEO-friendly URLs).
+
+#### GET /products/featured
+Get featured products.
+
+**Query:** `limit` (default: 10)
+
+#### GET /products/new-arrivals
+Get new arrival products.
+
+**Query:** `limit` (default: 10)
+
+#### GET /products/category/:categoryId
+Get products by category ID.
+
+**Query:** Same as GET /products
+
+#### GET /products/category/slug/:slug
+Get products by category slug.
+
+### Cart Endpoints
+
+All cart endpoints require authentication.
+
+#### GET /cart
+Get user's current cart.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": {
+    "id": "cart-id",
+    "items": [
+      {
+        "id": "item-id",
+        "product": { "id": "...", "name": "...", "price": 100 },
+        "quantity": 2,
+        "subtotal": 200
+      }
+    ],
+    "total": 200
+  }
+}
+```
+
+#### POST /cart/items
+Add item to cart.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:**
+```json
+{
+  "productId": "product-id",
+  "quantity": 1,
+  "variantId": "variant-id" // optional
+}
+```
+
+#### PATCH /cart/items/:itemId
+Update cart item quantity.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:**
+```json
+{
+  "quantity": 3
+}
+```
+
+#### DELETE /cart/items/:itemId
+Remove item from cart.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+#### DELETE /cart
+Clear entire cart.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+### Order Endpoints
+
+All order endpoints require authentication.
+
+#### POST /orders
+Create new order from cart.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:**
+```json
+{
+  "shippingAddressId": "address-id",
+  "paymentMethod": "COD", // or "BANK_TRANSFER"
+  "notes": "Optional delivery notes"
+}
+```
+
+**Response:** Created order object
+
+#### GET /orders
+Get user's orders (paginated).
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Query:** `page`, `limit`, `status`
+
+#### GET /orders/:id
+Get order details by ID.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+#### PATCH /orders/:id/cancel
+Cancel an order (only if status is PENDING).
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+### Review Endpoints
+
+#### GET /reviews/product/:productId
+Get reviews for a product (paginated).
+
+**Query:** `page`, `limit`, `sort` (newest, highest, lowest)
+
+#### POST /reviews
+Create a review (requires authentication).
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:**
+```json
+{
+  "productId": "product-id",
+  "rating": 5,
+  "comment": "Great product!"
+}
+```
+
+#### PATCH /reviews/:id
+Update own review.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+#### DELETE /reviews/:id
+Delete own review.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+### User Endpoints
+
+All user endpoints require authentication.
+
+#### GET /user/profile
+Get user profile.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+#### PATCH /user/profile
+Update user profile.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:**
+```json
+{
+  "fullName": "Updated Name",
+  "phoneNumber": "+923001234567"
+}
+```
+
+#### POST /user/change-password
+Change password.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:**
+```json
+{
+  "currentPassword": "OldPass123!",
+  "newPassword": "NewPass123!"
+}
+```
+
+#### GET /user/addresses
+Get user addresses.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+#### POST /user/addresses
+Add new address.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:**
+```json
+{
+  "fullName": "John Doe",
+  "phoneNumber": "+923001234567",
+  "addressLine1": "House 123, Street 5",
+  "addressLine2": "Sector F-11",
+  "city": "Islamabad",
+  "state": "ICT",
+  "postalCode": "44000",
+  "country": "Pakistan",
+  "isDefault": true
+}
+```
+
+#### PATCH /user/addresses/:id
+Update address.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+#### DELETE /user/addresses/:id
+Delete address.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+### Admin Endpoints
+
+All admin endpoints require authentication with ADMIN role.
+
+#### GET /admin/dashboard/stats
+Get dashboard statistics.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": {
+    "totalUsers": 1500,
+    "totalProducts": 350,
+    "totalOrders": 2400,
+    "pendingOrders": 45,
+    "totalRevenue": 450000,
+    "lowStockProducts": 12
+  }
+}
+```
+
+#### POST /admin/products
+Create new product.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:**
+```json
+{
+  "name": "Product Name",
+  "description": "Product description",
+  "sku": "SKU-001",
+  "price": 100,
+  "originalPrice": 120,
+  "stockQuantity": 50,
+  "lowStockThreshold": 10,
+  "categoryIds": ["cat-id-1", "cat-id-2"],
+  "badges": ["SALE", "HOT"],
+  "inStock": true,
+  "isFeatured": false,
+  "isNewArrival": true,
+  "locallyManufactured": false,
+  "isActive": true
+}
+```
+
+#### PATCH /admin/products/:id
+Update product.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+#### DELETE /admin/products/:id
+Delete product.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+#### POST /admin/products/:id/images
+Upload product images.
+
+**Headers:**
+- `Authorization: Bearer <access_token>`
+- `Content-Type: multipart/form-data`
+
+**Form Data:**
+- `images`: File(s) to upload (max 5MB each)
+
+#### DELETE /admin/products/:id/images/:imageId
+Delete product image.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+#### GET /admin/orders
+Get all orders (paginated, filterable).
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Query:** `page`, `limit`, `status`, `paymentMethod`, `search`
+
+#### PATCH /admin/orders/:id/status
+Update order status.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:**
+```json
+{
+  "status": "PROCESSING" // PENDING, PROCESSING, SHIPPED, DELIVERED, CANCELLED
+}
+```
+
+#### GET /admin/users
+Get all users (paginated).
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Query:** `page`, `limit`, `role`, `search`
+
+#### PATCH /admin/users/:id/role
+Update user role.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:**
+```json
+{
+  "role": "ADMIN" // USER or ADMIN
+}
+```
+
+#### GET /admin/categories
+Get all categories with hierarchy.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+#### POST /admin/categories
+Create new category.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:**
+```json
+{
+  "name": "Category Name",
+  "description": "Category description",
+  "parentId": "parent-id" // optional
+}
+```
+
+#### PATCH /admin/categories/:id
+Update category.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+#### DELETE /admin/categories/:id
+Delete category.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+---
+
+## Authentication & Authorization
+
+### JWT Token System
+
+The system uses a dual-token approach:
+
+1. **Access Token**: Short-lived (15 minutes), contains user ID, email, and role
+2. **Refresh Token**: Long-lived (7 days), used to obtain new access tokens
+
+### Token Flow
+
+```
+1. User logs in → Receives access + refresh tokens
+2. Access token expires → Use refresh token to get new access token
+3. Refresh token expires → User must log in again
+```
+
+### Protecting Routes
+
+Routes are protected using middleware:
+
+```typescript
+// Require authentication
+router.get('/profile', authenticate, getProfile);
+
+// Require admin role
+router.post('/products', authenticate, requireAdmin, createProduct);
+```
+
+### Password Security
+
+- Passwords hashed using bcrypt (10 rounds)
+- Minimum requirements: 8 chars, uppercase, lowercase, number, special char
+- Password history: Last 3 passwords cannot be reused
+- Failed login attempts: Max 5, then 15-minute lockout
+
+### Email Verification
+
+- Users receive verification email upon registration
+- Account remains inactive until email verified
+- Verification link expires after 24 hours
+- Can resend verification email
+
+---
+
+## Features
+
+### Implemented Features
+
+All features are documented in the `specs/` directory:
+
+1. **Authentication System** - `specs/005-authentication-system.md`
+   - Registration, login, email verification
+   - Password reset, token refresh
+   - JWT-based authentication
+
+2. **Product Management** - `specs/006-product-management-system.md`
+   - CRUD operations
+   - Image upload
+   - Variants and specifications
+   - Stock management
+
+3. **Multi-Category Support** - `specs/005-multi-category-support.md`
+   - Many-to-many product-category relationship
+   - Hierarchical categories
+   - Category-based filtering
+
+4. **Badge System** - `specs/006-product-badge-system.md`
+   - Manual badge assignment (up to 2)
+   - Automatic badges (SALE, HOT, NEW, LIMITED)
+   - Priority-based display
+
+5. **Shopping Cart** - `specs/007-shopping-cart-system.md`
+   - Add/update/remove items
+   - Persistent cart
+   - Stock validation
+
+6. **Order Management** - `specs/008-order-management-system.md`
+   - Order placement
+   - Status tracking
+   - Payment methods (COD, Bank Transfer)
+
+7. **Review & Rating System** - `specs/009-review-rating-system.md`
+   - Product reviews
+   - 5-star rating system
+   - User verification
+
+8. **Admin Dashboard** - `specs/010-admin-dashboard.md`
+   - Statistics overview
+   - Product management
+   - Order processing
+   - User management
+
+9. **User Profile** - `specs/011-user-profile-system.md`
+   - Profile management
+   - Address management
+   - Order history
+
+10. **Email System** - `specs/014-email-verification.md`
+    - Email verification
+    - Password reset
+    - Order notifications
+
+11. **Enhanced Logging** - `specs/016-enhanced-logging-system.md`
+    - Winston logger
+    - Request/response logging
+    - Error tracking
+
+12. **Docker Deployment** - `specs/015-docker-deployment.md`
+    - Docker containerization
+    - Docker Compose setup
+
+13. **InStock Field** - `specs/004-product-instock-field.md`
+    - Product availability tracking
+
+---
+
+## Deployment
+
+### Hugging Face Space Deployment
+
+The backend is deployed on Hugging Face Spaces using Docker.
+
+**Space URL**: https://ibd-landhi-ibd-backend.hf.space
+
+**Deployment Steps**:
+
+1. Push to GitHub repository
+2. HF Space automatically pulls from GitHub
+3. Docker builds the image
+4. Application starts on port 5000
+5. Health check endpoint: `/api/v1/health`
+
+**Environment Variables** (Set in HF Space Settings):
+
+```
+DATABASE_URL
+DIRECT_URL
+JWT_SECRET
+JWT_REFRESH_SECRET
+CLOUDINARY_CLOUD_NAME
+CLOUDINARY_API_KEY
+CLOUDINARY_API_SECRET
+EMAIL_HOST
+EMAIL_PORT
+EMAIL_USER
+EMAIL_PASSWORD
+EMAIL_FROM
+FRONTEND_URL
+```
+
+See [HUGGINGFACE_DEPLOYMENT.md](./HUGGINGFACE_DEPLOYMENT.md) for detailed deployment guide.
+
+### Local Deployment with Docker
+
+```bash
+# Build and run
+./docker-run.sh
+
+# Or manually
+docker-compose up -d
+```
+
+---
+
+## Development Guide
+
+### Code Structure
+
+Follow these conventions:
+
+1. **Controllers**: Handle HTTP requests/responses, delegate to services
+2. **Services**: Contain business logic, interact with database
+3. **Validators**: Define Zod schemas for request validation
+4. **Middleware**: Handle cross-cutting concerns (auth, logging, errors)
+5. **Utils**: Reusable helper functions
+
+### Adding a New Feature
+
+1. **Create Prisma schema updates**
+   ```bash
+   # Edit prisma/schema.prisma
+   npx prisma migrate dev --name feature-name
+   ```
+
+2. **Create validator schema**
+   ```typescript
+   // src/validators/feature.validator.ts
+   export const createFeatureSchema = z.object({...});
+   ```
+
+3. **Create service**
+   ```typescript
+   // src/services/feature.service.ts
+   export const createFeature = async (data) => {...};
+   ```
+
+4. **Create controller**
+   ```typescript
+   // src/controllers/feature.controller.ts
+   export const createFeatureController = asyncHandler(async (req, res) => {
+     const result = await createFeature(req.body);
+     sendSuccess(res, 201, result, 'Feature created');
+   });
+   ```
+
+5. **Create routes**
+   ```typescript
+   // src/routes/feature.routes.ts
+   router.post('/', authenticate, validate(createFeatureSchema), createFeatureController);
+   ```
+
+6. **Register routes**
+   ```typescript
+   // src/server.ts
+   app.use('/api/v1/feature', featureRoutes);
+   ```
+
+7. **Create documentation**
+   ```bash
+   # Create spec file
+   touch specs/XXX-feature-name.md
+   ```
+
+### Database Migrations
+
+```bash
+# Create migration
+npx prisma migrate dev --name migration_name
+
+# Apply migrations
+npx prisma migrate deploy
+
+# Reset database (development only)
+npx prisma migrate reset
+
+# Generate Prisma client
+npx prisma generate
+```
+
+### Testing Locally
+
+```bash
+# Start development server
+npm run dev
+
+# Run tests
+npm test
+
+# Test specific endpoint
+curl http://localhost:5000/api/v1/health
+```
+
+---
+
+## Testing
+
+### Test Structure
+
+```
+tests/
+├── unit/           # Unit tests
+├── integration/    # Integration tests
+└── e2e/           # End-to-end tests
+```
+
+### Running Tests
+
+```bash
+# All tests
+npm test
+
+# Watch mode
+npm run test:watch
+
+# Coverage
+npm run test:coverage
+
+# Specific test file
+npm test -- auth.test.ts
+```
+
+### Manual API Testing
+
+Use the provided Postman collection or cURL commands:
+
+```bash
+# Health check
+curl http://localhost:5000/api/v1/health
+
+# Register user
+curl -X POST http://localhost:5000/api/v1/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"test@example.com","password":"Test123!","fullName":"Test User","phoneNumber":"+923001234567"}'
+
+# Login
+curl -X POST http://localhost:5000/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"test@example.com","password":"Test123!"}'
+
+# Get products
+curl http://localhost:5000/api/v1/products?limit=10
+
+# Get cart (authenticated)
+curl http://localhost:5000/api/v1/cart \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
+---
+
+## Security
+
+### Security Measures Implemented
+
+1. **Authentication**
+   - JWT tokens with expiration
+   - Refresh token rotation
+   - Password hashing (bcrypt)
+   - Email verification
+
+2. **Authorization**
+   - Role-based access control (RBAC)
+   - Protected routes
+   - Admin-only endpoints
+
+3. **Input Validation**
+   - Zod schema validation
+   - SQL injection prevention (Prisma ORM)
+   - XSS protection (sanitized inputs)
+
+4. **Rate Limiting**
+   - Login attempts: 5 per 15 minutes
+   - API requests: 100 per 15 minutes
+   - File uploads: Size and type restrictions
+
+5. **Security Headers**
+   - Helmet.js configuration
+   - CORS policy
+   - CSP headers
+
+6. **Data Protection**
+   - Environment variable secrets
+   - Secure database connections (SSL)
+   - HTTPS enforced in production
+
+7. **Logging & Monitoring**
+   - Request logging
+   - Error tracking
+   - Slow query detection
+
+### Security Best Practices
+
+- Keep dependencies updated
+- Use strong JWT secrets (min 32 characters)
+- Enable HTTPS in production
+- Regular security audits
+- Backup database regularly
+- Monitor logs for suspicious activity
+
+---
+
+## Support & Contribution
+
+### Documentation
+
+- **Specifications**: See `specs/` directory for detailed feature docs
+- **API Guide**: This document
+- **Deployment**: See deployment-specific docs (DOCKER.md, HUGGINGFACE_DEPLOYMENT.md)
+- **PRD**: See PRD.md for product requirements
+
+### Project Status
+
+- **Version**: 1.0.0
+- **Status**: Production Ready
+- **Last Updated**: July 1, 2026
+- **Deployment**: Hugging Face Space
+
+### Contact
+
+For issues, questions, or contributions, please refer to the project repository.
+
+---
+
+**End of Documentation**

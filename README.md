@@ -93,10 +93,11 @@ See [DOCKER.md](./DOCKER.md) for complete Docker documentation.
 
 ## Documentation
 
-- [API Documentation](./FRONTEND_API_GUIDE.md)
-- [Docker Setup](./DOCKER.md)
-- [Hugging Face Deployment](./HUGGINGFACE_DEPLOYMENT.md)
-- [Specifications](./spec/)
+- [Complete Backend Documentation](./DOCUMENTATION.md) - Comprehensive API reference and developer guide
+- [Product Requirements Document](./PRD.md) - Feature requirements and specifications
+- [Docker Setup](./DOCKER.md) - Local development with Docker
+- [Hugging Face Deployment](./HUGGINGFACE_DEPLOYMENT.md) - Production deployment guide
+- [Feature Specifications](./specs/) - Detailed feature documentation
 
 ## Support
 
