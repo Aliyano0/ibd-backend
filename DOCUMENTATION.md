@@ -184,8 +184,10 @@ ibd-backend/
    Create `.env` file:
    ```env
    # Database
-   DATABASE_URL="postgresql://user:pass@host:5432/db?sslmode=require"
-   DIRECT_URL="postgresql://user:pass@host:5432/db"
+   # IMPORTANT: Use sslmode=verify-full for maximum security
+   # This prevents SSL mode deprecation warnings and ensures certificate verification
+   DATABASE_URL="postgresql://user:pass@host:5432/db?sslmode=verify-full"
+   DIRECT_URL="postgresql://user:pass@host:5432/db?sslmode=verify-full"
 
    # JWT
    JWT_SECRET="your-jwt-secret-min-32-characters"
@@ -963,9 +965,14 @@ The backend is deployed on Hugging Face Spaces using Docker.
 
 **Environment Variables** (Set in HF Space Settings):
 
+**CRITICAL - Database URLs must include `sslmode=verify-full`:**
 ```
-DATABASE_URL
-DIRECT_URL
+DATABASE_URL=postgresql://user:pass@host/db?sslmode=verify-full
+DIRECT_URL=postgresql://user:pass@host/db?sslmode=verify-full
+```
+
+**Other Required Variables:**
+```
 JWT_SECRET
 JWT_REFRESH_SECRET
 CLOUDINARY_CLOUD_NAME
@@ -978,6 +985,12 @@ EMAIL_PASSWORD
 EMAIL_FROM
 FRONTEND_URL
 ```
+
+**Why `sslmode=verify-full`?**
+- Prevents SSL deprecation warnings
+- Ensures full certificate verification
+- Required for pg v9.0.0+ compatibility
+- Maximum security against MITM attacks
 
 See [HUGGINGFACE_DEPLOYMENT.md](./HUGGINGFACE_DEPLOYMENT.md) for detailed deployment guide.
 
