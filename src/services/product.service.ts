@@ -17,6 +17,119 @@ import type {
 } from '@validators/product.validator.js';
 
 // ============================================
+// BADGE CALCULATION HELPERS
+// ============================================
+
+type BadgeType = 'SALE' | 'HOT' | 'NEW' | 'LIMITED';
+
+/**
+ * Calculate automatic badges for a product based on business rules
+ */
+function calculateAutomaticBadges(product: {
+  price: number | string;
+  originalPrice?: number | string | null;
+  stockQuantity: number;
+  createdAt: Date | string;
+  totalReviews: number;
+}): BadgeType[] {
+  const badges: BadgeType[] = [];
+  const price = typeof product.price === 'string' ? parseFloat(product.price) : product.price;
+  const originalPrice = product.originalPrice
+    ? (typeof product.originalPrice === 'string' ? parseFloat(product.originalPrice) : product.originalPrice)
+    : null;
+  const createdAt = typeof product.createdAt === 'string' ? new Date(product.createdAt) : product.createdAt;
+
+  // SALE badge: originalPrice > price
+  if (originalPrice && originalPrice > price) {
+    badges.push('SALE');
+  }
+
+  // LIMITED badge: stockQuantity < 15
+  if (product.stockQuantity < 15) {
+    badges.push('LIMITED');
+  }
+
+  // NEW badge: created within last 15 days
+  const fifteenDaysAgo = new Date();
+  fifteenDaysAgo.setDate(fifteenDaysAgo.getDate() - 15);
+  if (createdAt >= fifteenDaysAgo) {
+    badges.push('NEW');
+  }
+
+  return badges;
+}
+
+/**
+ * Merge manual and automatic badges with priority
+ * Priority: Manual > SALE > LIMITED > HOT > NEW
+ * Maximum 2 badges total
+ */
+function mergeBadges(manualBadges: string[], automaticBadges: BadgeType[]): BadgeType[] {
+  const badgePriority: BadgeType[] = ['SALE', 'LIMITED', 'HOT', 'NEW'];
+  const result: BadgeType[] = [];
+
+  // Add manual badges first (they have highest priority)
+  for (const badge of manualBadges) {
+    if (result.length >= 2) break;
+    if (badgePriority.includes(badge as BadgeType)) {
+      result.push(badge as BadgeType);
+    }
+  }
+
+  // Fill remaining slots with automatic badges following priority order
+  for (const priorityBadge of badgePriority) {
+    if (result.length >= 2) break;
+    if (!result.includes(priorityBadge) && automaticBadges.includes(priorityBadge)) {
+      result.push(priorityBadge);
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Get top seller product IDs (for HOT badge)
+ * This is a placeholder - in production, calculate from order data
+ */
+async function getTopSellerIds(limit: number = 10): Promise<string[]> {
+  // For MVP, use totalReviews as a proxy for popularity
+  const topProducts = await prisma.product.findMany({
+    where: { isActive: true },
+    orderBy: { totalReviews: 'desc' },
+    take: limit,
+    select: { id: true },
+  });
+
+  return topProducts.map(p => p.id);
+}
+
+/**
+ * Attach calculated badges to a product
+ */
+function attachBadgesToProduct(product: any, topSellerIds: string[] = []): any {
+  const automaticBadges = calculateAutomaticBadges({
+    price: product.price,
+    originalPrice: product.originalPrice,
+    stockQuantity: product.stockQuantity,
+    createdAt: product.createdAt,
+    totalReviews: product.totalReviews || 0,
+  });
+
+  // Add HOT badge if product is in top sellers
+  if (topSellerIds.includes(product.id)) {
+    automaticBadges.push('HOT');
+  }
+
+  const manualBadges = product.badges || [];
+  const finalBadges = mergeBadges(manualBadges, automaticBadges);
+
+  return {
+    ...product,
+    badges: finalBadges,
+  };
+}
+
+// ============================================
 // CATEGORY SERVICES
 // ============================================
 
@@ -102,7 +215,7 @@ export const getCategories = async (query: CategoryQuery) => {
         _count: {
           select: {
             children: true,
-            products: true,
+            productCategories: true,
           },
         },
       },
@@ -333,6 +446,7 @@ export const createProduct = async (data: CreateProductData) => {
       originalPrice: data.originalPrice || null,
       stockQuantity: data.stockQuantity,
       lowStockThreshold: data.lowStockThreshold,
+      badges: data.badges || [],
       isFeatured: data.isFeatured,
       isNewArrival: data.isNewArrival,
       locallyManufactured: data.locallyManufactured,
@@ -358,7 +472,9 @@ export const createProduct = async (data: CreateProductData) => {
     },
   });
 
-  return product;
+  // Attach calculated badges before returning
+  const topSellerIds = await getTopSellerIds();
+  return attachBadgesToProduct(product, topSellerIds);
 };
 
 export const getProducts = async (query: ProductQuery) => {
@@ -468,8 +584,12 @@ export const getProducts = async (query: ProductQuery) => {
     prisma.product.count({ where }),
   ]);
 
+  // Attach calculated badges to all products
+  const topSellerIds = await getTopSellerIds();
+  const productsWithBadges = products.map(product => attachBadgesToProduct(product, topSellerIds));
+
   return {
-    products,
+    products: productsWithBadges,
     pagination: {
       total,
       page,
@@ -510,7 +630,9 @@ export const getProductById = async (id: string) => {
     throw new NotFoundError('Product not found');
   }
 
-  return product;
+  // Attach calculated badges
+  const topSellerIds = await getTopSellerIds();
+  return attachBadgesToProduct(product, topSellerIds);
 };
 
 export const getProductBySlug = async (slug: string) => {
@@ -544,7 +666,9 @@ export const getProductBySlug = async (slug: string) => {
     throw new NotFoundError('Product not found');
   }
 
-  return product;
+  // Attach calculated badges
+  const topSellerIds = await getTopSellerIds();
+  return attachBadgesToProduct(product, topSellerIds);
 };
 
 export const updateProduct = async (id: string, data: UpdateProductData) => {
@@ -598,6 +722,7 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
   if (data.originalPrice !== undefined) updateData.originalPrice = data.originalPrice;
   if (data.stockQuantity !== undefined) updateData.stockQuantity = data.stockQuantity;
   if (data.lowStockThreshold !== undefined) updateData.lowStockThreshold = data.lowStockThreshold;
+  if (data.badges !== undefined) updateData.badges = data.badges;
   if (data.isFeatured !== undefined) updateData.isFeatured = data.isFeatured;
   if (data.isNewArrival !== undefined) updateData.isNewArrival = data.isNewArrival;
   if (data.locallyManufactured !== undefined) updateData.locallyManufactured = data.locallyManufactured;
@@ -636,7 +761,9 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
     },
   });
 
-  return updatedProduct;
+  // Attach calculated badges before returning
+  const topSellerIds = await getTopSellerIds();
+  return attachBadgesToProduct(updatedProduct, topSellerIds);
 };
 
 export const deleteProduct = async (id: string) => {
@@ -1025,7 +1152,9 @@ export const getFeaturedProducts = async (limit: number = 10) => {
     },
   });
 
-  return products;
+  // Attach calculated badges to all products
+  const topSellerIds = await getTopSellerIds();
+  return products.map(product => attachBadgesToProduct(product, topSellerIds));
 };
 
 /**
@@ -1064,7 +1193,9 @@ export const getNewArrivals = async (limit: number = 10) => {
     },
   });
 
-  return products;
+  // Attach calculated badges to all products
+  const topSellerIds = await getTopSellerIds();
+  return products.map(product => attachBadgesToProduct(product, topSellerIds));
 };
 
 /**
@@ -1135,8 +1266,12 @@ export const getProductsByCategory = async (
     }),
   ]);
 
+  // Attach calculated badges to all products
+  const topSellerIds = await getTopSellerIds();
+  const productsWithBadges = products.map(product => attachBadgesToProduct(product, topSellerIds));
+
   return {
-    products,
+    products: productsWithBadges,
     category,
     pagination: {
       total,
@@ -1215,8 +1350,12 @@ export const getProductsByCategorySlug = async (
     }),
   ]);
 
+  // Attach calculated badges to all products
+  const topSellerIds = await getTopSellerIds();
+  const productsWithBadges = products.map(product => attachBadgesToProduct(product, topSellerIds));
+
   return {
-    products,
+    products: productsWithBadges,
     category,
     pagination: {
       total,
