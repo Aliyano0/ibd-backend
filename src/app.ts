@@ -1,6 +1,7 @@
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
+import cookieParser from 'cookie-parser';
 import 'dotenv/config';
 import { errorHandler, notFoundHandler } from '@middleware/error.middleware.js';
 import {
@@ -70,6 +71,9 @@ export const createApp = (): Express => {
   // Body parsing middleware
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+  // Cookie parser middleware (for Google OAuth cookies)
+  app.use(cookieParser());
 
   // API Routes
   const apiPrefix = `/api/${process.env.API_VERSION || APP_CONFIG.API_VERSION}`;

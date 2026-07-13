@@ -266,6 +266,13 @@ export const login = async (data: LoginData) => {
     throw new UnauthorizedError('Invalid email or password');
   }
 
+  // Check if user registered via Google OAuth (no password set)
+  if (!user.password) {
+    throw new UnauthorizedError(
+      'This account was created using Google Sign-In. Please use "Sign in with Google" to log in.'
+    );
+  }
+
   // Check if account is locked
   if (user.lockedUntil && user.lockedUntil > new Date()) {
     const remainingTime = Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60000);
@@ -534,6 +541,13 @@ export const changePassword = async (
 
   if (!user) {
     throw new NotFoundError('User not found');
+  }
+
+  // Check if user registered via OAuth (no password)
+  if (!user.password) {
+    throw new BadRequestError(
+      'Cannot change password for OAuth accounts. Your account was created using Google Sign-In.'
+    );
   }
 
   // Verify current password

@@ -107,6 +107,13 @@ export const updatePassword = async (
     throw new ForbiddenError('Account is deactivated');
   }
 
+  // Check if user registered via OAuth (no password)
+  if (!user.password) {
+    throw new BadRequestError(
+      'Cannot change password for OAuth accounts. Your account was created using Google Sign-In.'
+    );
+  }
+
   // Verify current password
   const isPasswordValid = await bcrypt.compare(currentPassword, user.password);
   if (!isPasswordValid) {

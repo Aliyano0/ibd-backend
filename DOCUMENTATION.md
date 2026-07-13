@@ -1,7 +1,7 @@
 # Iqbal Book Depot - Backend Documentation
 
 **Version:** 1.0.0
-**Last Updated:** July 1, 2026
+**Last Updated:** July 14, 2026
 **Status:** Production Ready
 
 ---
@@ -29,10 +29,10 @@ Iqbal Book Depot Backend is a robust RESTful API built for an e-commerce platfor
 
 ### Key Capabilities
 
-- **User Management**: Registration, login, email verification, profile management
+- **User Management**: Registration, login, email verification, profile management, Google OAuth
 - **Product Catalog**: Multi-category products with variants, images, specifications
 - **Shopping Cart**: Persistent cart with quantity management
-- **Order Management**: Order placement, tracking, status updates
+- **Order Management**: Order placement, tracking, status updates, automated status progression
 - **Payment Processing**: COD and Bank Transfer support
 - **Admin Dashboard**: Product management, order processing, user management
 - **Review System**: Product reviews and ratings
@@ -195,6 +195,11 @@ ibd-backend/
    JWT_ACCESS_EXPIRES_IN="15m"
    JWT_REFRESH_EXPIRES_IN="7d"
 
+   # Google OAuth (See GOOGLE_OAUTH_SETUP.md for setup instructions)
+   GOOGLE_CLIENT_ID="your-client-id.apps.googleusercontent.com"
+   GOOGLE_CLIENT_SECRET="your-client-secret"
+   GOOGLE_CALLBACK_URL="http://localhost:5000/api/v1/auth/google/callback"
+
    # Cloudinary
    CLOUDINARY_CLOUD_NAME="your-cloud-name"
    CLOUDINARY_API_KEY="your-api-key"
@@ -248,10 +253,12 @@ See [DOCKER.md](./DOCKER.md) for complete Docker documentation.
 ### Core Models
 
 #### User
-- Authentication and profile information
+- Authentication and profile information (email/password or Google OAuth)
 - Roles: USER, ADMIN
 - Email verification status
-- Password hash and reset tokens
+- Password hash (nullable for OAuth users) and reset tokens
+- Google account linking via googleId
+- Profile picture support (from Google or user upload)
 
 #### Product
 - Product catalog with variants
@@ -355,6 +362,24 @@ Register a new user account.
 ```
 
 **Response:** User object with verification email sent
+
+#### GET /auth/google/login
+Initiate Google OAuth authentication flow.
+
+**Query Parameters:**
+- `returnTo` (optional): URL to redirect after successful authentication
+
+**Response:** Redirects to Google consent screen
+
+#### GET /auth/google/callback
+Handle Google OAuth callback (internal endpoint, not called directly).
+
+**Query Parameters:**
+- `code` (required): Authorization code from Google
+- `state` (optional): Encoded returnTo URL
+- `error` (optional): OAuth error code
+
+**Response:** Redirects to frontend with temporary OAuth cookies
 
 #### POST /auth/login
 Authenticate user and receive tokens.
@@ -865,6 +890,7 @@ router.post('/products', authenticate, requireAdmin, createProduct);
 - Minimum requirements: 8 chars, uppercase, lowercase, number, special char
 - Password history: Last 3 passwords cannot be reused
 - Failed login attempts: Max 5, then 15-minute lockout
+- OAuth users have no password (nullable field)
 
 ### Email Verification
 
@@ -872,6 +898,16 @@ router.post('/products', authenticate, requireAdmin, createProduct);
 - Account remains inactive until email verified
 - Verification link expires after 24 hours
 - Can resend verification email
+- Google OAuth users are auto-verified
+
+### Google OAuth Authentication
+
+- Simplified authentication via Google accounts
+- Automatic account linking for matching emails
+- Profile pictures imported from Google
+- Temporary cookie-based token transfer to frontend
+- Integrated with NextAuth for unified session management
+- See `GOOGLE_OAUTH_SETUP.md` for setup instructions
 
 ---
 
@@ -885,6 +921,7 @@ All features are documented in the `specs/` directory:
    - Registration, login, email verification
    - Password reset, token refresh
    - JWT-based authentication
+   - Google OAuth integration - `specs/002-google-oauth-integration.md`
 
 2. **Product Management** - `specs/006-product-management-system.md`
    - CRUD operations
@@ -945,6 +982,17 @@ All features are documented in the `specs/` directory:
 13. **InStock Field** - `specs/004-product-instock-field.md`
     - Product availability tracking
 
+14. **Google OAuth Integration** - `specs/002-google-oauth-integration.md`
+    - Google account sign-up and sign-in
+    - Account linking for existing users
+    - Seamless NextAuth session management
+    - Temporary cookie-based token transfer
+
+15. **Order Status Automation**
+    - Automatic status progression based on time elapsed
+    - Configurable timeframes per status
+    - Background job processing
+
 ---
 
 ## Deployment
@@ -975,6 +1023,9 @@ DIRECT_URL=postgresql://user:pass@host/db?sslmode=verify-full
 ```
 JWT_SECRET
 JWT_REFRESH_SECRET
+GOOGLE_CLIENT_ID
+GOOGLE_CLIENT_SECRET
+GOOGLE_CALLBACK_URL=https://ibd-landhi-ibd-backend.hf.space/api/v1/auth/google/callback
 CLOUDINARY_CLOUD_NAME
 CLOUDINARY_API_KEY
 CLOUDINARY_API_SECRET
@@ -1215,7 +1266,7 @@ curl http://localhost:5000/api/v1/cart \
 
 - **Version**: 1.0.0
 - **Status**: Production Ready
-- **Last Updated**: July 1, 2026
+- **Last Updated**: July 14, 2026
 - **Deployment**: Hugging Face Space
 
 ### Contact

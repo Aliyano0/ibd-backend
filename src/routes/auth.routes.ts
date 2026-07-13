@@ -5,6 +5,7 @@
 
 import { Router } from 'express';
 import * as authController from '@controllers/auth.controller.js';
+import * as googleAuthController from '@controllers/google-auth.controller.js';
 import { validateBody } from '@middleware/validate.middleware.js';
 import { authenticate } from '@middleware/auth.middleware.js';
 import {
@@ -22,6 +23,10 @@ const router = Router();
 /**
  * Public routes (no authentication required)
  */
+
+// Google OAuth routes
+router.get('/google/login', googleAuthController.initiateGoogleLogin);
+router.get('/google/callback', googleAuthController.handleGoogleCallback);
 
 // Register new user
 router.post('/register', validateBody(registerSchema), authController.register);
