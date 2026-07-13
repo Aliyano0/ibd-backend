@@ -484,6 +484,12 @@ export const getProducts = async (query: ProductQuery) => {
 
   const where: any = {};
 
+  // Only filter by isActive if includeInactive is not set to 'true'
+  // This allows admins to see soft-deleted products
+  if (query.includeInactive !== 'true') {
+    where.isActive = true;
+  }
+
   if (query.categoryId) {
     where.categories = {
       some: {

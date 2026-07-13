@@ -143,6 +143,7 @@ export const productQuerySchema = z.object({
   minPrice: z.string().optional(),
   maxPrice: z.string().optional(),
   inStock: z.string().optional(),
+  includeInactive: z.string().optional(), // Allow admins to see soft-deleted products
   sortBy: z.string().optional().default('createdAt'),
   sortOrder: z.enum(['asc', 'desc']).optional().default('desc'),
 });
