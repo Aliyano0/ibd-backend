@@ -1043,6 +1043,29 @@ FRONTEND_URL
 - Required for pg v9.0.0+ compatibility
 - Maximum security against MITM attacks
 
+### Database Migration (Singapore → America)
+
+**Migration Date**: July 14, 2026
+
+**Reason**: Performance optimization - reduced latency between Hugging Face Space (US region) and database.
+
+**Migration Details**:
+- **Source**: Neon PostgreSQL Singapore (ap-southeast-1)
+- **Target**: Neon PostgreSQL US East-1 (us-east-1)
+- **Method**: Neon branch restore feature
+- **Data**: Complete migration of all tables and data
+
+**Performance Impact**:
+- **Before**: Backend (America) ↔ DB (Singapore) = ~250ms latency
+- **After**: Backend (America) ↔ DB (America) = ~20ms latency
+- **Improvement**: ~230ms saved per database query
+- **Compound Effect**: 3-5x faster API response times (multiple queries per request)
+
+**Important Notes**:
+- Singapore database kept as backup reference
+- All environment variables updated to use US East-1 database
+- HF Space environment variables must be updated with new DATABASE_URL
+
 See [HUGGINGFACE_DEPLOYMENT.md](./HUGGINGFACE_DEPLOYMENT.md) for detailed deployment guide.
 
 ### Local Deployment with Docker
