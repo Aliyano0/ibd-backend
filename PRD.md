@@ -338,7 +338,12 @@ Iqbal Book Depot is an e-commerce platform specializing in stationery items and 
   - cors ^2.8.6 (CORS configuration)
 - **File Upload:** Multer ^2.1.1
 - **File Storage:** Cloudinary ^2.10.0 or AWS SDK v3 (@aws-sdk/client-s3 ^3.1051.0)
-- **Email Service:** Nodemailer ^8.0.7 with SendGrid (@sendgrid/mail ^8.1.6) or AWS SES
+- **Email Service:**
+  - **Provider Abstraction Layer** with support for multiple providers
+  - **Nodemailer ^8.0.7** (SMTP - default, backward compatible)
+  - **Brevo SDK (@getbrevo/brevo ^latest)** (recommended for production - 3x free tier)
+  - Flexible provider switching via environment variable
+  - Enhanced security: HMAC-signed tokens, rate limiting, token invalidation
 - **PDF Generation:** PDFKit ^0.18.0 or Puppeteer ^25.0.4
 - **Background Jobs:** Bull ^4.16.5 or BullMQ ^5.77.0 (Redis-based queue)
 - **Logging:** Winston ^3.19.0 or Pino ^10.3.1
@@ -531,15 +536,31 @@ JWT_REFRESH_TOKEN_EXPIRY=7d
 # Frontend URL (for CORS)
 FRONTEND_URL=http://localhost:3000
 
-# Email Service (SendGrid/AWS SES)
-EMAIL_SERVICE=sendgrid
+# Email Service Configuration (Enhanced v2.0 - July 2026)
+# Choose email provider: 'nodemailer' (SMTP) or 'brevo' (recommended)
+EMAIL_SERVICE=nodemailer  # Default: nodemailer (backward compatible)
 EMAIL_FROM=noreply@iqbalbookdepot.com
 EMAIL_FROM_NAME=Iqbal Book Depot
-SENDGRID_API_KEY=your-sendgrid-api-key
-# OR for AWS SES
-AWS_SES_REGION=us-east-1
-AWS_SES_ACCESS_KEY=your-aws-access-key
-AWS_SES_SECRET_KEY=your-aws-secret-key
+
+# Nodemailer SMTP Configuration (if EMAIL_SERVICE=nodemailer)
+# Supports Gmail, SendGrid, AWS SES, Mailgun, etc.
+EMAIL_HOST=smtp.gmail.com
+EMAIL_PORT=587
+EMAIL_SECURE=false
+EMAIL_USER=your-email@gmail.com
+EMAIL_PASSWORD=your-app-password
+# For Gmail: Use App Password (not your regular password)
+# Generate at: https://myaccount.google.com/apppasswords
+
+# Brevo Configuration (if EMAIL_SERVICE=brevo)
+# Sign up at: https://app.brevo.com/
+# Benefits: 300 emails/day free (3x SendGrid), better deliverability, SMS support
+BREVO_API_KEY=your-brevo-api-key
+BREVO_TEMPLATE_VERIFICATION=0      # Template ID or 0 for inline HTML
+BREVO_TEMPLATE_PASSWORD_RESET=0    # Template ID or 0 for inline HTML
+BREVO_TEMPLATE_WELCOME=0           # Template ID or 0 for inline HTML
+BREVO_TEMPLATE_ORDER_CONFIRMATION=0 # Template ID or 0 for inline HTML
+BREVO_WEBHOOK_SECRET=generate-random-secret-string-here
 
 # File Storage (Cloudinary)
 CLOUDINARY_CLOUD_NAME=your-cloud-name
@@ -985,6 +1006,7 @@ GET    /api/v1/health/db                  - Database health check
 | 2.0 | May 21, 2026 | Technology Stack Update | Finalized tech stack: Express.js, TypeScript, Neon PostgreSQL, Prisma, Better-auth. Added project structure, environment variables, NPM scripts, and development workflow |
 | 2.1 | May 21, 2026 | Version Update | Updated all dependencies to latest stable versions: Express 5.2.1, TypeScript 6.0.3, Prisma 7.8.0, Better-auth 1.6.11, Zod 4.4.3, Jest 30.4.2, ESLint 10.4.0, and all supporting libraries |
 | 3.0 | June 12, 2026 | Frontend Integration Update | **Major update based on frontend API requirements analysis.** Added missing APIs and features required by the Next.js frontend. Key additions: (1) **Wishlist Management** - Complete CRUD operations for user wishlists (FR-WISH-001 to FR-WISH-006); (2) **SEO-Friendly URLs** - Added slug support for products and categories (FR-PROD-007, FR-PROD-009, FR-PROD-012); (3) **Enhanced Product Discovery** - Dedicated endpoints for featured products and new arrivals (FR-PROD-019); (4) **Review Management** - Full CRUD for user reviews with filtering (FR-PROD-020 to FR-PROD-029); (5) **Cart Count Endpoint** - Lightweight endpoint for header badge (FR-CART-009); (6) **Order Cancellation** - User-initiated order cancellation (FR-ORDER-012); (7) **Enhanced Admin Features** - Comprehensive dashboard with configurable periods, advanced user management with search/filter/sort, detailed reports (FR-DASH-001 to FR-DASH-027); (8) **Review Moderation** - Admin approval/rejection of reviews; (9) **API Endpoints** - Added 15+ new endpoints including wishlist operations, slug-based lookups, review CRUD, cart count, order cancellation, and admin review moderation; (10) **Development Phases** - Moved wishlist from future to Phase 2 (HIGH priority), reorganized priorities based on frontend integration needs. This update ensures complete alignment between backend capabilities and frontend requirements documented in the required_apis directory. |
+| 3.1 | July 14, 2026 | Email System Upgrade | **Email system enhancement with security fixes and provider flexibility.** Implemented in two phases: **Phase 1 (Security Fixes)** - (1) Enhanced token generation with HMAC-SHA256 signatures for tamper-proof verification and password reset tokens; (2) Token signature verification using timing-safe comparison to prevent timing attacks; (3) Rate limiting on email endpoints (3 verification emails/hour, 5 password resets/day) to prevent email bombing and abuse; (4) Token invalidation after successful use to prevent replay attacks; (5) Email preview text for better inbox experience across email clients. **Phase 2 (Brevo Migration)** - (1) Integrated Brevo SDK (@getbrevo/brevo) as recommended email provider with 300 emails/day free tier (3x better than SendGrid); (2) Implemented provider abstraction layer allowing seamless switching between Nodemailer (SMTP) and Brevo via EMAIL_SERVICE environment variable; (3) **100% backward compatible** - existing deployments continue working without any configuration changes (defaults to Nodemailer); (4) Template support for Brevo dashboard templates with fallback to inline HTML; (5) Enhanced error handling and timeout protection. **Documentation** - Created comprehensive documentation in specs/email-upgrade/ including technical specification, implementation plan, and deployment guide. **Benefits** - Improved security against token tampering and email abuse, better deliverability rates, lower costs with larger free tier, future-ready for SMS/WhatsApp integration, zero-downtime migration path with instant rollback capability. All security enhancements apply to both email providers. Updated Supporting Libraries section and Environment Variables with new email configuration options. |
 
 ---
 

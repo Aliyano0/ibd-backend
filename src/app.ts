@@ -19,6 +19,7 @@ import cartRoutes from '@routes/cart.routes.js';
 import orderRoutes from '@routes/order.routes.js';
 import reviewRoutes from '@routes/review.routes.js';
 import adminRoutes from '@routes/admin.routes.js';
+import webhookRoutes from '@routes/webhook.routes.js';
 
 /**
  * Create and configure Express application
@@ -80,6 +81,9 @@ export const createApp = (): Express => {
 
   // Health check routes
   app.use(`${apiPrefix}/health`, healthRoutes);
+
+  // Webhook routes (public, verified via signature)
+  app.use(`${apiPrefix}/webhooks`, webhookRoutes);
 
   // Authentication routes
   app.use(`${apiPrefix}/auth`, authRoutes);

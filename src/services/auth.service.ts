@@ -26,6 +26,8 @@ const PASSWORD_RESET_TOKEN_EXPIRY = 60 * 60 * 1000; // 1 hour
 const MAX_FAILED_LOGIN_ATTEMPTS = 5;
 const ACCOUNT_LOCKOUT_DURATION = 15 * 60 * 1000; // 15 minutes
 const PASSWORD_HISTORY_LIMIT = 3;
+const VERIFICATION_EMAIL_RATE_LIMIT = 3; // per hour
+const PASSWORD_RESET_RATE_LIMIT = 5; // per day
 
 interface RegisterData {
   email: string;
@@ -40,10 +42,93 @@ interface LoginData {
 }
 
 /**
- * Generate a secure random token
+ * Generate a secure random token with HMAC signature
+ * Format: {token}.{timestamp}.{signature}
+ * @returns Token string in format: token.timestamp.signature
  */
 const generateSecureToken = (): string => {
-  return crypto.randomBytes(32).toString('hex');
+  const token = crypto.randomBytes(32).toString('hex');
+  const timestamp = Date.now().toString();
+  const signature = crypto
+    .createHmac('sha256', process.env.JWT_SECRET!)
+    .update(`${token}:${timestamp}`)
+    .digest('hex');
+
+  return `${token}.${timestamp}.${signature}`;
+};
+
+/**
+ * Verify token signature and format
+ * @param tokenString - Token string in format: token.timestamp.signature
+ * @returns True if signature is valid, false otherwise
+ */
+const verifyTokenSignature = (tokenString: string): boolean => {
+  try {
+    const parts = tokenString.split('.');
+    if (parts.length !== 3) {
+      return false;
+    }
+
+    const [token, timestamp, signature] = parts;
+    if (!token || !timestamp || !signature) {
+      return false;
+    }
+
+    const expectedSignature = crypto
+      .createHmac('sha256', process.env.JWT_SECRET!)
+      .update(`${token}:${timestamp}`)
+      .digest('hex');
+
+    // Use timing-safe comparison to prevent timing attacks
+    return crypto.timingSafeEqual(
+      Buffer.from(signature),
+      Buffer.from(expectedSignature)
+    );
+  } catch (error) {
+    return false;
+  }
+};
+
+/**
+ * Check if user can send verification email (rate limiting)
+ * Limits: 3 emails per hour per email address
+ */
+const canSendVerificationEmail = async (email: string): Promise<void> => {
+  const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
+
+  const recentTokens = await prisma.verificationToken.count({
+    where: {
+      user: { email: email.toLowerCase() },
+      createdAt: { gte: oneHourAgo }
+    }
+  });
+
+  if (recentTokens >= VERIFICATION_EMAIL_RATE_LIMIT) {
+    throw new BadRequestError(
+      `Too many verification emails requested. Please try again in an hour.`
+    );
+  }
+};
+
+/**
+ * Check if user can send password reset email (rate limiting)
+ * Limits: 5 emails per day per email address
+ */
+const canSendPasswordResetEmail = async (email: string): Promise<void> => {
+  const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+  const recentTokens = await prisma.passwordResetToken.count({
+    where: {
+      user: { email: email.toLowerCase() },
+      createdAt: { gte: oneDayAgo }
+    }
+  });
+
+  if (recentTokens >= PASSWORD_RESET_RATE_LIMIT) {
+    throw new BadRequestError(
+      `Too many password reset requests. Please try again tomorrow.`
+    );
+  }
 };
 
 /**
@@ -121,6 +206,10 @@ export const register = async (data: RegisterData) => {
   });
 
   if (existingUser) {
+    // If user exists but not verified, check rate limit before allowing resend
+    if (!existingUser.emailVerified) {
+      await canSendVerificationEmail(email);
+    }
     throw new ConflictError('User with this email already exists');
   }
 
@@ -173,9 +262,25 @@ export const register = async (data: RegisterData) => {
  * Verify email with token
  */
 export const verifyEmail = async (token: string) => {
+  // Verify token signature first (prevents tampered tokens from hitting database)
+  if (!verifyTokenSignature(token)) {
+    throw new BadRequestError('Invalid verification token');
+  }
+
+  // Extract the actual token part (before first dot) for database lookup
+  const parts = token.split('.');
+  if (parts.length !== 3 || !parts[0]) {
+    throw new BadRequestError('Invalid verification token');
+  }
+  const tokenPart: string = parts[0];
+
   // Find valid verification token
-  const verificationToken = await prisma.verificationToken.findUnique({
-    where: { token },
+  const verificationToken = await prisma.verificationToken.findFirst({
+    where: {
+      token: {
+        startsWith: tokenPart
+      }
+    },
     include: { user: true },
   });
 
@@ -197,7 +302,7 @@ export const verifyEmail = async (token: string) => {
     data: { emailVerified: true },
   });
 
-  // Delete used token
+  // Delete used token (token invalidation - prevents reuse)
   await prisma.verificationToken.delete({
     where: { id: verificationToken.id },
   });
@@ -226,9 +331,15 @@ export const resendVerificationEmail = async (email: string) => {
     throw new BadRequestError('Email is already verified');
   }
 
-  // Delete existing verification tokens
+  // Check rate limit before proceeding
+  await canSendVerificationEmail(email);
+
+  // Delete only expired verification tokens (keep recent ones for rate limiting)
   await prisma.verificationToken.deleteMany({
-    where: { userId: user.id },
+    where: {
+      userId: user.id,
+      expiresAt: { lt: new Date() }
+    },
   });
 
   // Generate new verification token
@@ -442,9 +553,15 @@ export const requestPasswordReset = async (email: string) => {
     };
   }
 
-  // Delete existing password reset tokens
+  // Check rate limit (only for existing users to prevent email enumeration)
+  await canSendPasswordResetEmail(email);
+
+  // Delete only expired password reset tokens (keep recent ones for rate limiting)
   await prisma.passwordResetToken.deleteMany({
-    where: { userId: user.id },
+    where: {
+      userId: user.id,
+      expiresAt: { lt: new Date() }
+    },
   });
 
   // Generate reset token
@@ -471,9 +588,25 @@ export const requestPasswordReset = async (email: string) => {
  * Reset password with token
  */
 export const resetPassword = async (token: string, newPassword: string) => {
+  // Verify token signature first (prevents tampered tokens from hitting database)
+  if (!verifyTokenSignature(token)) {
+    throw new BadRequestError('Invalid reset token');
+  }
+
+  // Extract the actual token part (before first dot) for database lookup
+  const parts = token.split('.');
+  if (parts.length !== 3 || !parts[0]) {
+    throw new BadRequestError('Invalid reset token');
+  }
+  const tokenPart: string = parts[0];
+
   // Find valid reset token
-  const resetToken = await prisma.passwordResetToken.findUnique({
-    where: { token },
+  const resetToken = await prisma.passwordResetToken.findFirst({
+    where: {
+      token: {
+        startsWith: tokenPart
+      }
+    },
     include: { user: true },
   });
 
@@ -511,7 +644,7 @@ export const resetPassword = async (token: string, newPassword: string) => {
   // Add to password history
   await addToPasswordHistory(resetToken.userId, passwordHash);
 
-  // Delete used token
+  // Delete used token (token invalidation - prevents reuse)
   await prisma.passwordResetToken.delete({
     where: { id: resetToken.id },
   });

@@ -969,6 +969,14 @@ All features are documented in the `specs/` directory:
     - Email verification
     - Password reset
     - Order notifications
+    - **Email System Upgrade (v3.0)** - `specs/email-upgrade/documentation.md`
+      - Brevo SDK integration with provider abstraction
+      - Email logging and tracking (EmailLog database)
+      - Webhook integration for delivery events
+      - Rate limiting (3/hour verification, 5/day password reset)
+      - HMAC-SHA256 secure token signatures
+      - Backward compatible with existing Nodemailer setup
+      - Status: Phase 1-4 Complete, Production Ready
 
 11. **Enhanced Logging** - `specs/016-enhanced-logging-system.md`
     - Winston logger

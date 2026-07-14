@@ -43,6 +43,7 @@ model User {
   cart                Cart?
   orders              Order[]
   reviews             Review[]
+  emailLogs           EmailLog[]
 
   @@index([email])
   @@index([googleId])
@@ -464,4 +465,57 @@ model Invoice {
   @@index([orderId])
   @@index([invoiceNumber])
   @@map("invoices")
+}
+
+// ============================================
+// EMAIL LOGGING & TRACKING
+// ============================================
+
+enum EmailType {
+  VERIFICATION
+  PASSWORD_RESET
+  WELCOME
+  ORDER_CONFIRMATION
+  ORDER_SHIPPED
+  ORDER_DELIVERED
+  ORDER_CANCELLED
+}
+
+enum EmailStatus {
+  SENT
+  DELIVERED
+  OPENED
+  CLICKED
+  BOUNCED
+  FAILED
+  COMPLAINED
+}
+
+model EmailLog {
+  id           String      @id @default(cuid())
+  userId       String?
+  email        String
+  emailType    EmailType
+  subject      String
+  messageId    String?
+  templateId   Int?
+  sentAt       DateTime    @default(now())
+  deliveredAt  DateTime?
+  openedAt     DateTime?
+  clickedAt    DateTime?
+  bouncedAt    DateTime?
+  status       EmailStatus @default(SENT)
+  errorMessage String?
+  metadata     Json?
+
+  // Relations
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([email])
+  @@index([emailType])
+  @@index([status])
+  @@index([sentAt])
+  @@index([messageId])
+  @@map("email_logs")
 }

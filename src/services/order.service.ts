@@ -6,6 +6,8 @@ import type {
   CancelOrderData,
   OrderQueryData,
 } from '@validators/order.validator.js';
+import { sendOrderReceiptEmail } from './email.service.js';
+import logger from '@utils/logger.js';
 
 // ============================================
 // ORDER SERVICES
@@ -115,6 +117,13 @@ export const createOrder = async (userId: string, data: CreateOrderData) => {
         },
       },
       include: {
+        user: {
+          select: {
+            id: true,
+            email: true,
+            fullName: true,
+          },
+        },
         items: {
           include: {
             product: {
@@ -163,6 +172,49 @@ export const createOrder = async (userId: string, data: CreateOrderData) => {
 
     return newOrder;
   });
+
+  // Send order confirmation email (don't block order creation if email fails)
+  try {
+    const shippingAddr = JSON.parse(order.shippingAddress as string);
+
+    await sendOrderReceiptEmail(order.user.email, {
+      orderNumber: order.id,
+      orderDate: order.createdAt.toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+      customerName: order.user.fullName || order.user.email,
+      customerEmail: order.user.email,
+      userId: order.user.id,
+      items: order.items.map((item) => ({
+        name: item.productName,
+        sku: item.sku,
+        quantity: item.quantity,
+        unitPrice: Number(item.unitPrice),
+        totalPrice: Number(item.totalPrice),
+      })),
+      subtotal: Number(order.subtotal),
+      total: Number(order.total),
+      paymentMethod: order.paymentMethod,
+      shippingAddress: {
+        fullName: shippingAddr.fullName || '',
+        phoneNumber: shippingAddr.phoneNumber || '',
+        addressLine1: shippingAddr.addressLine1 || '',
+        addressLine2: shippingAddr.addressLine2,
+        city: shippingAddr.city || '',
+        postalCode: shippingAddr.postalCode || '',
+        country: shippingAddr.country || 'Pakistan',
+      },
+    });
+
+    logger.info(`Order confirmation email sent for order ${order.id}`);
+  } catch (emailError) {
+    // Log email error but don't fail the order creation
+    logger.error(`Failed to send order confirmation email for order ${order.id}:`, emailError);
+  }
 
   // Parse addresses back to objects for response
   return {

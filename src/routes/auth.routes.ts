@@ -54,6 +54,13 @@ router.post(
   authController.requestPasswordReset
 );
 
+// Alias for forgot-password (more intuitive name)
+router.post(
+  '/forgot-password',
+  validateBody(requestPasswordResetSchema),
+  authController.requestPasswordReset
+);
+
 // Reset password
 router.post('/reset-password', validateBody(resetPasswordSchema), authController.resetPassword);
 
