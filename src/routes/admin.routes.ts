@@ -91,6 +91,12 @@ router.post(
   productController.uploadProductImages
 );
 
+// Delete product image from Cloudinary and database
+router.delete(
+  '/products/:productId/images/:id',
+  productController.deleteProductImageWithCloudinary
+);
+
 // Update product stock/inventory
 router.post(
   '/products/inventory',
