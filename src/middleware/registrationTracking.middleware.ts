@@ -4,7 +4,6 @@
  */
 
 import type { Request, Response, NextFunction } from 'express';
-import { prisma } from '@config/database.js';
 import { BadRequestError } from '@utils/errors.js';
 
 // Configuration
@@ -30,7 +29,7 @@ function getClientIp(req: Request): string {
   if (typeof forwarded === 'string') {
     return forwarded.split(',')[0].trim();
   }
-  return req.ip ?? req.socket.remoteAddress ?? 'unknown';
+  return req.ip ?? req.socket?.remoteAddress ?? 'unknown';
 }
 
 /**
@@ -43,7 +42,8 @@ function hasSuspiciousEmailPattern(emails: string[]): boolean {
 
   // Extract email patterns (username structure)
   const patterns = emails.map(email => {
-    const username = email.split('@')[0];
+    const parts = email.split('@');
+    const username = parts[0];
 
     if (!username) {
       return 'invalid';
@@ -51,7 +51,7 @@ function hasSuspiciousEmailPattern(emails: string[]): boolean {
 
     // Check for sequential numbers (user1, user2, user3)
     const sequentialMatch = username.match(/^([a-z]+)(\d+)$/i);
-    if (sequentialMatch) {
+    if (sequentialMatch && sequentialMatch[1]) {
       return sequentialMatch[1]; // Return base pattern without number
     }
 
