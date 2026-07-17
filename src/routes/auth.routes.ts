@@ -9,6 +9,7 @@ import * as googleAuthController from '@controllers/google-auth.controller.js';
 import { validateBody } from '@middleware/validate.middleware.js';
 import { authenticate } from '@middleware/auth.middleware.js';
 import { registerRateLimiter, authRateLimiter } from '@middleware/rateLimit.middleware.js';
+import { trackRegistration } from '@middleware/registrationTracking.middleware.js';
 import {
   registerSchema,
   loginSchema,
@@ -29,8 +30,8 @@ const router = Router();
 router.get('/google/login', googleAuthController.initiateGoogleLogin);
 router.get('/google/callback', googleAuthController.handleGoogleCallback);
 
-// Register new user - PROTECTED WITH STRICT RATE LIMITING
-router.post('/register', registerRateLimiter, validateBody(registerSchema), authController.register);
+// Register new user - PROTECTED WITH PATTERN TRACKING AND STRICT RATE LIMITING
+router.post('/register', trackRegistration, registerRateLimiter, validateBody(registerSchema), authController.register);
 
 // Verify email
 router.post('/verify-email', validateBody(verifyEmailSchema), authController.verifyEmail);
