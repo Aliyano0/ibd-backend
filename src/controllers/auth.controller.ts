@@ -191,3 +191,22 @@ export const getCurrentUser = async (
     next(error);
   }
 };
+
+/**
+ * DELETE /api/v1/auth/account
+ * Delete user account (soft delete)
+ */
+export const deleteAccount = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const userId = req.user!.id;
+    const { password } = req.body;
+    const result = await authService.deleteAccount(userId, password);
+    sendSuccess(res, null, result.message);
+  } catch (error) {
+    next(error);
+  }
+};

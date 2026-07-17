@@ -34,6 +34,7 @@ export const registerSchema = z.object({
   password: passwordSchema,
   fullName: z.string().min(2, 'Full name must be at least 2 characters').max(100),
   phoneNumber: z.string().optional(),
+  recaptchaToken: z.string().optional(), // Optional for backward compatibility
 });
 
 /**
@@ -42,6 +43,7 @@ export const registerSchema = z.object({
 export const loginSchema = z.object({
   email: emailSchema,
   password: z.string().min(1, 'Password is required'),
+  recaptchaToken: z.string().optional(), // Optional for backward compatibility
 });
 
 /**

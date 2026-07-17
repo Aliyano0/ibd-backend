@@ -19,6 +19,15 @@ import {
   sendPasswordResetEmail,
   sendWelcomeEmail,
 } from '@services/email.service.js';
+import {
+  validateEmailForRegistration,
+  isSuspiciousName,
+} from '@utils/emailValidation.js';
+import {
+  verifyRecaptchaForRegistration,
+  verifyRecaptchaForLogin,
+  isRecaptchaEnabled,
+} from '@utils/recaptcha.js';
 
 const BCRYPT_ROUNDS = 12;
 const VERIFICATION_TOKEN_EXPIRY = 24 * 60 * 60 * 1000; // 24 hours
@@ -34,11 +43,13 @@ interface RegisterData {
   password: string;
   fullName: string;
   phoneNumber?: string;
+  recaptchaToken?: string;
 }
 
 interface LoginData {
   email: string;
   password: string;
+  recaptchaToken?: string;
 }
 
 /**
@@ -198,7 +209,43 @@ const addToPasswordHistory = async (userId: string, passwordHash: string): Promi
  * Register a new user
  */
 export const register = async (data: RegisterData) => {
-  const { email, password, fullName, phoneNumber } = data;
+  const { email, password, fullName, phoneNumber, recaptchaToken } = data;
+
+  // Bot protection: Verify reCAPTCHA if enabled
+  if (isRecaptchaEnabled()) {
+    if (!recaptchaToken) {
+      throw new BadRequestError('reCAPTCHA verification is required');
+    }
+
+    const recaptchaResult = await verifyRecaptchaForRegistration(recaptchaToken);
+    if (!recaptchaResult.success) {
+      console.warn('[Auth] reCAPTCHA verification failed:', {
+        email,
+        score: recaptchaResult.score,
+        error: recaptchaResult.error,
+      });
+      throw new BadRequestError(
+        recaptchaResult.error || 'reCAPTCHA verification failed'
+      );
+    }
+
+    console.log('[Auth] reCAPTCHA verification successful:', {
+      email,
+      score: recaptchaResult.score,
+      action: recaptchaResult.action,
+    });
+  }
+
+  // Bot protection: Validate email domain
+  const emailValidation = validateEmailForRegistration(email);
+  if (!emailValidation.valid) {
+    throw new BadRequestError(emailValidation.reason || 'Invalid email address');
+  }
+
+  // Bot protection: Validate full name
+  if (isSuspiciousName(fullName)) {
+    throw new BadRequestError('Please provide a valid name');
+  }
 
   // Check if user already exists
   const existingUser = await prisma.user.findUnique({
@@ -366,7 +413,21 @@ export const resendVerificationEmail = async (email: string) => {
  * Login user
  */
 export const login = async (data: LoginData) => {
-  const { email, password } = data;
+  const { email, password, recaptchaToken } = data;
+
+  // Bot protection: Verify reCAPTCHA if enabled
+  if (isRecaptchaEnabled()) {
+    if (!recaptchaToken) {
+      throw new BadRequestError('reCAPTCHA verification is required');
+    }
+
+    const recaptchaResult = await verifyRecaptchaForLogin(recaptchaToken);
+    if (!recaptchaResult.success) {
+      throw new BadRequestError(
+        recaptchaResult.error || 'reCAPTCHA verification failed'
+      );
+    }
+  }
 
   // Find user
   const user = await prisma.user.findUnique({
@@ -713,5 +774,49 @@ export const changePassword = async (
 
   return {
     message: 'Password changed successfully',
+  };
+};
+
+/**
+ * Delete user account (soft delete)
+ * Sets isActive to false to preserve order history and data integrity
+ */
+export const deleteAccount = async (userId: string, password?: string) => {
+  // Get user
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    include: {
+      orders: true,
+    },
+  });
+
+  if (!user) {
+    throw new NotFoundError('User not found');
+  }
+
+  // If user has a password (not OAuth), verify it
+  if (user.password && password) {
+    const isPasswordValid = await comparePassword(password, user.password);
+    if (!isPasswordValid) {
+      throw new UnauthorizedError('Password is incorrect');
+    }
+  } else if (user.password && !password) {
+    throw new BadRequestError('Password is required to delete your account');
+  }
+
+  // Soft delete: set isActive to false
+  await prisma.user.update({
+    where: { id: userId },
+    data: { isActive: false },
+  });
+
+  // Invalidate all user sessions
+  await prisma.session.deleteMany({
+    where: { userId },
+  });
+
+  return {
+    message: 'Account deleted successfully',
+    ordersCount: user.orders.length,
   };
 };

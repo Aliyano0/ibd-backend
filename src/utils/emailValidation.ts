@@ -1,0 +1,291 @@
+/**
+ * Email Domain Validation Utility
+ * Blocks disposable/temporary email services commonly used by bots
+ */
+
+// Common disposable email domains that should be blocked
+const DISPOSABLE_EMAIL_DOMAINS = [
+  // Popular temporary email services
+  '10minutemail.com',
+  '10minutemail.net',
+  'guerrillamail.com',
+  'guerrillamail.net',
+  'guerrillamail.biz',
+  'guerrillamail.org',
+  'guerrillamailblock.com',
+  'mailinator.com',
+  'tempmail.com',
+  'temp-mail.org',
+  'throwaway.email',
+  'trashmail.com',
+  'getnada.com',
+  'temp-mail.io',
+  'yopmail.com',
+  'maildrop.cc',
+  'sharklasers.com',
+  'grr.la',
+  'spam4.me',
+  'mohmal.com',
+  'emailondeck.com',
+  'fakeinbox.com',
+  'throwawaymail.com',
+  'mytrashmail.com',
+  'mailnesia.com',
+  'mailcatch.com',
+  'mintemail.com',
+  'mytemp.email',
+  'dispostable.com',
+  'tempinbox.com',
+  'spamgourmet.com',
+  'jetable.org',
+  'discard.email',
+  'discardmail.com',
+  'meltmail.com',
+  'tempsky.com',
+  'mailtemp.info',
+  'fakemailgenerator.com',
+  '33mail.com',
+  'anonbox.net',
+  'disposableemailaddresses.com',
+  'getairmail.com',
+  'incognitomail.com',
+  'inboxalias.com',
+  'mailexpire.com',
+  'mailforspam.com',
+  'mailfreeonline.com',
+  'mailin8r.com',
+  'mailmoat.com',
+  'mailnull.com',
+  'mailsac.com',
+  'mailscrap.com',
+  'mailslite.com',
+  'mailzi.ru',
+  'nospam.ze.tc',
+  'pookmail.com',
+  'proxymail.eu',
+  'putthisinyourspamdatabase.com',
+  'recode.me',
+  'sendspamhere.com',
+  'sogetthis.com',
+  'spam.la',
+  'spamavert.com',
+  'spambob.com',
+  'spambog.com',
+  'spambooger.com',
+  'spambox.us',
+  'spamcowboy.com',
+  'spamex.com',
+  'spamfree24.com',
+  'spamgourmet.net',
+  'spamherelots.com',
+  'spamhereplease.com',
+  'spamhole.com',
+  'spamify.com',
+  'spaminator.de',
+  'spamkill.info',
+  'spaml.com',
+  'spammotel.com',
+  'spamobox.com',
+  'spamspot.com',
+  'spamthis.co.uk',
+  'spamtrap.co',
+  'supergreatmail.com',
+  'superrito.com',
+  'tempemail.com',
+  'tempemail.net',
+  'tempemailaddress.com',
+  'tempmail.it',
+  'tempomail.fr',
+  'temporaryemail.net',
+  'temporaryemail.us',
+  'temporaryforwarding.com',
+  'temporaryinbox.com',
+  'thankyou2010.com',
+  'thisisnotmyrealemail.com',
+  'throwawayemailaddress.com',
+  'tittbit.in',
+  'tradermail.info',
+  'trash-mail.at',
+  'trash-mail.com',
+  'trash-mail.de',
+  'trash2009.com',
+  'trashemail.de',
+  'trashmail.at',
+  'trashmail.me',
+  'trashmail.net',
+  'trashmail.org',
+  'trashmail.ws',
+  'trashymail.com',
+  'trillianpro.com',
+  'twinmail.de',
+  'tyldd.com',
+  'uggsrock.com',
+  'wegwerfmail.de',
+  'wegwerfmail.net',
+  'wegwerfmail.org',
+  'wh4f.org',
+  'whatiaas.com',
+  'whatpaas.com',
+  'whyspam.me',
+  'willselfdestruct.com',
+  'winemaven.info',
+  'wronghead.com',
+  'wuzupmail.net',
+  'xemaps.com',
+  'xents.com',
+  'yaqp.com',
+  'yopmail.fr',
+  'yopmail.net',
+  'yuurok.com',
+  'zehnminuten.de',
+  'zippymail.info',
+  '0-mail.com',
+  '1mail.ml',
+  '20email.eu',
+  '2prong.com',
+  '3d-painting.com',
+  '4warding.com',
+  '4warding.net',
+  '4warding.org',
+  '9ox.net',
+];
+
+// Convert to Set for O(1) lookup
+const disposableDomainSet = new Set(DISPOSABLE_EMAIL_DOMAINS);
+
+/**
+ * Check if an email domain is disposable/temporary
+ */
+export function isDisposableEmail(email: string): boolean {
+  if (!email || typeof email !== 'string') {
+    return false;
+  }
+
+  const emailLower = email.toLowerCase().trim();
+  const parts = emailLower.split('@');
+
+  if (parts.length !== 2) {
+    return false;
+  }
+
+  const domain = parts[1];
+
+  if (!domain) {
+    return false;
+  }
+
+  return disposableDomainSet.has(domain);
+}
+
+/**
+ * Check if an email looks suspicious (pattern-based detection)
+ */
+export function isSuspiciousEmail(email: string): boolean {
+  if (!email || typeof email !== 'string') {
+    return false;
+  }
+
+  const emailLower = email.toLowerCase().trim();
+  const parts = emailLower.split('@');
+
+  if (parts.length !== 2) {
+    return false;
+  }
+
+  const localPart = parts[0];
+
+  if (!localPart) {
+    return false;
+  }
+
+  // Check for suspicious patterns in local part
+  const suspiciousPatterns = [
+    /^test\d+$/i, // test1, test2, etc.
+    /^user\d+$/i, // user1, user2, etc.
+    /^temp\d+$/i, // temp1, temp2, etc.
+    /^[a-z]{1,2}\d{5,}$/i, // Very short letters followed by many numbers (a12345)
+    /^\d{8,}$/i, // Only long numbers (12345678)
+    /^[a-z]{20,}$/i, // Very long random letters (asdkfjhasdfkjh)
+    /^(admin|root|webmaster|info|noreply|no-reply)$/i, // Common system accounts
+  ];
+
+  return suspiciousPatterns.some((pattern) => pattern.test(localPart));
+}
+
+/**
+ * Validate email for bot registration prevention
+ * Returns { valid: boolean, reason?: string }
+ */
+export function validateEmailForRegistration(email: string): {
+  valid: boolean;
+  reason?: string;
+} {
+  if (!email || typeof email !== 'string') {
+    return { valid: false, reason: 'Invalid email format' };
+  }
+
+  // Check if disposable
+  if (isDisposableEmail(email)) {
+    return {
+      valid: false,
+      reason: 'Disposable email addresses are not allowed',
+    };
+  }
+
+  // Check for suspicious patterns
+  if (isSuspiciousEmail(email)) {
+    return {
+      valid: false,
+      reason: 'Email address does not meet our requirements',
+    };
+  }
+
+  return { valid: true };
+}
+
+/**
+ * Check if full name looks suspicious (bot-generated)
+ */
+export function isSuspiciousName(fullName: string): boolean {
+  if (!fullName || typeof fullName !== 'string') {
+    return true; // Empty or invalid name is suspicious
+  }
+
+  const nameTrimmed = fullName.trim();
+
+  // Too short (less than 2 characters)
+  if (nameTrimmed.length < 2) {
+    return true;
+  }
+
+  // Only numbers
+  if (/^\d+$/.test(nameTrimmed)) {
+    return true;
+  }
+
+  // Random keyboard mashing (e.g., "asdfgh", "qwerty", "zxcvbn")
+  const keyboardPatterns = [
+    /asdf/i,
+    /qwert/i,
+    /zxcv/i,
+    /hjkl/i,
+    /1234/,
+    /abcd/i,
+  ];
+
+  if (keyboardPatterns.some((pattern) => pattern.test(nameTrimmed))) {
+    return true;
+  }
+
+  // All same character repeated (e.g., "aaaa", "1111")
+  if (/^(.)\1{3,}$/.test(nameTrimmed)) {
+    return true;
+  }
+
+  // No vowels at all (very suspicious for a name)
+  if (!/[aeiou]/i.test(nameTrimmed)) {
+    return true;
+  }
+
+  return false;
+}

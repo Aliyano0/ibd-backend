@@ -294,10 +294,15 @@ export const getLowStockProducts = async (query: LowStockQuery) => {
       isActive: true,
     },
     include: {
-      category: {
-        select: {
-          id: true,
-          name: true,
+      categories: {
+        include: {
+          category: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+            },
+          },
         },
       },
       images: {

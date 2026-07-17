@@ -8,6 +8,7 @@ import * as authController from '@controllers/auth.controller.js';
 import * as googleAuthController from '@controllers/google-auth.controller.js';
 import { validateBody } from '@middleware/validate.middleware.js';
 import { authenticate } from '@middleware/auth.middleware.js';
+import { registerRateLimiter, authRateLimiter } from '@middleware/rateLimit.middleware.js';
 import {
   registerSchema,
   loginSchema,
@@ -28,8 +29,8 @@ const router = Router();
 router.get('/google/login', googleAuthController.initiateGoogleLogin);
 router.get('/google/callback', googleAuthController.handleGoogleCallback);
 
-// Register new user
-router.post('/register', validateBody(registerSchema), authController.register);
+// Register new user - PROTECTED WITH STRICT RATE LIMITING
+router.post('/register', registerRateLimiter, validateBody(registerSchema), authController.register);
 
 // Verify email
 router.post('/verify-email', validateBody(verifyEmailSchema), authController.verifyEmail);
@@ -37,12 +38,13 @@ router.post('/verify-email', validateBody(verifyEmailSchema), authController.ver
 // Resend verification email
 router.post(
   '/resend-verification',
+  authRateLimiter,
   validateBody(requestPasswordResetSchema),
   authController.resendVerificationEmail
 );
 
 // Login
-router.post('/login', validateBody(loginSchema), authController.login);
+router.post('/login', authRateLimiter, validateBody(loginSchema), authController.login);
 
 // Refresh access token
 router.post('/refresh', validateBody(refreshTokenSchema), authController.refreshToken);
@@ -50,6 +52,7 @@ router.post('/refresh', validateBody(refreshTokenSchema), authController.refresh
 // Request password reset
 router.post(
   '/request-password-reset',
+  authRateLimiter,
   validateBody(requestPasswordResetSchema),
   authController.requestPasswordReset
 );
@@ -57,6 +60,7 @@ router.post(
 // Alias for forgot-password (more intuitive name)
 router.post(
   '/forgot-password',
+  authRateLimiter,
   validateBody(requestPasswordResetSchema),
   authController.requestPasswordReset
 );
@@ -84,5 +88,8 @@ router.post(
 
 // Logout from all devices
 router.post('/logout-all', authenticate, authController.logoutAll);
+
+// Delete account (soft delete)
+router.delete('/account', authenticate, authController.deleteAccount);
 
 export default router;
