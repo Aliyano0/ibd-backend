@@ -31,9 +31,29 @@ const customLevels = {
 // Add custom colors to winston
 winston.addColors(customLevels.colors);
 
+/**
+ * Custom timestamp formatter for Pakistan Standard Time (PKT = UTC+5)
+ */
+const pktTimestamp = winston.format((info) => {
+  const date = new Date();
+  // Convert to PKT (UTC+5)
+  const pktDate = new Date(date.getTime() + (5 * 60 * 60 * 1000));
+
+  const year = pktDate.getUTCFullYear();
+  const month = String(pktDate.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(pktDate.getUTCDate()).padStart(2, '0');
+  const hours = String(pktDate.getUTCHours()).padStart(2, '0');
+  const minutes = String(pktDate.getUTCMinutes()).padStart(2, '0');
+  const seconds = String(pktDate.getUTCSeconds()).padStart(2, '0');
+  const milliseconds = String(pktDate.getUTCMilliseconds()).padStart(3, '0');
+
+  info.timestamp = `${year}-${month}-${day} ${hours}:${minutes}:${seconds}.${milliseconds} PKT`;
+  return info;
+});
+
 // Define log format for files (JSON)
 const fileFormat = winston.format.combine(
-  winston.format.timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }),
+  pktTimestamp(),
   winston.format.errors({ stack: true }),
   winston.format.splat(),
   winston.format.json(),
@@ -42,20 +62,51 @@ const fileFormat = winston.format.combine(
 // Console format for development (pretty-printed)
 const consoleFormat = winston.format.combine(
   winston.format.colorize({ all: true }),
-  winston.format.timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }),
+  pktTimestamp(),
   winston.format.printf(({ timestamp, level, message, ...meta }) => {
     const metaString = Object.keys(meta).length ? JSON.stringify(meta, null, 2) : '';
     return `${timestamp} [${level}]: ${message} ${metaString}`;
   }),
 );
 
-// Production console format (structured but readable)
+// Production console format (optimized for Hugging Face Space logs readability)
 const productionConsoleFormat = winston.format.combine(
-  winston.format.timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }),
+  pktTimestamp(),
   winston.format.errors({ stack: true }),
   winston.format.printf(({ timestamp, level, message, ...meta }) => {
-    const metaString = Object.keys(meta).length ? JSON.stringify(meta) : '';
-    return `${timestamp} [${level.toUpperCase()}]: ${message} ${metaString}`;
+    const levelLabel = `[${level.toUpperCase()}]`.padEnd(7);
+
+    // Format metadata for better readability
+    let metaString = '';
+    if (Object.keys(meta).length > 0) {
+      // Special handling for common metadata structures
+      const { service, environment, version, error, ...otherMeta } = meta;
+
+      if (error) {
+        // Format error details on separate lines
+        metaString += `\n  ❌ Error: ${error.name || 'Error'}: ${error.message || 'Unknown error'}`;
+        if (error.stack) {
+          // Indent stack trace for readability
+          metaString += `\n  Stack:\n${error.stack.split('\n').map((line: string) => `    ${line}`).join('\n')}`;
+        }
+      }
+
+      if (Object.keys(otherMeta).length > 0) {
+        // Format other metadata as key-value pairs
+        metaString += '\n  📋 Details:';
+        Object.entries(otherMeta).forEach(([key, value]) => {
+          const formattedValue = typeof value === 'object'
+            ? JSON.stringify(value, null, 2).split('\n').map((line: string, i: number) => i === 0 ? line : `      ${line}`).join('\n')
+            : value;
+          metaString += `\n    • ${key}: ${formattedValue}`;
+        });
+      }
+    }
+
+    // Add visual separator for errors and warnings
+    const separator = (level === 'error' || level === 'warn') ? '\n' + '─'.repeat(80) : '';
+
+    return `${separator}\n⏰ ${timestamp} ${levelLabel} ${message}${metaString}\n`;
   }),
 );
 
