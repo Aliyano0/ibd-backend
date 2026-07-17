@@ -82,12 +82,15 @@ const productionConsoleFormat = winston.format.combine(
       // Special handling for common metadata structures
       const { service, environment, version, error, ...otherMeta } = meta;
 
-      if (error) {
+      if (error && typeof error === 'object') {
+        const err = error as { name?: string; message?: string; stack?: string };
         // Format error details on separate lines
-        metaString += `\n  ❌ Error: ${error.name || 'Error'}: ${error.message || 'Unknown error'}`;
-        if (error.stack) {
+        metaString += `\n  ❌ Error: ${err.name || 'Error'}: ${err.message || 'Unknown error'}`;
+        if (err.stack) {
           // Indent stack trace for readability
-          metaString += `\n  Stack:\n${error.stack.split('\n').map((line: string) => `    ${line}`).join('\n')}`;
+          const stackLines = err.stack.split('\n');
+          const indentedStack = stackLines.map(line => `    ${line}`).join('\n');
+          metaString += `\n  Stack:\n${indentedStack}`;
         }
       }
 
@@ -96,7 +99,7 @@ const productionConsoleFormat = winston.format.combine(
         metaString += '\n  📋 Details:';
         Object.entries(otherMeta).forEach(([key, value]) => {
           const formattedValue = typeof value === 'object'
-            ? JSON.stringify(value, null, 2).split('\n').map((line: string, i: number) => i === 0 ? line : `      ${line}`).join('\n')
+            ? JSON.stringify(value, null, 2).split('\n').map((line, i) => i === 0 ? line : `      ${line}`).join('\n')
             : value;
           metaString += `\n    • ${key}: ${formattedValue}`;
         });
