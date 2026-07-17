@@ -22,6 +22,7 @@ import {
 import {
   validateEmailForRegistration,
   isSuspiciousName,
+  isSuspiciousPhoneNumber,
 } from '@utils/emailValidation.js';
 import {
   verifyRecaptchaForRegistration,
@@ -245,6 +246,11 @@ export const register = async (data: RegisterData) => {
   // Bot protection: Validate full name
   if (isSuspiciousName(fullName)) {
     throw new BadRequestError('Please provide a valid name');
+  }
+
+  // Bot protection: Validate phone number
+  if (phoneNumber && isSuspiciousPhoneNumber(phoneNumber)) {
+    throw new BadRequestError('Please provide a valid phone number');
   }
 
   // Check if user already exists

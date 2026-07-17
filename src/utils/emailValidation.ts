@@ -289,3 +289,70 @@ export function isSuspiciousName(fullName: string): boolean {
 
   return false;
 }
+
+/**
+ * Check if phone number looks suspicious (bot-generated or invalid)
+ * Blocks common bot patterns while allowing legitimate international formats
+ */
+export function isSuspiciousPhoneNumber(phoneNumber: string): boolean {
+  if (!phoneNumber || typeof phoneNumber !== 'string') {
+    return false; // Empty phone is allowed (optional field)
+  }
+
+  const phoneTrimmed = phoneNumber.trim();
+
+  // Allow empty string
+  if (phoneTrimmed.length === 0) {
+    return false;
+  }
+
+  // Too short (less than 7 digits) or too long (more than 20 chars)
+  if (phoneTrimmed.length < 7 || phoneTrimmed.length > 20) {
+    return true;
+  }
+
+  // Contains @ symbol (email address in phone field - common bot pattern)
+  if (phoneTrimmed.includes('@')) {
+    return true;
+  }
+
+  // Contains URL patterns
+  if (/https?:\/\/|www\./i.test(phoneTrimmed)) {
+    return true;
+  }
+
+  // Too many consecutive identical characters (e.g., "11111111111", "aaaaaaa")
+  if (/(.)\1{6,}/.test(phoneTrimmed)) {
+    return true;
+  }
+
+  // Only letters (no digits at all - suspicious for a phone number)
+  if (/^[a-zA-Z]+$/.test(phoneTrimmed)) {
+    return true;
+  }
+
+  // Random keyboard mashing patterns
+  const keyboardPatterns = [
+    /asdf/i,
+    /qwert/i,
+    /zxcv/i,
+    /hjkl/i,
+  ];
+  if (keyboardPatterns.some((pattern) => pattern.test(phoneTrimmed))) {
+    return true;
+  }
+
+  // Must contain at least 7 digits (valid phone numbers need digits)
+  const digitCount = (phoneTrimmed.match(/\d/g) || []).length;
+  if (digitCount < 7) {
+    return true;
+  }
+
+  // Too many special characters (more than 6 is suspicious)
+  const specialCharCount = (phoneTrimmed.match(/[^0-9a-zA-Z]/g) || []).length;
+  if (specialCharCount > 6) {
+    return true;
+  }
+
+  return false;
+}
