@@ -3,7 +3,7 @@
  * Detects suspicious registration patterns to identify bot attacks
  */
 
-import { Request, Response, NextFunction } from 'express';
+import type { Request, Response, NextFunction } from 'express';
 import { prisma } from '@config/database.js';
 import { BadRequestError } from '@utils/errors.js';
 
@@ -30,7 +30,7 @@ function getClientIp(req: Request): string {
   if (typeof forwarded === 'string') {
     return forwarded.split(',')[0].trim();
   }
-  return req.ip || req.socket.remoteAddress || 'unknown';
+  return req.ip ?? req.socket.remoteAddress ?? 'unknown';
 }
 
 /**
@@ -43,7 +43,11 @@ function hasSuspiciousEmailPattern(emails: string[]): boolean {
 
   // Extract email patterns (username structure)
   const patterns = emails.map(email => {
-    const [username] = email.split('@');
+    const username = email.split('@')[0];
+
+    if (!username) {
+      return 'invalid';
+    }
 
     // Check for sequential numbers (user1, user2, user3)
     const sequentialMatch = username.match(/^([a-z]+)(\d+)$/i);
@@ -74,7 +78,7 @@ function hasSuspiciousEmailPattern(emails: string[]): boolean {
  */
 export async function trackRegistration(
   req: Request,
-  res: Response,
+  _res: Response,
   next: NextFunction
 ): Promise<void> {
   try {
@@ -102,14 +106,6 @@ export async function trackRegistration(
     // Count recent registrations
     const recentHour = tracking.timestamps.filter(ts => ts > oneHourAgo).length;
     const recentDay = tracking.timestamps.length;
-
-    // Check database for additional verification
-    const dbRecentHour = await prisma.user.count({
-      where: {
-        createdAt: { gte: oneHourAgo },
-        // Note: We don't have IP stored in User model, this is just for verified accounts
-      },
-    });
 
     // Log suspicious activity
     if (recentHour >= MAX_REGISTRATIONS_PER_IP_HOUR - 1) {
