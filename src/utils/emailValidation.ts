@@ -287,6 +287,45 @@ export function isSuspiciousName(fullName: string): boolean {
     return true;
   }
 
+  // NEW: Detect sophisticated bot-generated gibberish like "mKyQccotXbofaweNh"
+
+  // Single word longer than 15 characters without spaces
+  // Real names are either short single words or have spaces
+  if (nameTrimmed.length > 15 && !nameTrimmed.includes(' ')) {
+    return true;
+  }
+
+  // Erratic capitalization pattern (not normal name capitalization)
+  // "mKyQccotXbofaweNh" has uppercase in weird places
+  const hasLower = /[a-z]/.test(nameTrimmed);
+  const hasUpper = /[A-Z]/.test(nameTrimmed);
+  if (hasLower && hasUpper) {
+    const words = nameTrimmed.split(/\s+/);
+    const hasErraticCaps = words.some(word => {
+      if (word.length === 0) return false;
+      // Real names: First letter caps, rest lowercase (or all caps/lowercase)
+      // Check if word has uppercase letters after the first character
+      return /[A-Z]/.test(word.slice(1));
+    });
+    if (hasErraticCaps) {
+      return true;
+    }
+  }
+
+  // Low vowel ratio - real names have balanced vowel distribution
+  const vowelCount = (nameTrimmed.match(/[aeiou]/gi) || []).length;
+  const consonantCount = (nameTrimmed.match(/[bcdfghjklmnpqrstvwxyz]/gi) || []).length;
+  const totalLetters = vowelCount + consonantCount;
+
+  if (totalLetters > 5) {
+    const vowelRatio = vowelCount / totalLetters;
+    // Real names typically have 30-50% vowels
+    // Bot strings like "mKyQccotXbofaweNh" have < 20% vowels
+    if (vowelRatio < 0.2) {
+      return true;
+    }
+  }
+
   return false;
 }
 
