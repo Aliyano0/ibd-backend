@@ -3,6 +3,7 @@ import { ApiError } from '@utils/errors.js';
 import { sendError } from '@utils/response.js';
 import { HTTP_STATUS, ERROR_CODES } from '@utils/constants.js';
 import logger from '@utils/logger.js';
+import type { PrismaClientKnownRequestError, ZodError, ZodIssue, FormattedZodError } from '../types/common.js';
 
 /**
  * Global error handling middleware
@@ -31,7 +32,7 @@ export const errorHandler = (
 
   // Handle Prisma errors with detailed mapping
   if (err.name === 'PrismaClientKnownRequestError') {
-    const prismaError = err as any;
+    const prismaError = err as PrismaClientKnownRequestError;
 
     switch (prismaError.code) {
       case 'P2002': // Unique constraint violation
@@ -98,8 +99,8 @@ export const errorHandler = (
 
   // Handle validation errors (from Zod or other validators)
   if (err.name === 'ZodError') {
-    const zodError = err as any;
-    const formattedErrors = zodError.errors.map((e: any) => ({
+    const zodError = err as ZodError;
+    const formattedErrors: FormattedZodError[] = zodError.errors.map((e: ZodIssue) => ({
       field: e.path.join('.'),
       message: e.message,
     }));

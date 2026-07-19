@@ -2,6 +2,8 @@ import { cloudinary } from '@config/cloudinary.js';
 import logger from '@utils/logger.js';
 import { BadRequestError } from '@utils/errors.js';
 import type { UploadApiResponse } from 'cloudinary';
+// Cloudinary AI Vision types - only used in commented future implementation
+// import type { CloudinaryAIVisionTag, CloudinaryAIVisionAnswer } from '../types/common.js';
 
 /**
  * Upload service for handling file uploads to Cloudinary with AI-powered enhancements
@@ -265,7 +267,7 @@ export class UploadService {
         const flags: string[] = [];
         let passed = true;
 
-        result.data.answers.forEach((answer: any, index: number) => {
+        result.data.answers.forEach((answer: CloudinaryAIVisionAnswer, index: number) => {
           if (answer.answer === 'yes' && index < 3) {
             flags.push(moderationQuestions[index]);
             passed = false;
@@ -304,7 +306,7 @@ export class UploadService {
 
       if (result?.data?.tags) {
         return {
-          tags: result.data.tags.map((tag: any) => tag.tag || tag.name || String(tag)),
+          tags: result.data.tags.map((tag: CloudinaryAIVisionTag) => tag.tag || tag.name || String(tag)),
           description: result.data.description,
         };
       }

@@ -1,5 +1,6 @@
 import { prisma } from '@config/database.js';
 import { BadRequestError, NotFoundError, ForbiddenError } from '@utils/errors.js';
+import type { Prisma } from '@prisma/client';
 import type {
   CreateOrderData,
   UpdateOrderStatusData,
@@ -233,7 +234,7 @@ export const getUserOrders = async (userId: string, query: OrderQueryData) => {
   const limitNum = Number(limit);
   const skip = (pageNum - 1) * limitNum;
 
-  const where: any = { userId };
+  const where: Prisma.OrderWhereInput = { userId };
 
   if (status) {
     where.status = status;
@@ -293,7 +294,7 @@ export const getAllOrders = async (query: OrderQueryData) => {
   const limitNum = Number(limit);
   const skip = (pageNum - 1) * limitNum;
 
-  const where: any = {};
+  const where: Prisma.OrderWhereInput = {};
 
   if (status) {
     where.status = status;
@@ -434,7 +435,7 @@ export const updateOrderStatus = async (orderId: string, data: UpdateOrderStatus
   }
 
   // Prepare update data
-  const updateData: any = {
+  const updateData: Prisma.OrderUpdateInput = {
     status: data.status,
     adminNotes: data.notes ?? null,
   };

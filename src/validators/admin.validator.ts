@@ -25,7 +25,7 @@ export const userListQuerySchema = z.object({
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(20),
   search: z.string().optional(),
-  role: z.enum(['USER', 'ADMIN', 'CUSTOMER']).optional(),
+  role: z.enum(['USER', 'ADMIN']).optional(),
   isActive: z.coerce.boolean().optional(),
   sortBy: z.string().optional().default('createdAt'),
   sortOrder: z.enum(['asc', 'desc']).optional().default('desc'),
@@ -35,7 +35,7 @@ export type UserListQuery = z.infer<typeof userListQuerySchema>;
 
 // Update user role
 export const updateUserRoleSchema = z.object({
-  role: z.enum(['USER', 'ADMIN', 'CUSTOMER']),
+  role: z.enum(['USER', 'ADMIN']),
 });
 
 export type UpdateUserRoleData = z.infer<typeof updateUserRoleSchema>;

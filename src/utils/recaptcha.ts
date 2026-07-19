@@ -109,11 +109,13 @@ export async function verifyRecaptcha(
     if (data.score !== undefined) result.score = data.score;
     if (data.action !== undefined) result.action = data.action;
     return result;
-  } catch (error: any) {
-    console.error('reCAPTCHA verification error:', error.message);
+  } catch (error: unknown) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    const errorCode = (error as any)?.code; // Network error codes
+    console.error('reCAPTCHA verification error:', errorMessage);
 
     // Handle network errors gracefully
-    if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
+    if (errorCode === 'ECONNABORTED' || errorCode === 'ETIMEDOUT') {
       return {
         success: false,
         error: 'reCAPTCHA verification timeout',

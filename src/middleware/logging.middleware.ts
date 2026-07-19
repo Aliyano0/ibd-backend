@@ -2,6 +2,11 @@ import morgan from 'morgan';
 import { v4 as uuidv4 } from 'uuid';
 import type { Request, Response, NextFunction } from 'express';
 import logger from '@utils/logger.js';
+import DatabaseClient from '@config/database.js';
+
+// Track if this is the first request after server start
+let firstRequestProcessed = false;
+let serverStartTime = Date.now();
 
 /**
  * Add request ID to all requests for tracing
@@ -61,6 +66,17 @@ export const httpLogger = morgan(
  */
 export const requestLogger = (req: Request, res: Response, next: NextFunction): void => {
   const startTime = Date.now();
+  const isFirstRequest = !firstRequestProcessed;
+  const timeSinceStart = Date.now() - serverStartTime;
+
+  // Check database connection status
+  let dbConnected = false;
+  try {
+    DatabaseClient.getInstance();
+    dbConnected = true;
+  } catch {
+    dbConnected = false;
+  }
 
   // Log incoming request with details
   logger.info('Incoming request', {
@@ -72,7 +88,20 @@ export const requestLogger = (req: Request, res: Response, next: NextFunction): 
     userAgent: req.get('user-agent'),
     contentType: req.get('content-type'),
     contentLength: req.get('content-length'),
+    isFirstRequest,
+    timeSinceServerStart: `${timeSinceStart}ms`,
+    dbConnected,
   });
+
+  // Mark first request as processed
+  if (!firstRequestProcessed) {
+    firstRequestProcessed = true;
+    logger.info('First request processed', {
+      requestId: req.id,
+      timeSinceServerStart: `${timeSinceStart}ms`,
+      path: req.path,
+    });
+  }
 
   // Capture response finish event
   res.on('finish', () => {
@@ -86,7 +115,17 @@ export const requestLogger = (req: Request, res: Response, next: NextFunction): 
       statusCode: res.statusCode,
       duration: `${duration}ms`,
       contentLength: res.get('content-length'),
+      isFirstRequest,
     });
+
+    // Log warning if first request took too long
+    if (isFirstRequest && duration > 3000) {
+      logger.warn('First request was slow', {
+        requestId: req.id,
+        duration: `${duration}ms`,
+        recommendation: 'Consider implementing connection warmup or caching',
+      });
+    }
   });
 
   next();

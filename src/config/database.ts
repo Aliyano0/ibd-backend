@@ -3,6 +3,8 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import logger from '@utils/logger.js';
+import { isRetryableError } from '@utils/retry.js';
+import type { PrismaMiddlewareParams, PrismaMiddlewareNext } from '../types/common.js';
 
 /**
  * Prisma Client Singleton
@@ -47,8 +49,15 @@ class DatabaseClient {
         usingDirectUrl: !!process.env.DIRECT_URL,
       });
 
-      // Create PostgreSQL connection pool
-      this.pool = new pg.Pool({ connectionString: databaseUrl });
+      // Create PostgreSQL connection pool with optimized settings
+      this.pool = new pg.Pool({
+        connectionString: databaseUrl,
+        max: 20, // Maximum pool size
+        min: 2, // Minimum pool size (keep connections warm)
+        idleTimeoutMillis: 30000, // Close idle connections after 30s
+        connectionTimeoutMillis: 10000, // Wait 10s for new connection
+        allowExitOnIdle: false, // Keep pool alive
+      });
 
       // Create PostgreSQL adapter
       const adapter = new PrismaPg(this.pool);
@@ -61,6 +70,9 @@ class DatabaseClient {
           : ['error', 'warn'],
       });
 
+      // Note: Prisma middleware ($use) is not compatible with adapters
+      // Retry logic and slow query detection can be implemented at the service layer if needed
+
       // Connect with timeout
       await Promise.race([
         this.instance.$connect(),
@@ -68,6 +80,11 @@ class DatabaseClient {
           setTimeout(() => reject(new Error('Database connection timeout after 30s')), 30000)
         ),
       ]);
+
+      // Warmup query to ensure connection pool is ready
+      logger.info('Warming up database connection...');
+      await this.instance.$queryRaw`SELECT 1 as warmup`;
+      logger.info('Database connection warmed up');
 
       this.connected = true;
       logger.info('✅ Database connected successfully');

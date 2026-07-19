@@ -531,7 +531,7 @@ export const deleteProductImageWithCloudinary = async (
     // Get image details to extract publicId
     if (productId) {
       const images = await productService.getProductImages(productId);
-      const imageToDelete = images.find((img: any) => img.id === id);
+      const imageToDelete = images.find((img) => img.id === id);
 
       if (imageToDelete) {
         // Extract public_id from Cloudinary URL

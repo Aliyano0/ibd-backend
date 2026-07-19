@@ -1,5 +1,6 @@
 import { prisma } from '@config/database.js';
 import { BadRequestError, NotFoundError, ForbiddenError } from '@utils/errors.js';
+import type { Prisma } from '@prisma/client';
 import type {
   CreateReviewData,
   UpdateReviewData,
@@ -84,7 +85,7 @@ export const getProductReviews = async (productId: string, query: ReviewQueryDat
   const limitNum = Number(limit);
   const skip = (pageNum - 1) * limitNum;
 
-  const where: any = { productId };
+  const where: Prisma.ReviewWhereInput = { productId };
 
   // Only show approved reviews to non-admin users (admin filter is applied at controller level)
   if (isApproved !== undefined) {
@@ -139,7 +140,7 @@ export const getUserReviews = async (userId: string, query: ReviewQueryData) => 
   const limitNum = Number(limit);
   const skip = (pageNum - 1) * limitNum;
 
-  const where: any = { userId };
+  const where: Prisma.ReviewWhereInput = { userId };
 
   const [reviews, total] = await Promise.all([
     prisma.review.findMany({
@@ -228,7 +229,7 @@ export const updateReview = async (reviewId: string, userId: string, data: Updat
   }
 
   // Build update data with only defined fields
-  const updateData: any = {};
+  const updateData: Prisma.ReviewUpdateInput = {};
   if (data.rating !== undefined) updateData.rating = data.rating;
   if (data.title !== undefined) updateData.title = data.title;
   if (data.comment !== undefined) updateData.comment = data.comment;

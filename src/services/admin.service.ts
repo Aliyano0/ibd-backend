@@ -1,4 +1,5 @@
 import { prisma } from '@config/database.js';
+import type { Prisma } from '@prisma/client';
 import type {
   DashboardStatsQuery,
   ReportsQuery,
@@ -346,7 +347,7 @@ export const getUsers = async (query: UserListQuery) => {
   const skip = (page - 1) * limit;
 
   // Build where clause
-  const where: any = {};
+  const where: Prisma.UserWhereInput = {};
 
   if (search) {
     where.OR = [

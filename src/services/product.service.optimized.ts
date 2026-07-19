@@ -1,0 +1,340 @@
+/**
+ * Optimized Product Service
+ *
+ * Key optimizations:
+ * 1. Selective field fetching (select vs include)
+ * 2. In-memory caching with TTL
+ * 3. Reduced badge calculation overhead
+ * 4. Query result minimization
+ */
+
+import { prisma } from '@config/database.js';
+import { cache, cacheKeys, invalidateProductCache } from '@utils/cache.js';
+import type { Prisma } from '@prisma/client';
+import type { ProductQuery } from '@validators/product.validator.js';
+
+// Cache TTLs (in seconds)
+const CACHE_TTL = {
+  PRODUCT_LIST: 300, // 5 minutes
+  PRODUCT_DETAIL: 600, // 10 minutes
+  TOP_SELLERS: 3600, // 1 hour
+};
+
+/**
+ * Optimized getProducts - Fast product listing
+ * Uses selective field fetching and caching
+ */
+export const getProductsOptimized = async (query: ProductQuery) => {
+  const page = parseInt(query.page) || 1;
+  const limit = parseInt(query.limit) || 10;
+  const skip = (page - 1) * limit;
+
+  // Generate cache key from query params
+  const queryString = JSON.stringify({
+    page,
+    limit,
+    categoryId: query.categoryId,
+    search: query.search,
+    isFeatured: query.isFeatured,
+    isNewArrival: query.isNewArrival,
+    sortBy: query.sortBy,
+    minPrice: query.minPrice,
+    maxPrice: query.maxPrice,
+    inStock: query.inStock,
+  });
+  const cacheKey = cacheKeys.productList(queryString);
+
+  // Check cache first
+  const cached = cache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  // Build where clause
+  const where: Prisma.ProductWhereInput = {
+    isActive: query.includeInactive === 'true' ? undefined : true,
+  };
+
+  if (query.categoryId) {
+    where.categories = { some: { categoryId: query.categoryId } };
+  }
+
+  if (query.search) {
+    where.OR = [
+      { name: { contains: query.search, mode: 'insensitive' } },
+      { description: { contains: query.search, mode: 'insensitive' } },
+      { sku: { contains: query.search, mode: 'insensitive' } },
+    ];
+  }
+
+  if (query.isFeatured !== undefined) {
+    where.isFeatured = query.isFeatured === 'true';
+  }
+
+  if (query.isNewArrival !== undefined) {
+    where.isNewArrival = query.isNewArrival === 'true';
+  }
+
+  if (query.locallyManufactured !== undefined) {
+    where.locallyManufactured = query.locallyManufactured === 'true';
+  }
+
+  if (query.minPrice || query.maxPrice) {
+    where.price = {};
+    if (query.minPrice) where.price.gte = parseFloat(query.minPrice);
+    if (query.maxPrice) where.price.lte = parseFloat(query.maxPrice);
+  }
+
+  if (query.inStock === 'true') {
+    where.stockQuantity = { gt: 0 };
+  }
+
+  // Order by
+  let orderBy: Prisma.ProductOrderByWithRelationInput = { createdAt: 'desc' };
+  if (query.sortBy) {
+    switch (query.sortBy) {
+      case 'price_asc':
+        orderBy = { price: 'asc' };
+        break;
+      case 'price_desc':
+        orderBy = { price: 'desc' };
+        break;
+      case 'newest':
+        orderBy = { createdAt: 'desc' };
+        break;
+      case 'popular':
+        orderBy = { totalReviews: 'desc' };
+        break;
+      case 'rating':
+        orderBy = { averageRating: 'desc' };
+        break;
+    }
+  }
+
+  // Fetch products with selective fields (much faster than include)
+  const [products, total] = await Promise.all([
+    prisma.product.findMany({
+      where,
+      skip,
+      take: limit,
+      orderBy,
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        description: true,
+        sku: true,
+        inStock: true,
+        price: true,
+        originalPrice: true,
+        stockQuantity: true,
+        lowStockThreshold: true,
+        badges: true,
+        isFeatured: true,
+        isNewArrival: true,
+        locallyManufactured: true,
+        isActive: true,
+        averageRating: true,
+        totalReviews: true,
+        createdAt: true,
+        updatedAt: true,
+        // Only fetch first category (most products have 1-2 categories)
+        categories: {
+          take: 2,
+          select: {
+            id: true,
+            categoryId: true,
+            category: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+              },
+            },
+          },
+        },
+        // Only fetch first image (for listing view)
+        images: {
+          take: 1,
+          orderBy: { displayOrder: 'asc' },
+          select: {
+            id: true,
+            url: true,
+            altText: true,
+            displayOrder: true,
+          },
+        },
+        // Count variants and reviews
+        _count: {
+          select: {
+            variants: true,
+            reviews: true,
+          },
+        },
+      },
+    }),
+    prisma.product.count({ where }),
+  ]);
+
+  const result = {
+    products,
+    pagination: {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    },
+  };
+
+  // Cache the result
+  cache.set(cacheKey, result, CACHE_TTL.PRODUCT_LIST);
+
+  return result;
+};
+
+/**
+ * Optimized getProductBySlug - Fast single product fetch
+ * Uses caching and selective field fetching
+ */
+export const getProductBySlugOptimized = async (slug: string) => {
+  const cacheKey = cacheKeys.productBySlug(slug);
+
+  // Check cache first
+  const cached = cache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  const product = await prisma.product.findUnique({
+    where: { slug },
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      description: true,
+      sku: true,
+      inStock: true,
+      price: true,
+      originalPrice: true,
+      stockQuantity: true,
+      lowStockThreshold: true,
+      badges: true,
+      isFeatured: true,
+      isNewArrival: true,
+      locallyManufactured: true,
+      isActive: true,
+      averageRating: true,
+      totalReviews: true,
+      createdAt: true,
+      updatedAt: true,
+      // All categories for detail page
+      categories: {
+        select: {
+          id: true,
+          productId: true,
+          categoryId: true,
+          createdAt: true,
+          category: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+              description: true,
+              parentId: true,
+              displayOrder: true,
+              isActive: true,
+              createdAt: true,
+              updatedAt: true,
+            },
+          },
+        },
+      },
+      // All variants (if any)
+      variants: {
+        select: {
+          id: true,
+          name: true,
+          sku: true,
+          price: true,
+          stockQuantity: true,
+          attributes: true,
+          isActive: true,
+        },
+        where: { isActive: true },
+      },
+      // All images for detail page
+      images: {
+        orderBy: { displayOrder: 'asc' },
+        select: {
+          id: true,
+          productId: true,
+          url: true,
+          altText: true,
+          displayOrder: true,
+          createdAt: true,
+        },
+      },
+      // All specifications
+      specifications: {
+        orderBy: { displayOrder: 'asc' },
+        select: {
+          id: true,
+          key: true,
+          value: true,
+          displayOrder: true,
+        },
+      },
+      // Count reviews
+      _count: {
+        select: {
+          reviews: true,
+        },
+      },
+    },
+  });
+
+  if (!product) {
+    return null;
+  }
+
+  // Cache the result
+  cache.set(cacheKey, product, CACHE_TTL.PRODUCT_DETAIL);
+
+  return product;
+};
+
+/**
+ * Get top seller IDs with caching
+ */
+export const getTopSellerIdsOptimized = async (limit: number = 10): Promise<string[]> => {
+  const cacheKey = cacheKeys.topSellers();
+
+  // Check cache
+  const cached = cache.get<string[]>(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  // Fetch from database
+  const topProducts = await prisma.product.findMany({
+    where: { isActive: true },
+    orderBy: { totalReviews: 'desc' },
+    take: limit,
+    select: { id: true },
+  });
+
+  const ids = topProducts.map(p => p.id);
+
+  // Cache for 1 hour
+  cache.set(cacheKey, ids, CACHE_TTL.TOP_SELLERS);
+
+  return ids;
+};
+
+/**
+ * Clear product cache after updates
+ * Call this after create/update/delete operations
+ */
+export const clearProductCache = (productId?: string) => {
+  invalidateProductCache(productId);
+};

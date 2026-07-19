@@ -1,5 +1,7 @@
 import { prisma } from '@config/database.js';
 import { BadRequestError, ConflictError, NotFoundError } from '@utils/errors.js';
+import type { Prisma } from '@prisma/client';
+import type { ProductForBadges } from '../types/common.js';
 import type {
   CreateCategoryData,
   UpdateCategoryData,
@@ -16,6 +18,9 @@ import type {
   CategoryQuery,
 } from '@validators/product.validator.js';
 
+// Type alias for Decimal
+type Decimal = Prisma.Decimal;
+
 // ============================================
 // BADGE CALCULATION HELPERS
 // ============================================
@@ -26,17 +31,30 @@ type BadgeType = 'SALE' | 'HOT' | 'NEW' | 'LIMITED';
  * Calculate automatic badges for a product based on business rules
  */
 function calculateAutomaticBadges(product: {
-  price: number | string;
-  originalPrice?: number | string | null;
+  price: number | string | Decimal;
+  originalPrice?: number | string | Decimal | null;
   stockQuantity: number;
   createdAt: Date | string;
   totalReviews: number;
 }): BadgeType[] {
   const badges: BadgeType[] = [];
-  const price = typeof product.price === 'string' ? parseFloat(product.price) : product.price;
+
+  // Convert price to number
+  const price = typeof product.price === 'string'
+    ? parseFloat(product.price)
+    : typeof product.price === 'object' && 'toNumber' in product.price
+    ? product.price.toNumber()
+    : product.price;
+
+  // Convert originalPrice to number
   const originalPrice = product.originalPrice
-    ? (typeof product.originalPrice === 'string' ? parseFloat(product.originalPrice) : product.originalPrice)
+    ? (typeof product.originalPrice === 'string'
+      ? parseFloat(product.originalPrice)
+      : typeof product.originalPrice === 'object' && 'toNumber' in product.originalPrice
+      ? product.originalPrice.toNumber()
+      : product.originalPrice)
     : null;
+
   const createdAt = typeof product.createdAt === 'string' ? new Date(product.createdAt) : product.createdAt;
 
   // SALE badge: originalPrice > price
@@ -106,7 +124,7 @@ async function getTopSellerIds(limit: number = 10): Promise<string[]> {
 /**
  * Attach calculated badges to a product
  */
-function attachBadgesToProduct(product: any, topSellerIds: string[] = []): any {
+function attachBadgesToProduct(product: ProductForBadges, topSellerIds: string[] = []): ProductForBadges {
   const automaticBadges = calculateAutomaticBadges({
     price: product.price,
     originalPrice: product.originalPrice,
@@ -188,7 +206,7 @@ export const getCategories = async (query: CategoryQuery) => {
   const limit = parseInt(query.limit) || 10;
   const skip = (page - 1) * limit;
 
-  const where: any = {};
+  const where: Prisma.CategoryWhereInput = {};
 
   if (query.parentId) {
     where.parentId = query.parentId;
@@ -337,11 +355,13 @@ export const updateCategory = async (id: string, data: UpdateCategoryData) => {
   }
 
   // Build update data with only defined fields
-  const updateData: any = {};
+  const updateData: Prisma.CategoryUpdateInput = {};
   if (data.name !== undefined) updateData.name = data.name;
   if (data.slug !== undefined) updateData.slug = data.slug;
   if (data.description !== undefined) updateData.description = data.description;
-  if (data.parentId !== undefined) updateData.parentId = data.parentId;
+  if (data.parentId !== undefined) {
+    updateData.parent = data.parentId ? { connect: { id: data.parentId } } : { disconnect: true };
+  }
   if (data.displayOrder !== undefined) updateData.displayOrder = data.displayOrder;
   if (data.isActive !== undefined) updateData.isActive = data.isActive;
 
@@ -482,7 +502,7 @@ export const getProducts = async (query: ProductQuery) => {
   const limit = parseInt(query.limit) || 10;
   const skip = (page - 1) * limit;
 
-  const where: any = {};
+  const where: Prisma.ProductWhereInput = {};
 
   // Only filter by isActive if includeInactive is not set to 'true'
   // This allows admins to see soft-deleted products
@@ -533,7 +553,7 @@ export const getProducts = async (query: ProductQuery) => {
   }
 
   // Map sort options to Prisma orderBy
-  let orderBy: any = { createdAt: 'desc' }; // default
+  let orderBy: Prisma.ProductOrderByWithRelationInput = { createdAt: 'desc' }; // default
 
   if (query.sortBy) {
     switch (query.sortBy) {
@@ -718,7 +738,7 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
   }
 
   // Build update data with only defined fields
-  const updateData: any = {};
+  const updateData: Prisma.ProductUpdateInput = {};
   if (data.name !== undefined) updateData.name = data.name;
   if (data.slug !== undefined) updateData.slug = data.slug;
   if (data.description !== undefined) updateData.description = data.description;
@@ -871,7 +891,7 @@ export const updateVariant = async (id: string, data: UpdateVariantData) => {
   }
 
   // Build update data with only defined fields
-  const updateData: any = {};
+  const updateData: Prisma.ProductVariantUpdateInput = {};
   if (data.name !== undefined) updateData.name = data.name;
   if (data.sku !== undefined) updateData.sku = data.sku;
   if (data.price !== undefined) updateData.price = data.price;
@@ -949,7 +969,7 @@ export const updateProductImage = async (id: string, data: UpdateProductImageDat
   }
 
   // Build update data with only defined fields
-  const updateData: any = {};
+  const updateData: Prisma.ProductImageUpdateInput = {};
   if (data.url !== undefined) updateData.url = data.url;
   if (data.altText !== undefined) updateData.altText = data.altText;
   if (data.displayOrder !== undefined) updateData.displayOrder = data.displayOrder;
@@ -1025,7 +1045,7 @@ export const updateSpecification = async (id: string, data: UpdateSpecificationD
   }
 
   // Build update data with only defined fields
-  const updateData: any = {};
+  const updateData: Prisma.ProductSpecificationUpdateInput = {};
   if (data.key !== undefined) updateData.key = data.key;
   if (data.value !== undefined) updateData.value = data.value;
 

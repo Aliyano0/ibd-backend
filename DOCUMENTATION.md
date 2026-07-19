@@ -1,7 +1,7 @@
 # Iqbal Book Depot - Backend Documentation
 
 **Version:** 1.0.0
-**Last Updated:** July 14, 2026
+**Last Updated:** July 20, 2026
 **Status:** Production Ready
 
 ---
@@ -1269,9 +1269,36 @@ curl http://localhost:5000/api/v1/cart \
    - HTTPS enforced in production
 
 7. **Logging & Monitoring**
-   - Request logging
-   - Error tracking
-   - Slow query detection
+   
+   All application logs use **Pakistan Standard Time (PKT = UTC+5)** for timestamps.
+   
+   **Logging Framework**: Winston 3.19.0
+   
+   **Log Files** (stored in `./logs/` directory):
+   - `combined.log` - All logs (10MB, 5 files rotation)
+   - `error.log` - Error level only (5MB, 5 files rotation)
+   - `warn.log` - Warning level (5MB, 3 files rotation)
+   - `http.log` - HTTP access logs (10MB, 7 files rotation)
+   - `exceptions.log` - Uncaught exceptions (5MB, 3 files rotation)
+   - `rejections.log` - Unhandled promise rejections (5MB, 3 files rotation)
+   
+   **Timestamp Format**: `YYYY-MM-DD HH:mm:ss.SSS PKT`
+   
+   Example: `2026-07-20 15:30:45.123 PKT [INFO]: Server started`
+   
+   **Features**:
+   - Request/response logging with unique request IDs
+   - Error tracking with stack traces
+   - Slow query detection (>1000ms warning, >5000ms error)
+   - First request tracking for cold start monitoring
+   - Database connection status logging
+   - Performance monitoring
+   
+   **Environment Variables**:
+   - `LOG_LEVEL` - Logging level (default: info)
+   - `LOG_FILE_PATH` - Log directory path (default: ./logs)
+   
+   **Configuration**: See `src/utils/logger.ts` for Winston logger setup
 
 ### Security Best Practices
 

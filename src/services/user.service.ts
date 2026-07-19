@@ -1,5 +1,6 @@
 import { prisma } from '@config/database.js';
 import { NotFoundError, BadRequestError, ForbiddenError } from '@utils/errors.js';
+import type { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
 // ============================================
@@ -61,7 +62,7 @@ export const updateUserProfile = async (
   }
 
   // Only include fields that are actually being updated
-  const updateData: any = {};
+  const updateData: Prisma.UserUpdateInput = {};
   if (data.fullName !== undefined) {
     updateData.fullName = data.fullName;
   }
@@ -260,7 +261,7 @@ export const updateAddress = async (
   }
 
   // Only include fields that are actually being updated
-  const updateData: any = {};
+  const updateData: Prisma.AddressUpdateInput = {};
   if (data.fullName !== undefined) updateData.fullName = data.fullName;
   if (data.phoneNumber !== undefined) updateData.phoneNumber = data.phoneNumber;
   if (data.addressLine1 !== undefined) updateData.addressLine1 = data.addressLine1;

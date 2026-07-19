@@ -1,14 +1,10 @@
-/**
- * Google OAuth Service
- * Handles Google OAuth 2.0 authentication flow
- */
-
 import { google } from 'googleapis';
 import { prisma } from '@config/database.js';
 import { generateTokenPair } from '@config/jwt.js';
 import { InternalServerError, BadRequestError, ForbiddenError } from '@utils/errors.js';
-import type { User } from '@prisma/client';
+import type { User, Prisma } from '@prisma/client';
 import type { AuthUser } from '@/src/types/express.js';
+import type { GoogleAuthOptions } from '../types/common.js';
 
 // Initialize OAuth2 client
 const getOAuth2Client = () => {
@@ -34,7 +30,7 @@ export const getAuthorizationUrl = (returnTo?: string): string => {
   const oauth2Client = getOAuth2Client();
 
   // State parameter to remember where user came from
-  const authUrlOptions: any = {
+  const authUrlOptions: GoogleAuthOptions = {
     access_type: 'offline',
     scope: [
       'https://www.googleapis.com/auth/userinfo.email',
@@ -105,7 +101,7 @@ export const handleGoogleCallback = async (
     }
   } else {
     // Create new user with Google account
-    const newUserData: any = {
+    const newUserData: Prisma.UserCreateInput = {
       email: googleProfile.email,
       googleId: googleProfile.id,
       fullName: (googleProfile.name || googleProfile.email.split('@')[0]) as string,

@@ -7,7 +7,7 @@ import type { Request, Response } from 'express';
 import crypto from 'crypto';
 import logger from '@utils/logger.js';
 import { prisma } from '@config/database.js';
-import type { EmailStatus } from '@prisma/client';
+import type { EmailStatus, Prisma } from '@prisma/client';
 
 const BREVO_WEBHOOK_SECRET = process.env.BREVO_WEBHOOK_SECRET || '';
 
@@ -112,7 +112,7 @@ export const handleBrevoWebhook = async (req: Request, res: Response) => {
 
     // Update email log based on event type
     const status = mapEventToStatus(event);
-    const updateData: any = {
+    const updateData: Prisma.EmailLogUpdateInput = {
       status: status,
     };
 
