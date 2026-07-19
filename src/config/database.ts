@@ -3,8 +3,6 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import logger from '@utils/logger.js';
-import { isRetryableError } from '@utils/retry.js';
-import type { PrismaMiddlewareParams, PrismaMiddlewareNext } from '../types/common.js';
 
 /**
  * Prisma Client Singleton

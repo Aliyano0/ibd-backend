@@ -51,9 +51,12 @@ export const getProductsOptimized = async (query: ProductQuery) => {
   }
 
   // Build where clause
-  const where: Prisma.ProductWhereInput = {
-    isActive: query.includeInactive === 'true' ? undefined : true,
-  };
+  const where: Prisma.ProductWhereInput = {};
+
+  // Only filter by isActive if includeInactive is not set to 'true'
+  if (query.includeInactive !== 'true') {
+    where.isActive = true;
+  }
 
   if (query.categoryId) {
     where.categories = { some: { categoryId: query.categoryId } };
@@ -276,12 +279,11 @@ export const getProductBySlugOptimized = async (slug: string) => {
       },
       // All specifications
       specifications: {
-        orderBy: { displayOrder: 'asc' },
         select: {
           id: true,
           key: true,
           value: true,
-          displayOrder: true,
+          createdAt: true,
         },
       },
       // Count reviews
