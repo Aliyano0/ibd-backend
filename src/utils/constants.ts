@@ -109,7 +109,7 @@ export const RATE_LIMITS = {
 } as const;
 
 export const FILE_UPLOAD = {
-  MAX_SIZE: 5 * 1024 * 1024, // 5MB
+  MAX_SIZE: 10 * 1024 * 1024, // 10MB
   ALLOWED_TYPES: ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'],
   MAX_FILES: 5,
 } as const;

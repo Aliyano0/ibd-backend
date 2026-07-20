@@ -33,7 +33,7 @@ const upload = multer({
   storage,
   fileFilter,
   limits: {
-    fileSize: 5 * 1024 * 1024, // 5MB
+    fileSize: 10 * 1024 * 1024, // 10MB
     files: 5, // Max 5 files per request
   },
 });
@@ -54,7 +54,7 @@ export const uploadMultipleImages = upload.array('images', 5);
 export const handleUploadError = (error: Error): void => {
   if (error instanceof multer.MulterError) {
     if (error.code === 'LIMIT_FILE_SIZE') {
-      throw new BadRequestError('File size exceeds 5MB limit');
+      throw new BadRequestError('File size exceeds 10MB limit');
     } else if (error.code === 'LIMIT_FILE_COUNT') {
       throw new BadRequestError('Maximum 5 files allowed');
     } else if (error.code === 'LIMIT_UNEXPECTED_FILE') {

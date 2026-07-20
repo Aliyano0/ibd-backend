@@ -45,10 +45,10 @@ export class UploadService {
         );
       }
 
-      // Validate file size (max 5MB)
-      const maxSize = 5 * 1024 * 1024; // 5MB
+      // Validate file size (max 10MB)
+      const maxSize = 10 * 1024 * 1024; // 10MB
       if (file.size > maxSize) {
-        throw new BadRequestError('File size exceeds 5MB limit');
+        throw new BadRequestError('File size exceeds 10MB limit');
       }
 
       // Upload to Cloudinary
