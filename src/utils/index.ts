@@ -5,3 +5,4 @@ export * from './logger.js';
 export * from './pagination.js';
 export * from './response.js';
 export * from './retry.js';
+export { cache, cacheKeys, invalidateProductCache, invalidateCategoryCache } from './cache.js';

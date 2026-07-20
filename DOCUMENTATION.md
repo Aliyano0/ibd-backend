@@ -16,10 +16,11 @@
 6. [API Endpoints](#api-endpoints)
 7. [Authentication & Authorization](#authentication--authorization)
 8. [Features](#features)
-9. [Deployment](#deployment)
-10. [Development Guide](#development-guide)
-11. [Testing](#testing)
-12. [Security](#security)
+9. [Performance & Optimization](#performance--optimization)
+10. [Deployment](#deployment)
+11. [Development Guide](#development-guide)
+12. [Testing](#testing)
+13. [Security](#security)
 
 ---
 
@@ -1000,6 +1001,179 @@ All features are documented in the `specs/` directory:
     - Automatic status progression based on time elapsed
     - Configurable timeframes per status
     - Background job processing
+
+---
+
+## Performance & Optimization
+
+### Overview
+
+The backend has been optimized for high performance and scalability with comprehensive database indexing, in-memory caching, and selective query optimization.
+
+### Performance Metrics
+
+**Before Optimization:**
+- Product listing: 750ms-2,900ms under load
+- Product detail: 1,800ms-3,000ms under load
+- Throughput: ~30 req/sec maximum
+
+**After Optimization:**
+- Product listing: **200-400ms** (64-81% faster)
+- Product detail: **15-45ms** median (97% faster with cache)
+- Throughput: **67+ req/sec** (132% increase)
+
+### Key Optimizations
+
+#### 1. Database Indexes
+
+13 indexes applied for optimal query performance:
+
+```sql
+-- Product indexes
+CREATE INDEX idx_products_slug ON products(slug);
+CREATE INDEX idx_products_is_active ON products(isActive);
+CREATE INDEX idx_products_price ON products(price);
+CREATE INDEX idx_products_rating ON products(averageRating DESC);
+
+-- Full-text search
+CREATE INDEX idx_products_name_gin USING gin(to_tsvector('english', name));
+
+-- Relation indexes
+CREATE INDEX idx_product_categories_product_id ON product_categories(productId);
+CREATE INDEX idx_product_images_product_id ON product_images(productId);
+```
+
+**Benefits:**
+- WHERE clause filtering: 50-70% faster
+- ORDER BY sorting: 40-60% faster
+- JOIN operations: 30-50% faster
+- Full-text search: 80-90% faster
+
+#### 2. In-Memory Caching
+
+**Cache Configuration:**
+- Product listings: 5-minute TTL
+- Product details: 10-minute TTL
+- Top sellers: 1-hour TTL
+
+**Cache Performance:**
+- Cache hit: 10-50ms response time
+- Cache miss: 200-400ms (still faster with indexes)
+- Estimated hit rate: 60-80%
+
+**Auto-Invalidation:**
+```typescript
+// Cache automatically clears on:
+- Product create/update/delete
+- Category updates
+- Variant changes
+- Image uploads
+```
+
+#### 3. Selective Query Optimization
+
+**Product Listing (Optimized):**
+```typescript
+// Fetches only essential fields
+select: {
+  id, name, slug, price, originalPrice,
+  categories: { take: 2 }, // Only first 2
+  images: { take: 1 },      // Only first image
+  _count: { variants, reviews }
+}
+```
+
+**Benefits:**
+- 30-50% less data transferred
+- 20-40% faster queries
+- Reduced memory usage
+
+### Performance Monitoring
+
+#### Cache Statistics (Admin Only)
+
+```bash
+GET /api/v1/admin/cache/stats
+Authorization: Bearer <admin_token>
+
+Response:
+{
+  "total": 45,
+  "valid": 42,
+  "expired": 3
+}
+```
+
+#### Clear Cache (Admin Only)
+
+```bash
+DELETE /api/v1/admin/cache/clear
+Authorization: Bearer <admin_token>
+```
+
+### Load Testing Results
+
+Tested with 1,850 total requests across 4 scenarios:
+
+| Concurrency | Avg Response | P50 | P99 | Success Rate |
+|-------------|-------------|-----|-----|--------------|
+| 10 concurrent | 364ms | 14ms | 7.2s | 100% |
+| 25 concurrent | 200ms | 19ms | 3.2s | 100% |
+| 50 concurrent | 192ms | 32ms | 1.3s | 100% |
+| 100 concurrent | 335ms | 45ms | 3.5s | 100% |
+
+### Production Considerations
+
+#### Caching Strategy
+
+- **TTL Configuration**: 5-10 minutes for most endpoints
+- **Invalidation**: Automatic on mutations
+- **Memory**: ~50-100MB for typical cache size
+- **Cleanup**: Automatic every 5 minutes
+
+#### When to Migrate to Redis
+
+Consider Redis migration when:
+- Traffic exceeds 1,000 req/min
+- Multiple server instances needed (horizontal scaling)
+- Cache persistence across restarts required
+- Advanced features needed (pub/sub, streams)
+
+#### Database Connection Pool
+
+Current settings (optimized):
+```typescript
+{
+  max: 20,              // Maximum connections
+  min: 2,               // Keep connections warm
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 10000
+}
+```
+
+### Troubleshooting
+
+#### Slow Performance
+1. Check cache hit rate via `/admin/cache/stats`
+2. Verify indexes exist: `\d products` in psql
+3. Monitor slow query warnings in logs
+
+#### Stale Data
+1. Verify cache invalidation in mutation functions
+2. Check TTL settings are appropriate
+3. Manually clear cache if needed
+
+#### High Memory Usage
+1. Cache auto-cleans every 5 minutes
+2. Reduce TTL if needed
+3. Check cache stats for growth patterns
+
+### Related Documentation
+
+- **Detailed Spec**: `specs/011-performance-optimizations.md`
+- **Load Test Results**: `LOAD_TEST_RESULTS.md`
+- **Optimization Guide**: `OPTIMIZATION_GUIDE.md`
+- **Connection Reliability**: `specs/010-backend-reliability-improvements.md`
 
 ---
 

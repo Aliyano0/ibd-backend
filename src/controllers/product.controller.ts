@@ -1,7 +1,12 @@
 import type { Request, Response, NextFunction } from 'express';
 import * as productService from '@services/product.service.js';
+import {
+  getProductsOptimized,
+  getProductBySlugOptimized
+} from '@services/product.service.optimized.js';
 import { sendSuccess, sendCreated } from '@utils/response.js';
 import { getStringParam } from '@utils/request.js';
+import { NotFoundError } from '@utils/errors.js';
 
 // ============================================
 // CATEGORY CONTROLLERS
@@ -112,7 +117,7 @@ export const getProducts = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const result = await productService.getProducts(req.query as any);
+    const result = await getProductsOptimized(req.query as any);
     sendSuccess(res, result);
   } catch (error) {
     next(error);
@@ -140,7 +145,12 @@ export const getProductBySlug = async (
 ): Promise<void> => {
   try {
     const slug = getStringParam(req.params.slug, 'product slug');
-    const product = await productService.getProductBySlug(slug);
+    const product = await getProductBySlugOptimized(slug);
+
+    if (!product) {
+      throw new NotFoundError('Product not found');
+    }
+
     sendSuccess(res, product);
   } catch (error) {
     next(error);

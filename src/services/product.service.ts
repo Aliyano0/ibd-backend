@@ -1,5 +1,6 @@
 import { prisma } from '@config/database.js';
 import { BadRequestError, ConflictError, NotFoundError } from '@utils/errors.js';
+import { invalidateProductCache, invalidateCategoryCache } from '@utils/cache.js';
 import type { Prisma } from '@prisma/client';
 import type { ProductForBadges } from '../types/common.js';
 import type {
@@ -385,6 +386,9 @@ export const updateCategory = async (id: string, data: UpdateCategoryData) => {
     },
   });
 
+  // Clear category cache after updating (affects product listings)
+  invalidateCategoryCache();
+
   return updatedCategory;
 };
 
@@ -415,6 +419,9 @@ export const deleteCategory = async (id: string) => {
     where: { id },
     data: { isActive: false }
   });
+
+  // Clear category cache after deleting (affects product listings)
+  invalidateCategoryCache();
 
   return {
     message: 'Category deleted successfully',
@@ -494,6 +501,10 @@ export const createProduct = async (data: CreateProductData) => {
 
   // Attach calculated badges before returning
   const topSellerIds = await getTopSellerIds();
+
+  // Clear product cache after creating new product
+  invalidateProductCache();
+
   return attachBadgesToProduct(product, topSellerIds);
 };
 
@@ -789,6 +800,10 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
 
   // Attach calculated badges before returning
   const topSellerIds = await getTopSellerIds();
+
+  // Clear product cache after updating
+  invalidateProductCache(id);
+
   return attachBadgesToProduct(updatedProduct, topSellerIds);
 };
 
@@ -810,6 +825,9 @@ export const deleteProduct = async (id: string) => {
     where: { id },
     data: { isActive: false }
   });
+
+  // Clear product cache after deleting
+  invalidateProductCache(id);
 
   return {
     message: 'Product deleted successfully',
