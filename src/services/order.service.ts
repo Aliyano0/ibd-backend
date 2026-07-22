@@ -7,7 +7,7 @@ import type {
   CancelOrderData,
   OrderQueryData,
 } from '@validators/order.validator.js';
-import { sendOrderReceiptEmail } from './email.service.js';
+import { sendOrderReceiptEmail, sendAdminOrderNotification } from './email.service.js';
 import logger from '@utils/logger.js';
 
 // ============================================
@@ -178,7 +178,7 @@ export const createOrder = async (userId: string, data: CreateOrderData) => {
   try {
     const shippingAddr = JSON.parse(order.shippingAddress as string);
 
-    await sendOrderReceiptEmail(order.user.email, {
+    const orderEmailData = {
       orderNumber: order.id,
       orderDate: order.createdAt.toLocaleDateString('en-US', {
         year: 'numeric',
@@ -209,12 +209,18 @@ export const createOrder = async (userId: string, data: CreateOrderData) => {
         postalCode: shippingAddr.postalCode || '',
         country: shippingAddr.country || 'Pakistan',
       },
-    });
+    };
 
-    logger.info(`Order confirmation email sent for order ${order.id}`);
+    // Send customer confirmation email
+    await sendOrderReceiptEmail(order.user.email, orderEmailData);
+    logger.info(`Order confirmation email sent to customer for order ${order.id}`);
+
+    // Send admin notification email
+    await sendAdminOrderNotification(orderEmailData);
+    logger.info(`Admin notification email sent for order ${order.id}`);
   } catch (emailError) {
     // Log email error but don't fail the order creation
-    logger.error(`Failed to send order confirmation email for order ${order.id}:`, emailError);
+    logger.error(`Failed to send order emails for order ${order.id}:`, emailError);
   }
 
   // Parse addresses back to objects for response

@@ -18,6 +18,7 @@ const EMAIL_SECURE = process.env.EMAIL_SECURE === 'true'; // true for 465, false
 const EMAIL_USER = process.env.EMAIL_USER || '';
 const EMAIL_PASSWORD = process.env.EMAIL_PASSWORD || '';
 const EMAIL_FROM = process.env.EMAIL_FROM || 'noreply@iqbalbookdepot.com';
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'iqbalbookdepot06@gmail.com';
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
 
 // Create reusable transporter
@@ -553,6 +554,309 @@ const formatAddress = (address: OrderReceiptData['shippingAddress']): string => 
  */
 const formatCurrency = (amount: number): string => {
   return `Rs. ${amount.toLocaleString('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+};
+
+/**
+ * Send admin order notification email
+ */
+export const sendAdminOrderNotification = async (
+  orderData: OrderReceiptData
+): Promise<void> => {
+  const adminOrderUrl = `${FRONTEND_URL}/admin/orders`;
+
+  // Generate items HTML for admin
+  const itemsHtml = orderData.items
+    .map(
+      (item) => `
+    <tr>
+      <td style="padding: 12px; border-bottom: 1px solid #eee;">
+        <strong>${item.name}</strong><br>
+        <span style="font-size: 12px; color: #666;">SKU: ${item.sku}</span>
+      </td>
+      <td style="padding: 12px; border-bottom: 1px solid #eee; text-align: center;">
+        <strong style="font-size: 16px; color: #1a365d;">${item.quantity}</strong>
+      </td>
+      <td style="padding: 12px; border-bottom: 1px solid #eee; text-align: right;">
+        ${formatCurrency(item.unitPrice)}
+      </td>
+      <td style="padding: 12px; border-bottom: 1px solid #eee; text-align: right;">
+        <strong>${formatCurrency(item.totalPrice)}</strong>
+      </td>
+    </tr>
+  `
+    )
+    .join('');
+
+  const html = `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>New Order Received</title>
+      <style>
+        body {
+          font-family: Arial, sans-serif;
+          line-height: 1.6;
+          color: #333;
+          max-width: 700px;
+          margin: 0 auto;
+          padding: 20px;
+        }
+        .container {
+          background-color: #f9f9f9;
+          border-radius: 8px;
+          padding: 30px;
+          border: 1px solid #ddd;
+        }
+        .header {
+          text-align: center;
+          margin-bottom: 30px;
+          padding: 20px;
+          background: linear-gradient(135deg, #1a365d 0%, #2d3748 100%);
+          border-radius: 8px;
+          color: white;
+        }
+        .logo {
+          font-size: 28px;
+          font-weight: bold;
+          margin-bottom: 10px;
+        }
+        .order-number {
+          font-size: 24px;
+          font-weight: bold;
+          margin: 10px 0;
+        }
+        .alert-badge {
+          display: inline-block;
+          background-color: #ff6b6b;
+          color: white;
+          padding: 10px 20px;
+          border-radius: 20px;
+          font-weight: bold;
+          font-size: 14px;
+          animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+          0%, 100% { opacity: 1; }
+          50% { opacity: 0.7; }
+        }
+        .content {
+          background-color: white;
+          padding: 25px;
+          border-radius: 6px;
+          margin-bottom: 20px;
+        }
+        .info-section {
+          margin: 25px 0;
+          padding: 20px;
+          background-color: #f8f9fa;
+          border-radius: 6px;
+          border-left: 4px solid #1a365d;
+        }
+        .info-label {
+          font-weight: bold;
+          color: #1a365d;
+          font-size: 16px;
+          margin-bottom: 10px;
+          text-transform: uppercase;
+          letter-spacing: 0.5px;
+        }
+        .info-value {
+          color: #333;
+          font-size: 15px;
+          line-height: 1.8;
+        }
+        table {
+          width: 100%;
+          border-collapse: collapse;
+          margin: 20px 0;
+        }
+        th {
+          background-color: #1a365d;
+          color: white;
+          padding: 14px;
+          text-align: left;
+          font-weight: bold;
+        }
+        .totals-table {
+          width: 100%;
+          max-width: 350px;
+          margin-left: auto;
+          margin-top: 20px;
+          background-color: #f8f9fa;
+          border-radius: 6px;
+          overflow: hidden;
+        }
+        .totals-table td {
+          padding: 12px 16px;
+          border-bottom: 1px solid #ddd;
+        }
+        .total-row {
+          font-size: 20px;
+          font-weight: bold;
+          color: white;
+          background-color: #1a365d !important;
+          border: none !important;
+        }
+        .button {
+          display: inline-block;
+          padding: 16px 40px;
+          background-color: #1a365d;
+          color: white !important;
+          text-decoration: none;
+          border-radius: 6px;
+          font-weight: bold;
+          text-align: center;
+          margin: 20px 0;
+          font-size: 16px;
+          box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .button:hover {
+          background-color: #2d3748;
+        }
+        .urgent-note {
+          background-color: #fff3cd;
+          border: 2px solid #ffc107;
+          padding: 20px;
+          border-radius: 6px;
+          margin: 20px 0;
+          font-weight: bold;
+        }
+        .customer-section {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 20px;
+          margin: 20px 0;
+        }
+        .customer-box {
+          background-color: #e7f3ff;
+          padding: 15px;
+          border-radius: 6px;
+          border-left: 4px solid #1a365d;
+        }
+        @media (max-width: 600px) {
+          .customer-section {
+            grid-template-columns: 1fr;
+          }
+        }
+      </style>
+    </head>
+    <body>
+      <div class="container">
+        <div class="header">
+          <div class="logo">🚨 NEW ORDER ALERT</div>
+          <div class="alert-badge">ACTION REQUIRED</div>
+          <div class="order-number">Order #${orderData.orderNumber}</div>
+          <p style="margin: 5px 0; opacity: 0.9;">Received: ${orderData.orderDate}</p>
+        </div>
+
+        <div class="content">
+          <div class="urgent-note">
+            ⚡ <strong>New order received!</strong> Please review and confirm this order to begin processing and delivery.
+          </div>
+
+          <!-- Customer Information -->
+          <div class="info-section">
+            <div class="info-label">👤 Customer Information</div>
+            <div class="customer-section">
+              <div class="customer-box">
+                <strong>Name:</strong><br>${orderData.customerName}
+              </div>
+              <div class="customer-box">
+                <strong>Email:</strong><br>${orderData.customerEmail}
+              </div>
+            </div>
+            <div class="customer-box" style="margin-top: 10px;">
+              <strong>Phone:</strong><br>${orderData.shippingAddress.phoneNumber}
+            </div>
+            <div class="customer-box" style="margin-top: 10px;">
+              <strong>Customer ID:</strong><br>${orderData.userId || 'N/A'}
+            </div>
+          </div>
+
+          <!-- Payment Information -->
+          <div class="info-section">
+            <div class="info-label">💳 Payment Details</div>
+            <div class="info-value">
+              <strong>Payment Method:</strong> ${orderData.paymentMethod}<br>
+              <strong>Payment Status:</strong> <span style="color: #ffc107;">PENDING</span>
+            </div>
+          </div>
+
+          <!-- Order Items -->
+          <div class="info-section" style="background-color: white; border: 2px solid #1a365d;">
+            <div class="info-label">📦 Items to Prepare & Deliver</div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Product Details</th>
+                  <th style="text-align: center; width: 100px;">Qty</th>
+                  <th style="text-align: right; width: 120px;">Unit Price</th>
+                  <th style="text-align: right; width: 120px;">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${itemsHtml}
+              </tbody>
+            </table>
+
+            <!-- Order Totals -->
+            <table class="totals-table">
+              <tr>
+                <td><strong>Subtotal:</strong></td>
+                <td style="text-align: right;"><strong>${formatCurrency(orderData.subtotal)}</strong></td>
+              </tr>
+              <tr>
+                <td><strong>Shipping:</strong></td>
+                <td style="text-align: right;"><strong>FREE</strong></td>
+              </tr>
+              <tr class="total-row">
+                <td>TOTAL TO COLLECT:</td>
+                <td style="text-align: right;">${formatCurrency(orderData.total)}</td>
+              </tr>
+            </table>
+          </div>
+
+          <!-- Shipping Address -->
+          <div class="info-section" style="background-color: #e7f3ff;">
+            <div class="info-label">📍 Delivery Address</div>
+            <div class="info-value" style="font-size: 16px; line-height: 2;">
+              ${formatAddress(orderData.shippingAddress)}
+            </div>
+          </div>
+
+          <!-- Action Required -->
+          <div style="text-align: center; margin: 30px 0;">
+            <a href="${adminOrderUrl}" class="button">📋 View Full Order Details & Confirm</a>
+          </div>
+
+          <div style="background-color: #d4edda; border-left: 4px solid #28a745; padding: 15px; border-radius: 4px; margin-top: 20px;">
+            <strong>✅ Next Steps:</strong><br>
+            1. Review order details and verify stock availability<br>
+            2. Confirm the order in the admin panel<br>
+            3. Prepare items for delivery<br>
+            4. Update order status when shipped<br>
+            5. Mark as delivered once completed
+          </div>
+        </div>
+
+        <div style="text-align: center; font-size: 12px; color: #666; margin-top: 20px; padding-top: 20px; border-top: 1px solid #ddd;">
+          <p>© ${new Date().getFullYear()} Iqbal Book Depot - Admin Order Notification</p>
+          <p>This email was sent to: ${ADMIN_EMAIL}</p>
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+
+  await sendEmail(
+    ADMIN_EMAIL,
+    `🚨 NEW ORDER #${orderData.orderNumber} - Action Required`,
+    html,
+    'ORDER_CONFIRMATION',
+    undefined // No userId for admin notifications
+  );
 };
 
 /**

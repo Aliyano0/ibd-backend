@@ -1002,6 +1002,12 @@ All features are documented in the `specs/` directory:
     - Configurable timeframes per status
     - Background job processing
 
+16. **Admin Order Notifications** - `specs/012-admin-order-notifications.md`
+    - Real-time email alerts to admin when orders are placed
+    - Comprehensive order details including customer info and delivery address
+    - Actionable email template with admin panel link
+    - Sends to configured ADMIN_EMAIL (iqbalbookdepot06@gmail.com)
+
 ---
 
 ## Performance & Optimization
