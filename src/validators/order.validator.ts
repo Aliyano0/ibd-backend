@@ -30,6 +30,25 @@ export const createOrderSchema = z.object({
   }),
   notes: z.string().optional(),
   sameAsShipping: z.boolean().optional().default(false),
+
+  // Guest checkout fields
+  guestEmail: z.string().email('Valid email is required').optional(),
+  guestPhone: z.string().min(10, 'Valid phone number is required').optional(),
+  guestFullName: z.string().min(1, 'Full name is required').optional(),
+
+  // Cart items for guest orders (no DB cart)
+  items: z.array(z.object({
+    productId: z.string().min(1, 'Product ID is required'),
+    variantId: z.string().optional(),
+    quantity: z.number().int().positive('Quantity must be positive'),
+  })).optional(),
+
+  // Optional account creation during checkout
+  createAccount: z.boolean().optional().default(false),
+  password: z.string().min(8, 'Password must be at least 8 characters').optional(),
+
+  // Honeypot field for bot detection
+  _honeypot: z.string().optional(),
 });
 
 export const updateOrderStatusSchema = z.object({

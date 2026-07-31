@@ -15,28 +15,22 @@ import logger from '@utils/logger.js';
 // ============================================
 
 /**
- * Create order from user's cart
+ * Create order from user's cart (authenticated) or request body (guest)
  */
-export const createOrder = async (userId: string, data: CreateOrderData) => {
-  // Get user's cart with items
-  const cart = await prisma.cart.findUnique({
-    where: { userId },
-    include: {
-      items: {
-        include: {
-          product: true,
-        },
-      },
-    },
-  });
+export const createOrder = async (data: CreateOrderData, userId?: string) => {
+  const isGuest = !userId;
 
-  if (!cart || cart.items.length === 0) {
-    throw new BadRequestError('Cart is empty');
+  // Validate guest-specific requirements
+  if (isGuest) {
+    if (!data.items || data.items.length === 0) {
+      throw new BadRequestError('Cart items are required for guest orders');
+    }
+    if (!data.guestEmail || !data.guestPhone || !data.guestFullName) {
+      throw new BadRequestError('Guest contact information (email, phone, full name) is required');
+    }
   }
 
-  // Validate stock availability and calculate totals
-  let subtotal = 0;
-  const orderItems: Array<{
+  let orderItems: Array<{
     productId: string;
     variantId: string | null;
     quantity: number;
@@ -45,54 +39,128 @@ export const createOrder = async (userId: string, data: CreateOrderData) => {
     productName: string;
     sku: string;
   }> = [];
+  let subtotal = 0;
+  let cartId: string | null = null;
 
-  for (const item of cart.items) {
-    // Check if product is active
-    if (!item.product.isActive) {
-      throw new BadRequestError(`Product "${item.product.name}" is no longer available`);
-    }
-
-    // Get variant if variantId exists
-    let variant = null;
-    if (item.variantId) {
-      variant = await prisma.productVariant.findUnique({
-        where: { id: item.variantId },
+  if (isGuest) {
+    // Guest flow: validate items from request body
+    for (const item of data.items!) {
+      const product = await prisma.product.findUnique({
+        where: { id: item.productId },
+        include: { variants: true },
       });
 
-      if (!variant) {
-        throw new NotFoundError('Product variant not found');
+      if (!product || !product.isActive) {
+        throw new BadRequestError('Product not available');
       }
-      if (!variant.isActive) {
-        throw new BadRequestError(`Variant "${variant.name}" is no longer available`);
+
+      // Check variant if specified
+      let variant = null;
+      if (item.variantId) {
+        variant = await prisma.productVariant.findUnique({
+          where: { id: item.variantId },
+        });
+
+        if (!variant || !variant.isActive) {
+          throw new BadRequestError(`Variant for ${product.name} is not available`);
+        }
+
+        if (variant.stockQuantity < item.quantity) {
+          throw new BadRequestError(
+            `Insufficient stock for "${product.name} - ${variant.name}". Only ${variant.stockQuantity} available`
+          );
+        }
+      } else {
+        if (product.stockQuantity < item.quantity) {
+          throw new BadRequestError(
+            `Insufficient stock for "${product.name}". Only ${product.stockQuantity} available`
+          );
+        }
       }
-      if (variant.stockQuantity < item.quantity) {
-        throw new BadRequestError(
-          `Insufficient stock for "${item.product.name} - ${variant.name}". Only ${variant.stockQuantity} available`,
-        );
-      }
-    } else {
-      if (item.product.stockQuantity < item.quantity) {
-        throw new BadRequestError(
-          `Insufficient stock for "${item.product.name}". Only ${item.product.stockQuantity} available`,
-        );
-      }
+
+      const price = variant ? variant.price : product.price;
+      const unitPrice = Number(price);
+      const totalPrice = unitPrice * item.quantity;
+      subtotal += totalPrice;
+
+      orderItems.push({
+        productId: item.productId,
+        variantId: item.variantId || null,
+        quantity: item.quantity,
+        unitPrice,
+        totalPrice,
+        productName: product.name,
+        sku: variant ? variant.sku : product.sku,
+      });
+    }
+  } else {
+    // Authenticated flow: get items from user's cart
+    const cart = await prisma.cart.findUnique({
+      where: { userId },
+      include: {
+        items: {
+          include: {
+            product: true,
+          },
+        },
+      },
+    });
+
+    if (!cart || cart.items.length === 0) {
+      throw new BadRequestError('Cart is empty');
     }
 
-    // Use current price (price at time of order)
-    const price = variant ? variant.price : item.product.price;
-    const unitPrice = Number(price);
-    const totalPrice = unitPrice * item.quantity;
-    subtotal += totalPrice;
+    cartId = cart.id;
 
-    orderItems.push({
-      productId: item.productId,
-      variantId: item.variantId,
-      quantity: item.quantity,
-      unitPrice,
-      totalPrice,
-      productName: item.product.name,
-      sku: variant ? variant.sku : item.product.sku,
-    });
+    // Validate stock availability and calculate totals
+    for (const item of cart.items) {
+      // Check if product is active
+      if (!item.product.isActive) {
+        throw new BadRequestError(`Product "${item.product.name}" is no longer available`);
+      }
+
+      // Get variant if variantId exists
+      let variant = null;
+      if (item.variantId) {
+        variant = await prisma.productVariant.findUnique({
+          where: { id: item.variantId },
+        });
+
+        if (!variant) {
+          throw new NotFoundError('Product variant not found');
+        }
+        if (!variant.isActive) {
+          throw new BadRequestError(`Variant "${variant.name}" is no longer available`);
+        }
+        if (variant.stockQuantity < item.quantity) {
+          throw new BadRequestError(
+            `Insufficient stock for "${item.product.name} - ${variant.name}". Only ${variant.stockQuantity} available`
+          );
+        }
+      } else {
+        if (item.product.stockQuantity < item.quantity) {
+          throw new BadRequestError(
+            `Insufficient stock for "${item.product.name}". Only ${item.product.stockQuantity} available`
+          );
+        }
+      }
+
+      // Use current price (price at time of order)
+      const price = variant ? variant.price : item.product.price;
+      const unitPrice = Number(price);
+      const totalPrice = unitPrice * item.quantity;
+      subtotal += totalPrice;
+
+      orderItems.push({
+        productId: item.productId,
+        variantId: item.variantId,
+        quantity: item.quantity,
+        unitPrice,
+        totalPrice,
+        productName: item.product.name,
+        sku: variant ? variant.sku : item.product.sku,
+      });
+    }
   }
 
   // Use billing address same as shipping if specified
@@ -101,10 +169,44 @@ export const createOrder = async (userId: string, data: CreateOrderData) => {
 
   // Create order in transaction
   const order = await prisma.$transaction(async (tx) => {
+    // Handle optional account creation for guests
+    let newUserId = userId;
+
+    if (isGuest && data.createAccount && data.password) {
+      // Check if email already exists
+      const existingUser = await tx.user.findUnique({
+        where: { email: data.guestEmail },
+      });
+
+      if (existingUser) {
+        throw new BadRequestError('Email already registered. Please login instead.');
+      }
+
+      // Hash password
+      const bcrypt = await import('bcrypt');
+      const hashedPassword = await bcrypt.hash(data.password, 10);
+
+      // Create new user
+      const newUser = await tx.user.create({
+        data: {
+          email: data.guestEmail!,
+          password: hashedPassword,
+          fullName: data.guestFullName!,
+          phoneNumber: data.guestPhone,
+          emailVerified: false,
+        },
+      });
+
+      newUserId = newUser.id;
+      logger.info(`New user account created during checkout: ${newUser.id}`);
+    }
+
     // Create order - COD orders are auto-confirmed, others pending
     const newOrder = await tx.order.create({
       data: {
-        userId,
+        userId: newUserId,
+        guestEmail: isGuest && !data.createAccount ? data.guestEmail : null,
+        guestPhone: isGuest && !data.createAccount ? data.guestPhone : null,
         status: data.paymentMethod === 'COD' ? 'CONFIRMED' : 'PENDING',
         paymentMethod: data.paymentMethod,
         paymentStatus: 'PENDING',
@@ -118,13 +220,13 @@ export const createOrder = async (userId: string, data: CreateOrderData) => {
         },
       },
       include: {
-        user: {
+        user: newUserId ? {
           select: {
             id: true,
             email: true,
             fullName: true,
           },
-        },
+        } : undefined,
         items: {
           include: {
             product: {
@@ -144,7 +246,7 @@ export const createOrder = async (userId: string, data: CreateOrderData) => {
     });
 
     // Reduce stock for each item
-    for (const item of cart.items) {
+    for (const item of orderItems) {
       if (item.variantId) {
         await tx.productVariant.update({
           where: { id: item.variantId },
@@ -166,10 +268,12 @@ export const createOrder = async (userId: string, data: CreateOrderData) => {
       }
     }
 
-    // Clear cart
-    await tx.cartItem.deleteMany({
-      where: { cartId: cart.id },
-    });
+    // Clear cart for authenticated users
+    if (!isGuest && cartId) {
+      await tx.cartItem.deleteMany({
+        where: { cartId },
+      });
+    }
 
     return newOrder;
   });
@@ -177,6 +281,8 @@ export const createOrder = async (userId: string, data: CreateOrderData) => {
   // Send order confirmation email (don't block order creation if email fails)
   try {
     const shippingAddr = JSON.parse(order.shippingAddress as string);
+    const customerEmail = order.user?.email || data.guestEmail!;
+    const customerName = order.user?.fullName || data.guestFullName!;
 
     const orderEmailData = {
       orderNumber: order.id,
@@ -187,9 +293,9 @@ export const createOrder = async (userId: string, data: CreateOrderData) => {
         hour: '2-digit',
         minute: '2-digit',
       }),
-      customerName: order.user.fullName || order.user.email,
-      customerEmail: order.user.email,
-      userId: order.user.id,
+      customerName,
+      customerEmail,
+      userId: order.user?.id,
       items: order.items.map((item) => ({
         name: item.productName,
         sku: item.sku,
@@ -212,7 +318,7 @@ export const createOrder = async (userId: string, data: CreateOrderData) => {
     };
 
     // Send customer confirmation email
-    await sendOrderReceiptEmail(order.user.email, orderEmailData);
+    await sendOrderReceiptEmail(customerEmail, orderEmailData);
     logger.info(`Order confirmation email sent to customer for order ${order.id}`);
 
     // Send admin notification email

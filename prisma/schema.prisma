@@ -375,7 +375,9 @@ enum PaymentStatus {
 model Order {
   id               String        @id @default(cuid())
   orderNumber      String        @unique @default(cuid())
-  userId           String
+  userId           String?       // Made optional for guest orders
+  guestEmail       String?       // Guest order email
+  guestPhone       String?       // Guest contact phone
   shippingAddress  Json
   billingAddress   Json
   status           OrderStatus   @default(PENDING)
@@ -396,12 +398,13 @@ model Order {
   updatedAt        DateTime      @updatedAt
 
   // Relations
-  user    User        @relation(fields: [userId], references: [id])
+  user    User?       @relation(fields: [userId], references: [id]) // Made optional
   items   OrderItem[]
   payment Payment?
   invoice Invoice?
 
   @@index([userId])
+  @@index([guestEmail])  // New index for guest order lookup
   @@index([orderNumber])
   @@index([status])
   @@index([createdAt])

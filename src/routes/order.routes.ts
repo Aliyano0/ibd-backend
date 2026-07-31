@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import * as orderController from '@controllers/order.controller.js';
-import { authenticate, requireAdmin } from '@middleware/auth.middleware.js';
+import { authenticate, requireAdmin, optionalAuthenticate } from '@middleware/auth.middleware.js';
 import { validateBody, validateQuery } from '@middleware/validate.middleware.js';
 import {
   createOrderSchema,
@@ -15,10 +15,10 @@ const router = Router();
 // ORDER ROUTES
 // ============================================
 
-// User routes (authenticated)
+// User routes (authenticated or guest)
 router.post(
   '/orders',
-  authenticate,
+  optionalAuthenticate,  // Allow both authenticated and guest orders
   validateBody(createOrderSchema),
   orderController.createOrder,
 );

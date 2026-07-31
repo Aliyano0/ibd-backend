@@ -2,13 +2,14 @@ import type { Request, Response, NextFunction } from 'express';
 import * as orderService from '@services/order.service.js';
 import { sendSuccess, sendCreated } from '@utils/response.js';
 import { getStringParam } from '@utils/request.js';
+import logger from '@utils/logger.js';
 
 // ============================================
 // ORDER CONTROLLERS
 // ============================================
 
 /**
- * Create order from cart
+ * Create order from cart (authenticated) or request body (guest)
  */
 export const createOrder = async (
   req: Request,
@@ -16,8 +17,26 @@ export const createOrder = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const userId = req.user!.id;
-    const order = await orderService.createOrder(userId, req.body);
+    // Honeypot validation - must be first
+    if (req.body._honeypot) {
+      logger.warn('[Security] Honeypot triggered', {
+        ip: req.ip,
+        userAgent: req.get('user-agent'),
+        honeypotValue: req.body._honeypot,
+      });
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid submission',
+      });
+    }
+
+    // Remove honeypot from body
+    delete req.body._honeypot;
+
+    // Get userId if authenticated (optional for guest)
+    const userId = req.user?.id;
+
+    const order = await orderService.createOrder(req.body, userId);
     sendCreated(res, order, 'Order created successfully');
   } catch (error) {
     next(error);
