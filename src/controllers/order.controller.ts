@@ -130,3 +130,20 @@ export const cancelOrder = async (
     next(error);
   }
 };
+
+/**
+ * Track guest order by email and order number
+ */
+export const trackGuestOrder = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const { email, orderNumber } = req.body;
+    const order = await orderService.trackGuestOrder(email, orderNumber);
+    sendSuccess(res, order);
+  } catch (error) {
+    next(error);
+  }
+};

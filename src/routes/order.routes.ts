@@ -7,7 +7,9 @@ import {
   updateOrderStatusSchema,
   cancelOrderSchema,
   orderQuerySchema,
+  trackOrderSchema,
 } from '@validators/order.validator.js';
+import { guestOrderTrackingLimiter, guestOrderCreationLimiter } from '@middleware/rateLimiter.js';
 
 const router = Router();
 
@@ -18,9 +20,18 @@ const router = Router();
 // User routes (authenticated or guest)
 router.post(
   '/orders',
+  guestOrderCreationLimiter,  // Rate limit order creation
   optionalAuthenticate,  // Allow both authenticated and guest orders
   validateBody(createOrderSchema),
   orderController.createOrder,
+);
+
+// Guest order tracking (public endpoint)
+router.post(
+  '/orders/track',
+  guestOrderTrackingLimiter,  // Rate limit tracking requests
+  validateBody(trackOrderSchema),
+  orderController.trackGuestOrder,
 );
 
 router.get(

@@ -677,3 +677,63 @@ export const cancelOrder = async (orderId: string, userId: string, data: CancelO
     billingAddress: JSON.parse(cancelledOrder.billingAddress as string),
   };
 };
+
+/**
+ * Track guest order by email and order number
+ */
+export const trackGuestOrder = async (email: string, orderNumber: string) => {
+  const order = await prisma.order.findFirst({
+    where: {
+      orderNumber,
+      OR: [
+        { guestEmail: email },
+        { user: { email } }, // Also allow tracking converted orders
+      ],
+    },
+    include: {
+      items: {
+        include: {
+          product: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+              images: {
+                take: 1,
+                orderBy: { displayOrder: 'asc' },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!order) {
+    throw new NotFoundError('Order not found or email does not match');
+  }
+
+  // Return sanitized order (no payment details, no admin notes)
+  return {
+    id: order.id,
+    orderNumber: order.orderNumber,
+    status: order.status,
+    paymentMethod: order.paymentMethod,
+    items: order.items.map((item) => ({
+      id: item.id,
+      productName: item.productName,
+      sku: item.sku,
+      quantity: item.quantity,
+      unitPrice: Number(item.unitPrice),
+      totalPrice: Number(item.totalPrice),
+      product: item.product,
+    })),
+    shippingAddress: JSON.parse(order.shippingAddress as string),
+    subtotal: Number(order.subtotal),
+    total: Number(order.total),
+    trackingNumber: order.trackingNumber,
+    estimatedDelivery: order.estimatedDelivery,
+    deliveredAt: order.deliveredAt,
+    createdAt: order.createdAt,
+  };
+};

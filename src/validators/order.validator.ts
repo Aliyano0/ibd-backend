@@ -84,3 +84,10 @@ export type CreateOrderData = z.infer<typeof createOrderSchema>;
 export type UpdateOrderStatusData = z.infer<typeof updateOrderStatusSchema>;
 export type CancelOrderData = z.infer<typeof cancelOrderSchema>;
 export type OrderQueryData = z.infer<typeof orderQuerySchema>;
+
+export const trackOrderSchema = z.object({
+  email: z.string().email('Valid email is required'),
+  orderNumber: z.string().min(1, 'Order number is required'),
+});
+
+export type TrackOrderData = z.infer<typeof trackOrderSchema>;
