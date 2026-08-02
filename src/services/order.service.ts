@@ -183,7 +183,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
       }
 
       // Hash password
-      const bcrypt = await import('bcrypt');
+      const bcrypt = await import('bcryptjs');
       const hashedPassword = await bcrypt.hash(data.password, 10);
 
       // Create new user
