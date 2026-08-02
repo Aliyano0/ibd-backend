@@ -866,7 +866,10 @@ export const sendOrderReceiptEmail = async (
   email: string,
   orderData: OrderReceiptData
 ): Promise<void> => {
-  const orderUrl = `${FRONTEND_URL}/orders/${orderData.orderNumber}`;
+  // Guest orders go to track-order page, authenticated orders go to their order history
+  const orderUrl = orderData.userId
+    ? `${FRONTEND_URL}/user` // Authenticated users can view in their profile
+    : `${FRONTEND_URL}/track-order`; // Guest users use tracking page
 
   // Generate items HTML
   const itemsHtml = orderData.items
