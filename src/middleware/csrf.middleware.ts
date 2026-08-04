@@ -1,0 +1,134 @@
+import type { Request, Response, NextFunction } from 'express';
+import crypto from 'crypto';
+import { ForbiddenError } from '@utils/errors.js';
+
+// ============================================
+// CSRF PROTECTION MIDDLEWARE
+// ============================================
+
+const CSRF_TOKEN_LENGTH = 32;
+const CSRF_SECRET = process.env.CSRF_SECRET || 'your-csrf-secret-change-in-production';
+
+/**
+ * Generate a CSRF token
+ */
+export const generateCsrfToken = (): string => {
+  return crypto.randomBytes(CSRF_TOKEN_LENGTH).toString('hex');
+};
+
+/**
+ * Sign a CSRF token with HMAC
+ */
+const signToken = (token: string): string => {
+  const hmac = crypto.createHmac('sha256', CSRF_SECRET);
+  hmac.update(token);
+  return hmac.digest('hex');
+};
+
+/**
+ * Verify a signed CSRF token
+ */
+const verifyToken = (token: string, signature: string): boolean => {
+  const expectedSignature = signToken(token);
+  return crypto.timingSafeEqual(
+    Buffer.from(signature),
+    Buffer.from(expectedSignature)
+  );
+};
+
+/**
+ * Middleware to provide CSRF token (GET /csrf-token endpoint)
+ */
+export const provideCsrfToken = (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): void => {
+  try {
+    const token = generateCsrfToken();
+    const signature = signToken(token);
+
+    // Set token in cookie (httpOnly: false so frontend can read it)
+    res.cookie('XSRF-TOKEN', token, {
+      httpOnly: false, // Frontend needs to read this
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      maxAge: 3600000, // 1 hour
+    });
+
+    // Set signature in httpOnly cookie (frontend cannot read or modify)
+    res.cookie('XSRF-SIGNATURE', signature, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      maxAge: 3600000, // 1 hour
+    });
+
+    res.json({
+      success: true,
+      csrfToken: token, // Also return in response body
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Middleware to verify CSRF token on state-changing requests
+ */
+export const verifyCsrfToken = (
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): void => {
+  // Skip CSRF check for GET, HEAD, OPTIONS
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+    return next();
+  }
+
+  // Get token from header (frontend should send this)
+  const tokenFromHeader = req.get('X-XSRF-TOKEN');
+
+  // Get token from cookie
+  const tokenFromCookie = req.cookies['XSRF-TOKEN'];
+
+  // Get signature from cookie
+  const signature = req.cookies['XSRF-SIGNATURE'];
+
+  // Validate all parts are present
+  if (!tokenFromHeader || !tokenFromCookie || !signature) {
+    throw new ForbiddenError('CSRF token missing');
+  }
+
+  // Verify tokens match (double-submit cookie pattern)
+  if (tokenFromHeader !== tokenFromCookie) {
+    throw new ForbiddenError('CSRF token mismatch');
+  }
+
+  // Verify signature
+  if (!verifyToken(tokenFromCookie, signature)) {
+    throw new ForbiddenError('Invalid CSRF token');
+  }
+
+  // Token is valid, proceed
+  next();
+};
+
+/**
+ * Optional: Apply CSRF protection conditionally
+ * Skip for certain routes or authenticated API calls
+ */
+export const optionalCsrfProtection = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void => {
+  // Skip CSRF for authenticated requests with valid JWT
+  // (assuming JWT provides sufficient protection)
+  if (req.user) {
+    return next();
+  }
+
+  // Apply CSRF protection for guest/unauthenticated requests
+  return verifyCsrfToken(req, res, next);
+};

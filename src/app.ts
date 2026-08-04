@@ -18,6 +18,9 @@ import productRoutes from '@routes/product.routes.js';
 import cartRoutes from '@routes/cart.routes.js';
 import orderRoutes from '@routes/order.routes.js';
 import reviewRoutes from '@routes/review.routes.js';
+import promoCodeRoutes from '@routes/promoCode.routes.js';
+import shippingMethodRoutes from '@routes/shippingMethod.routes.js';
+import csrfRoutes from '@routes/csrf.routes.js';
 import adminRoutes from '@routes/admin.routes.js';
 import webhookRoutes from '@routes/webhook.routes.js';
 
@@ -82,6 +85,9 @@ export const createApp = (): Express => {
   // Health check routes
   app.use(`${apiPrefix}/health`, healthRoutes);
 
+  // CSRF token endpoint
+  app.use(`${apiPrefix}`, csrfRoutes);
+
   // Webhook routes (public, verified via signature)
   app.use(`${apiPrefix}/webhooks`, webhookRoutes);
 
@@ -99,6 +105,12 @@ export const createApp = (): Express => {
 
   // Review routes
   app.use(`${apiPrefix}`, reviewRoutes);
+
+  // Promo code routes
+  app.use(`${apiPrefix}`, promoCodeRoutes);
+
+  // Shipping method routes
+  app.use(`${apiPrefix}/shipping-methods`, shippingMethodRoutes);
 
   // Admin routes
   app.use(`${apiPrefix}/admin`, adminRoutes);

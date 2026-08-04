@@ -1,49 +1,36 @@
-// Prisma Schema for Iqbal Book Depot E-Commerce Backend
-// Database: Neon PostgreSQL (Serverless)
-
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["partialIndexes"]
 }
 
 datasource db {
   provider = "postgresql"
 }
 
-// ============================================
-// USER AUTHENTICATION & AUTHORIZATION
-// ============================================
-
-enum UserRole {
-  USER
-  ADMIN
-}
-
 model User {
-  id                  String    @id @default(cuid())
-  email               String    @unique
-  emailVerified       Boolean   @default(false)
-  password            String?   // Nullable for OAuth users (Google, etc.)
-  googleId            String?   @unique // Google OAuth user ID
-  profilePicture      String?   // Profile picture URL (from Google or user upload)
+  id                  String               @id @default(cuid())
+  email               String               @unique
+  emailVerified       Boolean              @default(false)
+  password            String?
   fullName            String
   phoneNumber         String?
-  role                UserRole  @default(USER)
-  isActive            Boolean   @default(true)
-  failedLoginAttempts Int       @default(0)
+  role                UserRole             @default(USER)
+  isActive            Boolean              @default(true)
+  failedLoginAttempts Int                  @default(0)
   lockedUntil         DateTime?
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
-
-  // Relations
-  sessions            Session[]
-  verificationTokens  VerificationToken[]
-  passwordResetTokens PasswordResetToken[]
-  passwordHistory     PasswordHistory[]
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  googleId            String?              @unique
+  profilePicture      String?
   addresses           Address[]
   cart                Cart?
-  orders              Order[]
-  reviews             Review[]
   emailLogs           EmailLog[]
+  orders              Order[]
+  passwordHistory     PasswordHistory[]
+  passwordResetTokens PasswordResetToken[]
+  reviews             Review[]
+  sessions            Session[]
+  verificationTokens  VerificationToken[]
 
   @@index([email])
   @@index([googleId])
@@ -57,9 +44,7 @@ model Session {
   expiresAt    DateTime
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
-
-  // Relations
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([refreshToken])
@@ -72,9 +57,7 @@ model VerificationToken {
   token     String   @unique
   expiresAt DateTime
   createdAt DateTime @default(now())
-
-  // Relations
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([token])
@@ -87,9 +70,7 @@ model PasswordResetToken {
   token     String   @unique
   expiresAt DateTime
   createdAt DateTime @default(now())
-
-  // Relations
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([token])
@@ -101,32 +82,24 @@ model PasswordHistory {
   userId    String
   password  String
   createdAt DateTime @default(now())
-
-  // Relations
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@map("password_history")
 }
 
-// ============================================
-// PRODUCT CATALOG
-// ============================================
-
 model Category {
-  id           String     @id @default(cuid())
-  name         String     @unique
-  slug         String     @unique
-  description  String?
-  parentId     String?
-  displayOrder Int        @default(0)
-  isActive     Boolean    @default(true)
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
-
-  // Relations
-  parent            Category?          @relation("CategoryHierarchy", fields: [parentId], references: [id])
-  children          Category[]         @relation("CategoryHierarchy")
+  id                String            @id @default(cuid())
+  name              String            @unique
+  slug              String            @unique
+  description       String?
+  parentId          String?
+  displayOrder      Int               @default(0)
+  isActive          Boolean           @default(true)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  parent            Category?         @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children          Category[]        @relation("CategoryHierarchy")
   productCategories ProductCategory[]
 
   @@index([slug])
@@ -134,76 +107,78 @@ model Category {
   @@map("categories")
 }
 
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
 model Product {
-  id                  String   @id @default(cuid())
+  id                  String                 @id @default(cuid())
   name                String
-  slug                String   @unique
+  slug                String                 @unique
   description         String?
-  sku                 String   @unique
-  inStock             Boolean  @default(true)
-  price               Decimal  @db.Decimal(10, 2)
-  originalPrice       Decimal? @db.Decimal(10, 2)
-  stockQuantity       Int      @default(0)
-  lowStockThreshold   Int      @default(10)
-  badges              String[] @default([])
-  isFeatured          Boolean  @default(false)
-  isNewArrival        Boolean  @default(false)
-  locallyManufactured Boolean  @default(false)
-  isActive            Boolean  @default(true)
-  averageRating       Decimal? @db.Decimal(3, 2)
-  totalReviews        Int      @default(0)
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
-
-  // Relations
-  categories     ProductCategory[]
-  variants       ProductVariant[]
-  images         ProductImage[]
-  specifications ProductSpecification[]
-  inventoryLogs  InventoryLog[]
-  reviews        Review[]
-  cartItems      CartItem[]
-  orderItems     OrderItem[]
+  sku                 String                 @unique
+  price               Decimal                @db.Decimal(10, 2)
+  stockQuantity       Int                    @default(0)
+  lowStockThreshold   Int                    @default(10)
+  isFeatured          Boolean                @default(false)
+  isNewArrival        Boolean                @default(false)
+  locallyManufactured Boolean                @default(false)
+  isActive            Boolean                @default(true)
+  averageRating       Decimal?               @db.Decimal(3, 2)
+  totalReviews        Int                    @default(0)
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+  originalPrice       Decimal?               @db.Decimal(10, 2)
+  inStock             Boolean                @default(true)
+  badges              String[]               @default([])
+  cartItems           CartItem[]
+  inventoryLogs       InventoryLog[]
+  orderItems          OrderItem[]
+  categories          ProductCategory[]
+  images              ProductImage[]
+  specifications      ProductSpecification[]
+  variants            ProductVariant[]
+  reviews             Review[]
 
   @@index([slug])
   @@index([sku])
   @@index([isFeatured])
   @@index([isNewArrival])
   @@index([locallyManufactured])
+  @@index([isActive, isNewArrival], map: "idx_products_active_new", where: raw("((\"isActive\" = true) AND (\"isNewArrival\" = true))"))
+  @@index([isActive, price], map: "idx_products_active_price", where: raw("(\"isActive\" = true)"))
+  @@index([inStock], map: "idx_products_in_stock", where: raw("(\"inStock\" = true)"))
+  @@index([isActive], map: "idx_products_is_active", where: raw("(\"isActive\" = true)"))
+  @@index([isFeatured], map: "idx_products_is_featured", where: raw("(\"isFeatured\" = true)"))
+  @@index([isNewArrival], map: "idx_products_is_new", where: raw("(\"isNewArrival\" = true)"))
+  @@index([sku], map: "idx_products_sku")
   @@map("products")
 }
 
-// Junction table for many-to-many relationship between Product and Category
 model ProductCategory {
   id         String   @id @default(cuid())
   productId  String
   categoryId String
   createdAt  DateTime @default(now())
-
-  // Relations
-  product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@unique([productId, categoryId])
   @@index([productId])
   @@index([categoryId])
+  @@index([categoryId], map: "idx_product_categories_category_id")
   @@map("product_categories")
 }
 
 model ProductVariant {
   id            String   @id @default(cuid())
   productId     String
-  name          String   // e.g., "Large - Red", "A4 - Hardcover"
+  name          String
   sku           String   @unique
   price         Decimal  @db.Decimal(10, 2)
   stockQuantity Int      @default(0)
-  attributes    String   // JSON string: {size: "Large", color: "Red"}
+  attributes    String
   isActive      Boolean  @default(true)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
-
-  // Relations
-  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@index([productId])
   @@index([sku])
@@ -217,9 +192,7 @@ model ProductImage {
   altText      String?
   displayOrder Int      @default(0)
   createdAt    DateTime @default(now())
-
-  // Relations
-  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@index([productId])
   @@map("product_images")
@@ -228,12 +201,10 @@ model ProductImage {
 model ProductSpecification {
   id        String   @id @default(cuid())
   productId String
-  key       String   // e.g., "Paper Quality"
-  value     String   // e.g., "70 GSM"
+  key       String
+  value     String
   createdAt DateTime @default(now())
-
-  // Relations
-  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@index([productId])
   @@map("product_specifications")
@@ -242,14 +213,12 @@ model ProductSpecification {
 model InventoryLog {
   id        String   @id @default(cuid())
   productId String
-  type      String   // "ADDITION", "DEDUCTION", "ADJUSTMENT"
+  type      String
   quantity  Int
   reason    String?
   createdBy String?
   createdAt DateTime @default(now())
-
-  // Relations
-  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@index([productId])
   @@index([createdAt])
@@ -260,36 +229,28 @@ model Review {
   id                 String   @id @default(cuid())
   productId          String
   userId             String
-  rating             Int      // 1-5 stars
+  rating             Int
   title              String?
   comment            String?
   isVerifiedPurchase Boolean  @default(false)
   isApproved         Boolean  @default(true)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
-
-  // Relations
-  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
-  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product            Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([productId])
   @@index([userId])
   @@map("reviews")
 }
 
-// ============================================
-// SHOPPING CART
-// ============================================
-
 model Cart {
-  id        String   @id @default(cuid())
-  userId    String   @unique
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  // Relations
-  user  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  items CartItem[]
+  id        String     @id @default(cuid())
+  userId    String     @unique
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  items     CartItem[]
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("carts")
 }
@@ -302,24 +263,12 @@ model CartItem {
   quantity  Int      @default(1)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-
-  // Relations
-  cart    Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
-  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@index([cartId])
   @@index([productId])
   @@map("cart_items")
-}
-
-// ============================================
-// ADDRESSES
-// ============================================
-
-enum AddressType {
-  SHIPPING
-  BILLING
-  BOTH
 }
 
 model Address {
@@ -337,77 +286,91 @@ model Address {
   isDefault    Boolean     @default(false)
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
-
-  // Relations
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@map("addresses")
 }
 
-// ============================================
-// ORDERS
-// ============================================
+model PromoCode {
+  id             String       @id @default(cuid())
+  code           String       @unique
+  discountType   DiscountType @map("discount_type")
+  discountValue  Decimal      @map("discount_value") @db.Decimal(10, 2)
+  minOrderValue  Decimal?     @map("min_order_value") @db.Decimal(10, 2)
+  maxDiscount    Decimal?     @map("max_discount") @db.Decimal(10, 2)
+  usageLimit     Int?         @map("usage_limit")
+  usageCount     Int          @default(0) @map("usage_count")
+  perUserLimit   Int?         @map("per_user_limit")
+  startDate      DateTime     @map("start_date")
+  endDate        DateTime     @map("end_date")
+  isActive       Boolean      @default(true) @map("is_active")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  orders         Order[]
 
-enum OrderStatus {
-  PENDING
-  CONFIRMED
-  PROCESSING
-  SHIPPED
-  DELIVERED
-  CANCELLED
-  REFUNDED
+  @@index([code, isActive])
+  @@map("promo_codes")
 }
 
-enum PaymentMethod {
-  COD
-  BANK_TRANSFER
-  ONLINE // For future payment gateways
-}
+model ShippingMethod {
+  id           String   @id @default(cuid())
+  name         String
+  code         String   @unique
+  description  String?
+  duration     String
+  baseCost     Decimal  @map("base_cost") @db.Decimal(10, 2)
+  isActive     Boolean  @default(true) @map("is_active")
+  displayOrder Int      @default(0) @map("display_order")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+  orders       Order[]
 
-enum PaymentStatus {
-  PENDING
-  PAID
-  FAILED
-  REFUNDED
+  @@index([isActive, displayOrder])
+  @@map("shipping_methods")
 }
 
 model Order {
-  id               String        @id @default(cuid())
-  orderNumber      String        @unique @default(cuid())
-  userId           String?       // Made optional for guest orders
-  guestEmail       String?       // Guest order email
-  guestPhone       String?       // Guest contact phone
-  shippingAddress  Json
-  billingAddress   Json
-  status           OrderStatus   @default(PENDING)
-  paymentMethod    PaymentMethod
-  paymentStatus    PaymentStatus @default(PENDING)
-  subtotal         Decimal       @db.Decimal(10, 2)
-  shippingCost     Decimal       @db.Decimal(10, 2) @default(0)
-  taxAmount        Decimal       @db.Decimal(10, 2) @default(0)
-  total            Decimal       @db.Decimal(10, 2)
-  notes            String?
-  adminNotes       String?
-  trackingNumber   String?
+  id                String          @id @default(cuid())
+  orderNumber       String          @unique @default(cuid())
+  userId            String?
+  status            OrderStatus     @default(PENDING)
+  paymentMethod     PaymentMethod
+  paymentStatus     PaymentStatus   @default(PENDING)
+  subtotal          Decimal         @db.Decimal(10, 2)
+  shippingCost      Decimal         @default(0) @db.Decimal(10, 2)
+  taxAmount         Decimal         @default(0) @db.Decimal(10, 2)
+  notes             String?
+  trackingNumber    String?
   estimatedDelivery DateTime?
-  deliveredAt      DateTime?
-  cancelledAt      DateTime?
-  cancelReason     String?
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
-
-  // Relations
-  user    User?       @relation(fields: [userId], references: [id]) // Made optional
-  items   OrderItem[]
-  payment Payment?
-  invoice Invoice?
+  deliveredAt       DateTime?
+  cancelledAt       DateTime?
+  cancelReason      String?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  adminNotes        String?
+  billingAddress    Json
+  shippingAddress   Json
+  total             Decimal         @db.Decimal(10, 2)
+  guestEmail        String?
+  guestPhone        String?
+  shippingMethodId  String?         @map("shipping_method_id")
+  promoCodeId       String?         @map("promo_code_id")
+  discountAmount    Decimal         @default(0) @map("discount_amount") @db.Decimal(10, 2)
+  invoice           Invoice?
+  items             OrderItem[]
+  promoCode         PromoCode?      @relation(fields: [promoCodeId], references: [id])
+  shippingMethod    ShippingMethod? @relation(fields: [shippingMethodId], references: [id])
+  user              User?           @relation(fields: [userId], references: [id])
+  payment           Payment?
 
   @@index([userId])
-  @@index([guestEmail])  // New index for guest order lookup
+  @@index([guestEmail])
   @@index([orderNumber])
   @@index([status])
   @@index([createdAt])
+  @@index([promoCodeId])
+  @@index([shippingMethodId])
   @@map("orders")
 }
 
@@ -422,19 +385,13 @@ model OrderItem {
   unitPrice   Decimal  @db.Decimal(10, 2)
   totalPrice  Decimal  @db.Decimal(10, 2)
   createdAt   DateTime @default(now())
-
-  // Relations
-  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  product Product @relation(fields: [productId], references: [id])
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product     Product  @relation(fields: [productId], references: [id])
 
   @@index([orderId])
   @@index([productId])
   @@map("order_items")
 }
-
-// ============================================
-// PAYMENTS & INVOICES
-// ============================================
 
 model Payment {
   id                String        @id @default(cuid())
@@ -443,13 +400,11 @@ model Payment {
   paymentStatus     PaymentStatus @default(PENDING)
   amount            Decimal       @db.Decimal(10, 2)
   transactionId     String?
-  bankTransferProof String?       // URL to uploaded proof image
+  bankTransferProof String?
   paidAt            DateTime?
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
-
-  // Relations
-  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order             Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([orderId])
   @@map("payments")
@@ -461,18 +416,78 @@ model Invoice {
   invoiceNumber String   @unique
   generatedAt   DateTime @default(now())
   pdfUrl        String?
-
-  // Relations
-  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([orderId])
   @@index([invoiceNumber])
   @@map("invoices")
 }
 
-// ============================================
-// EMAIL LOGGING & TRACKING
-// ============================================
+model EmailLog {
+  id           String      @id @default(cuid())
+  userId       String?
+  email        String
+  emailType    EmailType
+  subject      String
+  messageId    String?
+  templateId   Int?
+  sentAt       DateTime    @default(now())
+  deliveredAt  DateTime?
+  openedAt     DateTime?
+  clickedAt    DateTime?
+  bouncedAt    DateTime?
+  status       EmailStatus @default(SENT)
+  errorMessage String?
+  metadata     Json?
+  user         User?       @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([email])
+  @@index([emailType])
+  @@index([status])
+  @@index([sentAt])
+  @@index([messageId])
+  @@map("email_logs")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum AddressType {
+  SHIPPING
+  BILLING
+  BOTH
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  COD
+  BANK_TRANSFER
+  ONLINE
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum DiscountType {
+  PERCENTAGE
+  FIXED_AMOUNT
+}
 
 enum EmailType {
   VERIFICATION
@@ -492,33 +507,4 @@ enum EmailStatus {
   BOUNCED
   FAILED
   COMPLAINED
-}
-
-model EmailLog {
-  id           String      @id @default(cuid())
-  userId       String?
-  email        String
-  emailType    EmailType
-  subject      String
-  messageId    String?
-  templateId   Int?
-  sentAt       DateTime    @default(now())
-  deliveredAt  DateTime?
-  openedAt     DateTime?
-  clickedAt    DateTime?
-  bouncedAt    DateTime?
-  status       EmailStatus @default(SENT)
-  errorMessage String?
-  metadata     Json?
-
-  // Relations
-  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
-
-  @@index([userId])
-  @@index([email])
-  @@index([emailType])
-  @@index([status])
-  @@index([sentAt])
-  @@index([messageId])
-  @@map("email_logs")
 }

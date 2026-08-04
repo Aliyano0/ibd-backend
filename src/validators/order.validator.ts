@@ -47,6 +47,11 @@ export const createOrderSchema = z.object({
   createAccount: z.boolean().optional().default(false),
   password: z.string().min(8, 'Password must be at least 8 characters').optional(),
 
+  // Shipping and promo code (for security validation)
+  shippingMethodId: z.string().optional(), // Will become required in next phase
+  promoCode: z.string().max(50).optional(),
+  expectedTotal: z.number().positive().optional(), // For price verification
+
   // Honeypot field for bot detection
   _honeypot: z.string().optional(),
 });

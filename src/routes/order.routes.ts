@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import * as orderController from '@controllers/order.controller.js';
 import { authenticate, requireAdmin, optionalAuthenticate } from '@middleware/auth.middleware.js';
+import { optionalCsrfProtection } from '@middleware/csrf.middleware.js';
 import { validateBody, validateQuery } from '@middleware/validate.middleware.js';
 import {
   createOrderSchema,
@@ -21,7 +22,8 @@ const router = Router();
 router.post(
   '/orders',
   guestOrderCreationLimiter,  // Rate limit order creation
-  optionalAuthenticate,  // Allow both authenticated and guest orders
+  optionalCsrfProtection,     // CSRF protection (enforced for guest orders)
+  optionalAuthenticate,       // Allow both authenticated and guest orders
   validateBody(createOrderSchema),
   orderController.createOrder,
 );

@@ -24,10 +24,11 @@ export const createOrder = async (
         userAgent: req.get('user-agent'),
         honeypotValue: req.body._honeypot,
       });
-      return res.status(400).json({
+      res.status(400).json({
         success: false,
         message: 'Invalid submission',
       });
+      return;
     }
 
     // Remove honeypot from body

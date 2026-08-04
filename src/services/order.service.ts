@@ -8,6 +8,7 @@ import type {
   OrderQueryData,
 } from '@validators/order.validator.js';
 import { sendOrderReceiptEmail, sendAdminOrderNotification } from './email.service.js';
+import { validatePromoCode } from './promoCode.service.js';
 import logger from '@utils/logger.js';
 
 // ============================================
@@ -167,6 +168,85 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
   const billingAddress =
     data.sameAsShipping || !data.billingAddress ? data.shippingAddress : data.billingAddress;
 
+  // Validate and calculate discount from promo code
+  let discountAmount = 0;
+  let promoCodeId: string | null = null;
+
+  if (data.promoCode) {
+    const promoValidation = await validatePromoCode(
+      data.promoCode,
+      subtotal,
+      userId
+    );
+
+    if (!promoValidation.valid) {
+      throw new BadRequestError(
+        promoValidation.message || 'Invalid promo code'
+      );
+    }
+
+    discountAmount = promoValidation.discountAmount || 0;
+    promoCodeId = promoValidation.promoCodeId || null;
+
+    logger.info('Promo code applied to order', {
+      code: data.promoCode,
+      discountAmount,
+      subtotal,
+      userId,
+    });
+  }
+
+  // Validate and get shipping cost from shipping method
+  let shippingCost = 0;
+  let shippingMethodId: string | null = null;
+
+  if (data.shippingMethodId) {
+    const shippingMethod = await prisma.shippingMethod.findUnique({
+      where: { id: data.shippingMethodId },
+    });
+
+    if (!shippingMethod) {
+      throw new BadRequestError('Invalid shipping method');
+    }
+
+    if (!shippingMethod.isActive) {
+      throw new BadRequestError('Selected shipping method is no longer available');
+    }
+
+    shippingCost = Number(shippingMethod.baseCost);
+    shippingMethodId = shippingMethod.id;
+
+    logger.info('Shipping method applied to order', {
+      shippingMethodId,
+      shippingCost,
+      shippingMethodName: shippingMethod.name,
+    });
+  }
+
+  // Calculate final total
+  const tax = 0;
+  const calculatedTotal = subtotal + shippingCost + tax - discountAmount;
+
+  // Verify expected total if provided (price mismatch detection)
+  if (data.expectedTotal !== undefined) {
+    const difference = Math.abs(calculatedTotal - data.expectedTotal);
+
+    if (difference > 0.01) {
+      logger.warn('Order total mismatch detected', {
+        expectedTotal: data.expectedTotal,
+        calculatedTotal,
+        difference,
+        subtotal,
+        discountAmount,
+        userId,
+      });
+
+      throw new BadRequestError(
+        'Price mismatch detected. Please refresh your cart and try again.'
+      );
+    }
+  }
+
   // Create order in transaction
   const order = await prisma.$transaction(async (tx) => {
     // Handle optional account creation for guests
@@ -175,7 +255,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
     if (isGuest && data.createAccount && data.password) {
       // Check if email already exists
       const existingUser = await tx.user.findUnique({
-        where: { email: data.guestEmail },
+        where: { email: data.guestEmail! },
       });
 
       if (existingUser) {
@@ -192,7 +272,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
           email: data.guestEmail!,
           password: hashedPassword,
           fullName: data.guestFullName!,
-          phoneNumber: data.guestPhone,
+          phoneNumber: data.guestPhone ?? null,
           emailVerified: false,
         },
       });
@@ -204,14 +284,19 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
     // Create order - COD orders are auto-confirmed, others pending
     const newOrder = await tx.order.create({
       data: {
-        userId: newUserId,
-        guestEmail: isGuest && !data.createAccount ? data.guestEmail : null,
-        guestPhone: isGuest && !data.createAccount ? data.guestPhone : null,
+        userId: newUserId ?? null,
+        guestEmail: isGuest && !data.createAccount ? data.guestEmail ?? null : null,
+        guestPhone: isGuest && !data.createAccount ? data.guestPhone ?? null : null,
         status: data.paymentMethod === 'COD' ? 'CONFIRMED' : 'PENDING',
         paymentMethod: data.paymentMethod,
         paymentStatus: 'PENDING',
         subtotal,
-        total: subtotal, // For now, no tax or shipping
+        shippingCost,
+        discountAmount,
+        taxAmount: tax,
+        total: calculatedTotal,
+        promoCodeId: promoCodeId ?? null,
+        shippingMethodId: shippingMethodId ?? null,
         shippingAddress: JSON.stringify(data.shippingAddress),
         billingAddress: JSON.stringify(billingAddress),
         notes: data.notes ?? null,
@@ -220,13 +305,9 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
         },
       },
       include: {
-        user: newUserId ? {
-          select: {
-            id: true,
-            email: true,
-            fullName: true,
-          },
-        } : undefined,
+        user: true,
+        promoCode: true,
+        shippingMethod: true,
         items: {
           include: {
             product: {
@@ -245,26 +326,51 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
       },
     });
 
-    // Reduce stock for each item
+    // Reduce stock for each item atomically (prevents race conditions)
     for (const item of orderItems) {
       if (item.variantId) {
-        await tx.productVariant.update({
-          where: { id: item.variantId },
+        // Atomic decrement with stock check
+        const result = await tx.productVariant.updateMany({
+          where: {
+            id: item.variantId,
+            stockQuantity: {
+              gte: item.quantity, // Only update if stock is sufficient
+            },
+          },
           data: {
             stockQuantity: {
               decrement: item.quantity,
             },
           },
         });
+
+        // If no rows were updated, stock is insufficient
+        if (result.count === 0) {
+          throw new BadRequestError(
+            `Insufficient stock for "${item.productName}". Another order was placed simultaneously. Please try again.`
+          );
+        }
       } else {
-        await tx.product.update({
-          where: { id: item.productId },
+        // Atomic decrement for products without variants
+        const result = await tx.product.updateMany({
+          where: {
+            id: item.productId,
+            stockQuantity: {
+              gte: item.quantity,
+            },
+          },
           data: {
             stockQuantity: {
               decrement: item.quantity,
             },
           },
         });
+
+        if (result.count === 0) {
+          throw new BadRequestError(
+            `Insufficient stock for "${item.productName}". Another order was placed simultaneously. Please try again.`
+          );
+        }
       }
     }
 
@@ -272,6 +378,23 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
     if (!isGuest && cartId) {
       await tx.cartItem.deleteMany({
         where: { cartId },
+      });
+    }
+
+    // Increment promo code usage count
+    if (promoCodeId) {
+      await tx.promoCode.update({
+        where: { id: promoCodeId },
+        data: {
+          usageCount: {
+            increment: 1,
+          },
+        },
+      });
+
+      logger.info('Promo code usage incremented', {
+        promoCodeId,
+        orderId: newOrder.id,
       });
     }
 
@@ -295,7 +418,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
       }),
       customerName,
       customerEmail,
-      userId: order.user?.id,
+      userId: order.user?.id ?? order.userId ?? '',
       items: order.items.map((item) => ({
         name: item.productName,
         sku: item.sku,
