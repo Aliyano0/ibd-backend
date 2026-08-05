@@ -57,3 +57,63 @@ export const getShippingMethodById = async (
     next(error);
   }
 };
+
+// ============================================
+// ADMIN CRUD CONTROLLERS
+// ============================================
+
+/**
+ * Create shipping method (admin only)
+ */
+export const createShippingMethod = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const shippingMethod = await shippingMethodService.createShippingMethod(req.body);
+    sendSuccess(res, shippingMethod, 'Shipping method created successfully', 201);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Update shipping method (admin only)
+ */
+export const updateShippingMethod = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id) {
+      throw new Error('Shipping method ID is required');
+    }
+    const shippingMethod = await shippingMethodService.updateShippingMethod(id, req.body);
+    sendSuccess(res, shippingMethod, 'Shipping method updated successfully');
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Delete shipping method (admin only)
+ */
+export const deleteShippingMethod = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id) {
+      throw new Error('Shipping method ID is required');
+    }
+    const result = await shippingMethodService.deleteShippingMethod(id);
+    sendSuccess(res, result);
+  } catch (error) {
+    next(error);
+  }
+};

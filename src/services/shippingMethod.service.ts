@@ -1,5 +1,6 @@
 import { prisma } from '@config/database.js';
-import { NotFoundError } from '@utils/errors.js';
+import { NotFoundError, BadRequestError } from '@utils/errors.js';
+import type { CreateShippingMethodInput, UpdateShippingMethodInput } from '@validators/shippingMethod.validator.js';
 
 // ============================================
 // SHIPPING METHODS SERVICE
@@ -76,4 +77,116 @@ export const getShippingMethodByCode = async (code: string) => {
     ...method,
     baseCost: Number(method.baseCost),
   };
+};
+
+// ============================================
+// ADMIN CRUD OPERATIONS
+// ============================================
+
+/**
+ * Create a new shipping method (admin only)
+ */
+export const createShippingMethod = async (data: CreateShippingMethodInput) => {
+  // Check if code already exists
+  const existingMethod = await prisma.shippingMethod.findUnique({
+    where: { code: data.code },
+  });
+
+  if (existingMethod) {
+    throw new BadRequestError('Shipping method with this code already exists');
+  }
+
+  const shippingMethod = await prisma.shippingMethod.create({
+    data: {
+      name: data.name,
+      code: data.code,
+      description: data.description || null,
+      duration: data.duration,
+      baseCost: data.baseCost,
+      isActive: data.isActive ?? true,
+      displayOrder: data.displayOrder ?? 0,
+    },
+  });
+
+  return {
+    ...shippingMethod,
+    baseCost: Number(shippingMethod.baseCost),
+  };
+};
+
+/**
+ * Update a shipping method (admin only)
+ */
+export const updateShippingMethod = async (
+  id: string,
+  data: UpdateShippingMethodInput
+) => {
+  // Check if method exists
+  const existingMethod = await prisma.shippingMethod.findUnique({
+    where: { id },
+  });
+
+  if (!existingMethod) {
+    throw new NotFoundError('Shipping method not found');
+  }
+
+  // If updating code, check it's not already taken
+  if (data.code && data.code !== existingMethod.code) {
+    const codeExists = await prisma.shippingMethod.findUnique({
+      where: { code: data.code },
+    });
+
+    if (codeExists) {
+      throw new BadRequestError('Shipping method with this code already exists');
+    }
+  }
+
+  const updatedMethod = await prisma.shippingMethod.update({
+    where: { id },
+    data: {
+      name: data.name,
+      code: data.code,
+      description: data.description,
+      duration: data.duration,
+      baseCost: data.baseCost,
+      isActive: data.isActive,
+      displayOrder: data.displayOrder,
+    },
+  });
+
+  return {
+    ...updatedMethod,
+    baseCost: Number(updatedMethod.baseCost),
+  };
+};
+
+/**
+ * Delete a shipping method (admin only)
+ */
+export const deleteShippingMethod = async (id: string) => {
+  // Check if method exists
+  const existingMethod = await prisma.shippingMethod.findUnique({
+    where: { id },
+  });
+
+  if (!existingMethod) {
+    throw new NotFoundError('Shipping method not found');
+  }
+
+  // Check if method is used in any orders
+  const ordersCount = await prisma.order.count({
+    where: { shippingMethodId: id },
+  });
+
+  if (ordersCount > 0) {
+    throw new BadRequestError(
+      `Cannot delete shipping method. It is used in ${ordersCount} order(s). Consider deactivating it instead.`
+    );
+  }
+
+  await prisma.shippingMethod.delete({
+    where: { id },
+  });
+
+  return { message: 'Shipping method deleted successfully' };
 };

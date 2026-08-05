@@ -1,6 +1,11 @@
 import { Router } from 'express';
 import * as shippingMethodController from '@controllers/shippingMethod.controller.js';
 import { authenticate, authorize } from '@middleware/auth.middleware.js';
+import { validateBody } from '@middleware/validate.middleware.js';
+import {
+  createShippingMethodSchema,
+  updateShippingMethodSchema,
+} from '@validators/shippingMethod.validator.js';
 
 const router = Router();
 
@@ -27,7 +32,7 @@ router.get('/:id', shippingMethodController.getShippingMethodById);
 // ============================================
 
 /**
- * @route   GET /api/v1/admin/shipping-methods
+ * @route   GET /api/v1/shipping-methods/admin/all
  * @desc    Get all shipping methods (including inactive)
  * @access  Admin
  */
@@ -36,6 +41,44 @@ router.get(
   authenticate,
   authorize('ADMIN'),
   shippingMethodController.getAllShippingMethods
+);
+
+/**
+ * @route   POST /api/v1/shipping-methods/admin
+ * @desc    Create new shipping method
+ * @access  Admin
+ */
+router.post(
+  '/admin',
+  authenticate,
+  authorize('ADMIN'),
+  validateBody(createShippingMethodSchema),
+  shippingMethodController.createShippingMethod
+);
+
+/**
+ * @route   PUT /api/v1/shipping-methods/admin/:id
+ * @desc    Update shipping method
+ * @access  Admin
+ */
+router.put(
+  '/admin/:id',
+  authenticate,
+  authorize('ADMIN'),
+  validateBody(updateShippingMethodSchema),
+  shippingMethodController.updateShippingMethod
+);
+
+/**
+ * @route   DELETE /api/v1/shipping-methods/admin/:id
+ * @desc    Delete shipping method
+ * @access  Admin
+ */
+router.delete(
+  '/admin/:id',
+  authenticate,
+  authorize('ADMIN'),
+  shippingMethodController.deleteShippingMethod
 );
 
 export default router;
