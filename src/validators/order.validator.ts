@@ -1,11 +1,46 @@
 import { z } from 'zod';
 
+// ═══════════════════════════════════════════════════════════════
+// Phone Number Normalization
+// ═══════════════════════════════════════════════════════════════
+
+/**
+ * Normalize Pakistani phone number to E.164 format
+ * Examples:
+ *   03001234567 -> +923001234567
+ *   +923001234567 -> +923001234567
+ *   923001234567 -> +923001234567
+ */
+const normalizePhone = (phone: string): string => {
+  // Remove all non-digit characters
+  let digits = phone.replace(/\D/g, '');
+
+  // Handle Pakistani numbers
+  if (digits.startsWith('92')) {
+    // Already has country code
+    return `+${digits}`;
+  } else if (digits.startsWith('0')) {
+    // Remove leading 0, add country code
+    return `+92${digits.substring(1)}`;
+  } else if (digits.length === 10) {
+    // Assume Pakistani number without country code or leading 0
+    return `+92${digits}`;
+  }
+
+  return `+${digits}`;
+};
+
 // Order Validators
 
 export const createOrderSchema = z.object({
   shippingAddress: z.object({
     fullName: z.string().min(1, 'Full name is required'),
-    phoneNumber: z.string().min(10, 'Valid phone number is required'),
+    phoneNumber: z.string()
+      .transform(normalizePhone)
+      .refine(
+        (val) => /^\+92[0-9]{10}$/.test(val),
+        'Invalid Pakistani phone number'
+      ),
     addressLine1: z.string().min(1, 'Address line 1 is required'),
     addressLine2: z.string().optional(),
     city: z.string().min(1, 'City is required'),
@@ -16,7 +51,12 @@ export const createOrderSchema = z.object({
   billingAddress: z
     .object({
       fullName: z.string().min(1, 'Full name is required'),
-      phoneNumber: z.string().min(10, 'Valid phone number is required'),
+      phoneNumber: z.string()
+        .transform(normalizePhone)
+        .refine(
+          (val) => /^\+92[0-9]{10}$/.test(val),
+          'Invalid Pakistani phone number'
+        ),
       addressLine1: z.string().min(1, 'Address line 1 is required'),
       addressLine2: z.string().optional(),
       city: z.string().min(1, 'City is required'),
@@ -33,7 +73,13 @@ export const createOrderSchema = z.object({
 
   // Guest checkout fields
   guestEmail: z.string().email('Valid email is required').optional(),
-  guestPhone: z.string().min(10, 'Valid phone number is required').optional(),
+  guestPhone: z.string()
+    .transform(normalizePhone)
+    .refine(
+      (val) => /^\+92[0-9]{10}$/.test(val),
+      'Invalid Pakistani phone number'
+    )
+    .optional(),
   guestFullName: z.string().min(1, 'Full name is required').optional(),
 
   // Cart items for guest orders (no DB cart)

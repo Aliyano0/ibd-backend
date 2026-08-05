@@ -141,17 +141,19 @@ export const updateShippingMethod = async (
     }
   }
 
+  // Build update data object, only including defined fields
+  const updateData: Record<string, unknown> = {};
+  if (data.name !== undefined) updateData.name = data.name;
+  if (data.code !== undefined) updateData.code = data.code;
+  if (data.description !== undefined) updateData.description = data.description;
+  if (data.duration !== undefined) updateData.duration = data.duration;
+  if (data.baseCost !== undefined) updateData.baseCost = data.baseCost;
+  if (data.isActive !== undefined) updateData.isActive = data.isActive;
+  if (data.displayOrder !== undefined) updateData.displayOrder = data.displayOrder;
+
   const updatedMethod = await prisma.shippingMethod.update({
     where: { id },
-    data: {
-      name: data.name,
-      code: data.code,
-      description: data.description,
-      duration: data.duration,
-      baseCost: data.baseCost,
-      isActive: data.isActive,
-      displayOrder: data.displayOrder,
-    },
+    data: updateData,
   });
 
   return {

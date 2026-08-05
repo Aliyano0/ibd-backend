@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from 'express';
 import * as orderService from '@services/order.service.js';
 import { sendSuccess, sendCreated } from '@utils/response.js';
 import { getStringParam } from '@utils/request.js';
+import { orderQuerySchema } from '@validators/order.validator.js';
 import logger from '@utils/logger.js';
 
 // ============================================
@@ -54,7 +55,11 @@ export const getUserOrders = async (
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
-    const result = await orderService.getUserOrders(userId, req.query as any);
+
+    // Parse and validate query parameters
+    const query = orderQuerySchema.parse(req.query);
+
+    const result = await orderService.getUserOrders(userId, query);
     sendSuccess(res, result);
   } catch (error) {
     next(error);
@@ -70,7 +75,10 @@ export const getAllOrders = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const result = await orderService.getAllOrders(req.query as any);
+    // Parse and validate query parameters
+    const query = orderQuerySchema.parse(req.query);
+
+    const result = await orderService.getAllOrders(query);
     sendSuccess(res, result);
   } catch (error) {
     next(error);
