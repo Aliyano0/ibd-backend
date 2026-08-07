@@ -123,9 +123,10 @@ export const optionalCsrfProtection = (
   res: Response,
   next: NextFunction
 ): void => {
-  // Skip CSRF for authenticated requests with valid JWT
-  // (assuming JWT provides sufficient protection)
-  if (req.user) {
+  // Skip CSRF for authenticated requests with Authorization header
+  // (JWT provides sufficient protection for authenticated requests)
+  const authHeader = req.get('Authorization');
+  if (authHeader && authHeader.startsWith('Bearer ')) {
     return next();
   }
 
