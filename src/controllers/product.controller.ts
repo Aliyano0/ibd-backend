@@ -562,3 +562,29 @@ export const deleteProductImageWithCloudinary = async (
     next(error);
   }
 };
+
+/**
+ * Check product stock availability
+ * Returns current stock level and availability status
+ */
+export const checkStock = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const id = getStringParam(req.params.id, 'product ID');
+    const product = await productService.getProductById(id);
+
+    if (!product) {
+      throw new NotFoundError('Product not found');
+    }
+
+    sendSuccess(res, {
+      available: product.stock,
+      inStock: product.stock > 0,
+    });
+  } catch (error) {
+    next(error);
+  }
+};

@@ -58,6 +58,7 @@ router.get('/products', validateQuery(productQuerySchema), productController.get
 router.get('/products/featured', productController.getFeaturedProducts);
 router.get('/products/new-arrivals', productController.getNewArrivals);
 router.get('/products/:id', productController.getProductById);
+router.get('/products/:id/stock', productController.checkStock);
 router.get('/products/slug/:slug', productController.getProductBySlug);
 
 // Admin-only routes
