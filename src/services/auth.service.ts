@@ -24,11 +24,6 @@ import {
   isSuspiciousName,
   isSuspiciousPhoneNumber,
 } from '@utils/emailValidation.js';
-import {
-  verifyRecaptchaForRegistration,
-  verifyRecaptchaForLogin,
-  isRecaptchaEnabled,
-} from '@utils/recaptcha.js';
 
 const BCRYPT_ROUNDS = 12;
 const VERIFICATION_TOKEN_EXPIRY = 24 * 60 * 60 * 1000; // 24 hours
@@ -44,13 +39,11 @@ interface RegisterData {
   password: string;
   fullName: string;
   phoneNumber?: string;
-  recaptchaToken?: string;
 }
 
 interface LoginData {
   email: string;
   password: string;
-  recaptchaToken?: string;
 }
 
 /**
@@ -210,32 +203,7 @@ const addToPasswordHistory = async (userId: string, passwordHash: string): Promi
  * Register a new user
  */
 export const register = async (data: RegisterData) => {
-  const { email, password, fullName, phoneNumber, recaptchaToken } = data;
-
-  // Bot protection: Verify reCAPTCHA if enabled
-  if (isRecaptchaEnabled()) {
-    if (!recaptchaToken) {
-      throw new BadRequestError('reCAPTCHA verification is required');
-    }
-
-    const recaptchaResult = await verifyRecaptchaForRegistration(recaptchaToken);
-    if (!recaptchaResult.success) {
-      console.warn('[Auth] reCAPTCHA verification failed:', {
-        email,
-        score: recaptchaResult.score,
-        error: recaptchaResult.error,
-      });
-      throw new BadRequestError(
-        recaptchaResult.error || 'reCAPTCHA verification failed'
-      );
-    }
-
-    console.log('[Auth] reCAPTCHA verification successful:', {
-      email,
-      score: recaptchaResult.score,
-      action: recaptchaResult.action,
-    });
-  }
+  const { email, password, fullName, phoneNumber } = data;
 
   // Bot protection: Validate email domain
   const emailValidation = validateEmailForRegistration(email);
@@ -419,21 +387,7 @@ export const resendVerificationEmail = async (email: string) => {
  * Login user
  */
 export const login = async (data: LoginData) => {
-  const { email, password, recaptchaToken } = data;
-
-  // Bot protection: Verify reCAPTCHA if enabled
-  if (isRecaptchaEnabled()) {
-    if (!recaptchaToken) {
-      throw new BadRequestError('reCAPTCHA verification is required');
-    }
-
-    const recaptchaResult = await verifyRecaptchaForLogin(recaptchaToken);
-    if (!recaptchaResult.success) {
-      throw new BadRequestError(
-        recaptchaResult.error || 'reCAPTCHA verification failed'
-      );
-    }
-  }
+  const { email, password } = data;
 
   // Find user
   const user = await prisma.user.findUnique({
