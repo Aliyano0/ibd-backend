@@ -193,7 +193,7 @@ export const createCategory = async (data: CreateCategoryData) => {
       _count: {
         select: {
           children: true,
-          products: true,
+          productCategories: true,
         },
       },
     },
@@ -380,7 +380,7 @@ export const updateCategory = async (id: string, data: UpdateCategoryData) => {
       _count: {
         select: {
           children: true,
-          products: true,
+          productCategories: true,
         },
       },
     },
@@ -399,7 +399,7 @@ export const deleteCategory = async (id: string) => {
       _count: {
         select: {
           children: true,
-          products: true,
+          productCategories: true,
         },
       },
     },
@@ -426,7 +426,7 @@ export const deleteCategory = async (id: string) => {
   return {
     message: 'Category deleted successfully',
     softDelete: true,
-    affectedProducts: category._count.products
+    affectedProducts: category._count.productCategories
   };
 };
 
