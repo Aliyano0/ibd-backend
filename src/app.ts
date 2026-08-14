@@ -53,6 +53,8 @@ export const createApp = (): Express => {
     'http://localhost:3000',
     'http://localhost:3001',
     'https://ibd-frontend-tau.vercel.app',
+    'https://iqbalbookdepot.com',
+    'https://www.iqbalbookdepot.com',
     process.env.FRONTEND_URL, // Allow custom frontend URL from env
   ].filter(Boolean); // Remove undefined values
 
