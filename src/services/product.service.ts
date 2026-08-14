@@ -890,7 +890,13 @@ export const getVariantsByProduct = async (productId: string) => {
     orderBy: { createdAt: 'asc' },
   });
 
-  return variants;
+  // Parse attributes JSON string back to object
+  return variants.map(variant => ({
+    ...variant,
+    attributes: typeof variant.attributes === 'string'
+      ? JSON.parse(variant.attributes)
+      : variant.attributes,
+  }));
 };
 
 export const updateVariant = async (id: string, data: UpdateVariantData) => {
