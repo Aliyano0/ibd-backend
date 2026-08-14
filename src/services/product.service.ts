@@ -1389,6 +1389,47 @@ export const getNewArrivals = async (limit: number = 10) => {
 };
 
 /**
+ * Get locally manufactured products
+ */
+export const getLocallyManufacturedProducts = async (limit: number = 10) => {
+  const products = await prisma.product.findMany({
+    where: {
+      isLocallyManufactured: true,
+      isActive: true,
+    },
+    take: limit,
+    orderBy: { createdAt: 'desc' },
+    include: {
+      categories: {
+        include: {
+          category: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+            },
+          },
+        },
+      },
+      images: {
+        orderBy: { displayOrder: 'asc' },
+        take: 1,
+      },
+      _count: {
+        select: {
+          variants: true,
+          reviews: true,
+        },
+      },
+    },
+  });
+
+  // Attach calculated badges to all products
+  const topSellerIds = await getTopSellerIds();
+  return products.map(product => attachBadgesToProduct(product, topSellerIds));
+};
+
+/**
  * Get products by category ID
  */
 export const getProductsByCategory = async (

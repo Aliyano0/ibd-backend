@@ -60,6 +60,7 @@ router.delete('/categories/:id', authenticate, requireAdmin, productController.d
 router.get('/products', validateQuery(productQuerySchema), productController.getProducts);
 router.get('/products/featured', productController.getFeaturedProducts);
 router.get('/products/new-arrivals', productController.getNewArrivals);
+router.get('/products/locally-manufactured', productController.getLocallyManufacturedProducts);
 router.get('/products/:id', productController.getProductById);
 router.get('/products/:id/stock', productController.checkStock);
 router.get('/products/slug/:slug', productController.getProductBySlug);

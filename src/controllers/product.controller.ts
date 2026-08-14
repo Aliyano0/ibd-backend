@@ -499,6 +499,20 @@ export const getNewArrivals = async (
   }
 };
 
+export const getLocallyManufacturedProducts = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const limit = parseInt(req.query.limit as string) || 10;
+    const products = await productService.getLocallyManufacturedProducts(limit);
+    sendSuccess(res, products);
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const getProductsByCategory = async (
   req: Request,
   res: Response,
