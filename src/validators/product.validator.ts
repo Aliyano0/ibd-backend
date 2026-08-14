@@ -93,6 +93,26 @@ export const updateVariantSchema = z.object({
   stockQuantity: z.number().int().min(0).optional(),
   attributes: z.record(z.string(), z.string()).optional(),
   isActive: z.boolean().optional(),
+  isDefault: z.boolean().optional(),
+  sortOrder: z.number().int().min(0).optional(),
+});
+
+export const setDefaultVariantSchema = z.object({
+  variantId: z.string().min(1, 'Variant ID is required'),
+});
+
+// Product Variant Image Validators
+export const addVariantImageSchema = z.object({
+  variantId: z.string().min(1, 'Variant ID is required'),
+  url: z.url('Valid image URL is required'),
+  altText: z.string().optional(),
+  displayOrder: z.number().int().min(0).default(0),
+});
+
+export const updateVariantImageSchema = z.object({
+  url: z.url().optional(),
+  altText: z.string().optional(),
+  displayOrder: z.number().int().min(0).optional(),
 });
 
 // Product Image Validators
@@ -162,6 +182,9 @@ export type CreateProductData = z.infer<typeof createProductSchema>;
 export type UpdateProductData = z.infer<typeof updateProductSchema>;
 export type CreateVariantData = z.infer<typeof createVariantSchema>;
 export type UpdateVariantData = z.infer<typeof updateVariantSchema>;
+export type SetDefaultVariantData = z.infer<typeof setDefaultVariantSchema>;
+export type AddVariantImageData = z.infer<typeof addVariantImageSchema>;
+export type UpdateVariantImageData = z.infer<typeof updateVariantImageSchema>;
 export type AddProductImageData = z.infer<typeof addProductImageSchema>;
 export type UpdateProductImageData = z.infer<typeof updateProductImageSchema>;
 export type AddSpecificationData = z.infer<typeof addSpecificationSchema>;

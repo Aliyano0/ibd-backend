@@ -10,6 +10,9 @@ import type {
   UpdateProductData,
   CreateVariantData,
   UpdateVariantData,
+  SetDefaultVariantData,
+  AddVariantImageData,
+  UpdateVariantImageData,
   AddProductImageData,
   UpdateProductImageData,
   AddSpecificationData,
@@ -935,6 +938,149 @@ export const deleteVariant = async (id: string) => {
   await prisma.productVariant.delete({ where: { id } });
 
   return { message: 'Variant deleted successfully' };
+};
+
+export const setDefaultVariant = async (productId: string, data: SetDefaultVariantData) => {
+  const product = await prisma.product.findUnique({
+    where: { id: productId },
+    include: {
+      variants: true,
+    },
+  });
+
+  if (!product) {
+    throw new NotFoundError('Product not found');
+  }
+
+  const variant = await prisma.productVariant.findUnique({
+    where: { id: data.variantId },
+  });
+
+  if (!variant) {
+    throw new NotFoundError('Variant not found');
+  }
+
+  if (variant.productId !== productId) {
+    throw new BadRequestError('Variant does not belong to this product');
+  }
+
+  // Use a transaction to ensure consistency
+  await prisma.$transaction(async (tx) => {
+    // Unset previous default variant if exists
+    if (product.defaultVariantId) {
+      await tx.productVariant.updateMany({
+        where: {
+          productId,
+          isDefault: true,
+        },
+        data: {
+          isDefault: false,
+        },
+      });
+    }
+
+    // Set new default variant
+    await tx.productVariant.update({
+      where: { id: data.variantId },
+      data: { isDefault: true },
+    });
+
+    // Update product with new default variant
+    await tx.product.update({
+      where: { id: productId },
+      data: {
+        defaultVariantId: data.variantId,
+        hasVariants: true,
+      },
+    });
+  });
+
+  // Fetch and return updated product
+  const updatedProduct = await prisma.product.findUnique({
+    where: { id: productId },
+    include: {
+      variants: {
+        orderBy: { sortOrder: 'asc' },
+      },
+    },
+  });
+
+  return updatedProduct;
+};
+
+// ============================================
+// PRODUCT VARIANT IMAGE SERVICES
+// ============================================
+
+export const addVariantImage = async (data: AddVariantImageData) => {
+  const variant = await prisma.productVariant.findUnique({
+    where: { id: data.variantId },
+  });
+
+  if (!variant) {
+    throw new NotFoundError('Variant not found');
+  }
+
+  const image = await prisma.productVariantImage.create({
+    data: {
+      variantId: data.variantId,
+      url: data.url,
+      altText: data.altText || null,
+      displayOrder: data.displayOrder,
+    },
+  });
+
+  return image;
+};
+
+export const getVariantImages = async (variantId: string) => {
+  const variant = await prisma.productVariant.findUnique({
+    where: { id: variantId },
+  });
+
+  if (!variant) {
+    throw new NotFoundError('Variant not found');
+  }
+
+  const images = await prisma.productVariantImage.findMany({
+    where: { variantId },
+    orderBy: { displayOrder: 'asc' },
+  });
+
+  return images;
+};
+
+export const updateVariantImage = async (id: string, data: UpdateVariantImageData) => {
+  const image = await prisma.productVariantImage.findUnique({ where: { id } });
+
+  if (!image) {
+    throw new NotFoundError('Variant image not found');
+  }
+
+  // Build update data with only defined fields
+  const updateData: Prisma.ProductVariantImageUpdateInput = {};
+  if (data.url !== undefined) updateData.url = data.url;
+  if (data.altText !== undefined) updateData.altText = data.altText;
+  if (data.displayOrder !== undefined) updateData.displayOrder = data.displayOrder;
+
+  const updatedImage = await prisma.productVariantImage.update({
+    where: { id },
+    data: updateData,
+  });
+
+  return updatedImage;
+};
+
+export const deleteVariantImage = async (id: string) => {
+  const image = await prisma.productVariantImage.findUnique({ where: { id } });
+
+  if (!image) {
+    throw new NotFoundError('Variant image not found');
+  }
+
+  await prisma.productVariantImage.delete({ where: { id } });
+
+  return { message: 'Variant image deleted successfully' };
 };
 
 // ============================================

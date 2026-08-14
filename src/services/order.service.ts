@@ -408,6 +408,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
     const customerName = order.user?.fullName || data.guestFullName!;
 
     const orderEmailData = {
+      orderId: order.id,
       orderNumber: order.orderNumber, // Use orderNumber, not database id
       orderDate: order.createdAt.toLocaleDateString('en-US', {
         year: 'numeric',

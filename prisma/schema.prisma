@@ -128,6 +128,8 @@ model Product {
   originalPrice       Decimal?               @db.Decimal(10, 2)
   inStock             Boolean                @default(true)
   badges              String[]               @default([])
+  hasVariants         Boolean                @default(false)
+  defaultVariantId    String?
   cartItems           CartItem[]
   inventoryLogs       InventoryLog[]
   orderItems          OrderItem[]
@@ -149,6 +151,7 @@ model Product {
   @@index([isFeatured], map: "idx_products_is_featured", where: raw("(\"isFeatured\" = true)"))
   @@index([isNewArrival], map: "idx_products_is_new", where: raw("(\"isNewArrival\" = true)"))
   @@index([sku], map: "idx_products_sku")
+  @@index([defaultVariantId])
   @@map("products")
 }
 
@@ -168,21 +171,40 @@ model ProductCategory {
 }
 
 model ProductVariant {
-  id            String   @id @default(cuid())
+  id            String                 @id @default(cuid())
   productId     String
   name          String
-  sku           String   @unique
-  price         Decimal  @db.Decimal(10, 2)
-  stockQuantity Int      @default(0)
+  sku           String                 @unique
+  price         Decimal                @db.Decimal(10, 2)
+  stockQuantity Int                    @default(0)
   attributes    String
-  isActive      Boolean  @default(true)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  isActive      Boolean                @default(true)
+  isDefault     Boolean                @default(false)
+  sortOrder     Int                    @default(0)
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+  product       Product                @relation(fields: [productId], references: [id], onDelete: Cascade)
+  images        ProductVariantImage[]
 
   @@index([productId])
   @@index([sku])
+  @@index([productId, isDefault])
+  @@index([productId, sortOrder])
   @@map("product_variants")
+}
+
+model ProductVariantImage {
+  id           String         @id @default(cuid())
+  variantId    String
+  url          String
+  altText      String?
+  displayOrder Int            @default(0)
+  createdAt    DateTime       @default(now())
+  variant      ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@index([variantId])
+  @@index([variantId, displayOrder])
+  @@map("product_variant_images")
 }
 
 model ProductImage {

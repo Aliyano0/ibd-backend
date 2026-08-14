@@ -508,6 +508,7 @@ export const sendWelcomeEmail = async (email: string, fullName: string, userId?:
  * Order Receipt Data Interface
  */
 interface OrderReceiptData {
+  orderId: string;
   orderNumber: string;
   orderDate: string;
   customerName: string;
@@ -519,6 +520,7 @@ interface OrderReceiptData {
     quantity: number;
     unitPrice: number;
     totalPrice: number;
+    variantAttributes?: Record<string, string>; // e.g., { Size: "Large", Color: "Blue" }
   }>;
   subtotal: number;
   total: number;
@@ -562,16 +564,30 @@ const formatCurrency = (amount: number): string => {
 export const sendAdminOrderNotification = async (
   orderData: OrderReceiptData
 ): Promise<void> => {
-  const adminOrderUrl = `${FRONTEND_URL}/admin/orders`;
+  const adminOrderUrl = `${FRONTEND_URL}/admin/orders/${orderData.orderId}`;
+  const totalItems = orderData.items.reduce((sum, item) => sum + item.quantity, 0);
+  const customerType = orderData.userId ? 'Registered Customer' : 'Guest Order';
 
   // Generate items HTML for admin
   const itemsHtml = orderData.items
     .map(
-      (item) => `
+      (item) => {
+        const variantChips = item.variantAttributes && Object.keys(item.variantAttributes).length > 0
+          ? `<div style="margin-top: 6px;">
+              ${Object.entries(item.variantAttributes)
+                .map(([key, value]) =>
+                  `<span style="display: inline-block; font-size: 11px; color: #555; background-color: #f3f4f6; padding: 2px 8px; border-radius: 4px; margin-right: 4px; margin-top: 2px;">${key}: ${value}</span>`
+                )
+                .join('')}
+            </div>`
+          : '';
+
+        return `
     <tr>
       <td style="padding: 12px; border-bottom: 1px solid #eee;">
         <strong>${item.name}</strong><br>
         <span style="font-size: 12px; color: #666;">SKU: ${item.sku}</span>
+        ${variantChips}
       </td>
       <td style="padding: 12px; border-bottom: 1px solid #eee; text-align: center;">
         <strong style="font-size: 16px; color: #1a365d;">${item.quantity}</strong>
@@ -583,7 +599,8 @@ export const sendAdminOrderNotification = async (
         <strong>${formatCurrency(item.totalPrice)}</strong>
       </td>
     </tr>
-  `
+  `;
+      }
     )
     .join('');
 
@@ -723,6 +740,51 @@ export const sendAdminOrderNotification = async (
           margin: 20px 0;
           font-weight: bold;
         }
+        .quick-summary {
+          display: grid;
+          grid-template-columns: repeat(2, 1fr);
+          gap: 15px;
+          margin: 20px 0;
+          padding: 20px;
+          background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+          border-radius: 8px;
+          color: white;
+        }
+        .summary-item {
+          text-align: center;
+          padding: 15px;
+          background-color: rgba(255, 255, 255, 0.15);
+          border-radius: 6px;
+          backdrop-filter: blur(10px);
+        }
+        .summary-label {
+          font-size: 12px;
+          opacity: 0.9;
+          margin-bottom: 5px;
+          text-transform: uppercase;
+          letter-spacing: 1px;
+        }
+        .summary-value {
+          font-size: 24px;
+          font-weight: bold;
+          margin-top: 5px;
+        }
+        .customer-type-badge {
+          display: inline-block;
+          padding: 6px 12px;
+          border-radius: 20px;
+          font-size: 12px;
+          font-weight: bold;
+          margin-top: 8px;
+        }
+        .badge-registered {
+          background-color: #28a745;
+          color: white;
+        }
+        .badge-guest {
+          background-color: #6c757d;
+          color: white;
+        }
         .customer-section {
           display: grid;
           grid-template-columns: 1fr 1fr;
@@ -756,23 +818,47 @@ export const sendAdminOrderNotification = async (
             ⚡ <strong>New order received!</strong> Please review and confirm this order to begin processing and delivery.
           </div>
 
+          <!-- Quick Summary -->
+          <div class="quick-summary">
+            <div class="summary-item">
+              <div class="summary-label">Total Items</div>
+              <div class="summary-value">${totalItems}</div>
+            </div>
+            <div class="summary-item">
+              <div class="summary-label">Order Amount</div>
+              <div class="summary-value">${formatCurrency(orderData.total)}</div>
+            </div>
+            <div class="summary-item">
+              <div class="summary-label">Customer Phone</div>
+              <div class="summary-value" style="font-size: 18px;">📞 ${orderData.shippingAddress.phoneNumber}</div>
+            </div>
+            <div class="summary-item">
+              <div class="summary-label">Order Type</div>
+              <div class="summary-value" style="font-size: 16px;">${customerType}</div>
+            </div>
+          </div>
+
           <!-- Customer Information -->
           <div class="info-section">
             <div class="info-label">👤 Customer Information</div>
-            <div class="customer-section">
+            <span class="customer-type-badge ${orderData.userId ? 'badge-registered' : 'badge-guest'}">
+              ${orderData.userId ? '✓ Registered Customer' : '👤 Guest Order'}
+            </span>
+            <div class="customer-section" style="margin-top: 15px;">
               <div class="customer-box">
                 <strong>Name:</strong><br>${orderData.customerName}
               </div>
               <div class="customer-box">
-                <strong>Email:</strong><br>${orderData.customerEmail}
+                <strong>Email:</strong><br><a href="mailto:${orderData.customerEmail}" style="color: #1a365d;">${orderData.customerEmail}</a>
               </div>
             </div>
             <div class="customer-box" style="margin-top: 10px;">
-              <strong>Phone:</strong><br>${orderData.shippingAddress.phoneNumber}
+              <strong>📱 Phone (Call for confirmation):</strong><br>
+              <a href="tel:${orderData.shippingAddress.phoneNumber}" style="color: #1a365d; font-size: 18px; font-weight: bold;">${orderData.shippingAddress.phoneNumber}</a>
             </div>
-            <div class="customer-box" style="margin-top: 10px;">
-              <strong>Customer ID:</strong><br>${orderData.userId || 'N/A'}
-            </div>
+            ${orderData.userId ? `<div class="customer-box" style="margin-top: 10px; background-color: #d4edda;">
+              <strong>Customer ID:</strong><br>${orderData.userId}
+            </div>` : ''}
           </div>
 
           <!-- Payment Information -->
@@ -780,7 +866,17 @@ export const sendAdminOrderNotification = async (
             <div class="info-label">💳 Payment Details</div>
             <div class="info-value">
               <strong>Payment Method:</strong> ${orderData.paymentMethod}<br>
-              <strong>Payment Status:</strong> <span style="color: #ffc107;">PENDING</span>
+              <strong>Payment Status:</strong> <span style="color: ${orderData.paymentMethod === 'Cash on Delivery' ? '#ffc107' : '#28a745'}; font-weight: bold;">
+                ${orderData.paymentMethod === 'Cash on Delivery' ? '💰 COLLECT ON DELIVERY' : '✓ CONFIRMED'}
+              </span>
+            </div>
+          </div>
+
+          <!-- Stock Alert -->
+          <div class="info-section" style="background-color: #fff3cd; border-left: 4px solid #ffc107;">
+            <div class="info-label" style="color: #856404;">⚠️ Stock Check Required</div>
+            <div class="info-value" style="color: #856404;">
+              Please verify stock availability for all items before confirming this order. Check inventory levels and notify customer immediately if any items are unavailable.
             </div>
           </div>
 
@@ -828,16 +924,20 @@ export const sendAdminOrderNotification = async (
 
           <!-- Action Required -->
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${adminOrderUrl}" class="button">📋 View Full Order Details & Confirm</a>
+            <a href="${adminOrderUrl}" class="button">📋 View & Manage Order #${orderData.orderNumber}</a>
+            <p style="font-size: 12px; color: #666; margin-top: 10px;">
+              Direct link to this order in admin panel
+            </p>
           </div>
 
           <div style="background-color: #d4edda; border-left: 4px solid #28a745; padding: 15px; border-radius: 4px; margin-top: 20px;">
             <strong>✅ Next Steps:</strong><br>
-            1. Review order details and verify stock availability<br>
-            2. Confirm the order in the admin panel<br>
-            3. Prepare items for delivery<br>
-            4. Update order status when shipped<br>
-            5. Mark as delivered once completed
+            1. <strong>Verify stock availability</strong> for all items<br>
+            2. <strong>Call customer</strong> at ${orderData.shippingAddress.phoneNumber} to confirm order<br>
+            3. <strong>Confirm the order</strong> in the admin panel<br>
+            4. <strong>Prepare items</strong> for delivery<br>
+            5. <strong>Update order status</strong> when shipped<br>
+            6. <strong>Mark as delivered</strong> once completed and payment collected
           </div>
         </div>
 
@@ -874,11 +974,23 @@ export const sendOrderReceiptEmail = async (
   // Generate items HTML
   const itemsHtml = orderData.items
     .map(
-      (item) => `
+      (item) => {
+        const variantChips = item.variantAttributes && Object.keys(item.variantAttributes).length > 0
+          ? `<div style="margin-top: 6px;">
+              ${Object.entries(item.variantAttributes)
+                .map(([key, value]) =>
+                  `<span style="display: inline-block; font-size: 11px; color: #555; background-color: #f3f4f6; padding: 2px 8px; border-radius: 4px; margin-right: 4px; margin-top: 2px;">${key}: ${value}</span>`
+                )
+                .join('')}
+            </div>`
+          : '';
+
+        return `
     <tr>
       <td style="padding: 12px; border-bottom: 1px solid #eee;">
         <strong>${item.name}</strong><br>
         <span style="font-size: 12px; color: #666;">SKU: ${item.sku}</span>
+        ${variantChips}
       </td>
       <td style="padding: 12px; border-bottom: 1px solid #eee; text-align: center;">
         ${item.quantity}
@@ -890,7 +1002,8 @@ export const sendOrderReceiptEmail = async (
         <strong>${formatCurrency(item.totalPrice)}</strong>
       </td>
     </tr>
-  `
+  `;
+      }
     )
     .join('');
 

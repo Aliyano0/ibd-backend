@@ -10,6 +10,9 @@ import {
   updateProductSchema,
   createVariantSchema,
   updateVariantSchema,
+  setDefaultVariantSchema,
+  addVariantImageSchema,
+  updateVariantImageSchema,
   addProductImageSchema,
   updateProductImageSchema,
   addSpecificationSchema,
@@ -101,6 +104,39 @@ router.put(
   productController.updateVariant,
 );
 router.delete('/variants/:id', authenticate, requireAdmin, productController.deleteVariant);
+
+// Set default variant for a product
+router.patch(
+  '/products/:productId/default-variant',
+  authenticate,
+  requireAdmin,
+  validateBody(setDefaultVariantSchema),
+  productController.setDefaultVariant,
+);
+
+// ============================================
+// PRODUCT VARIANT IMAGE ROUTES
+// ============================================
+
+// Public route
+router.get('/variants/:variantId/images', productController.getVariantImages);
+
+// Admin-only routes
+router.post(
+  '/variant-images',
+  authenticate,
+  requireAdmin,
+  validateBody(addVariantImageSchema),
+  productController.addVariantImage,
+);
+router.put(
+  '/variant-images/:id',
+  authenticate,
+  requireAdmin,
+  validateBody(updateVariantImageSchema),
+  productController.updateVariantImage,
+);
+router.delete('/variant-images/:id', authenticate, requireAdmin, productController.deleteVariantImage);
 
 // ============================================
 // PRODUCT IMAGE ROUTES

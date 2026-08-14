@@ -244,6 +244,79 @@ export const deleteVariant = async (
   }
 };
 
+export const setDefaultVariant = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const productId = getStringParam(req.params.productId, 'product ID');
+    const product = await productService.setDefaultVariant(productId, req.body);
+    sendSuccess(res, product, 'Default variant set successfully');
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ============================================
+// PRODUCT VARIANT IMAGE CONTROLLERS
+// ============================================
+
+export const addVariantImage = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const image = await productService.addVariantImage(req.body);
+    sendCreated(res, image, 'Variant image added successfully');
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getVariantImages = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const variantId = getStringParam(req.params.variantId, 'variant ID');
+    const images = await productService.getVariantImages(variantId);
+    sendSuccess(res, images);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateVariantImage = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const id = getStringParam(req.params.id, 'variant image ID');
+    const image = await productService.updateVariantImage(id, req.body);
+    sendSuccess(res, image, 'Variant image updated successfully');
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteVariantImage = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const id = getStringParam(req.params.id, 'variant image ID');
+    const result = await productService.deleteVariantImage(id);
+    sendSuccess(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
 // ============================================
 // PRODUCT IMAGE CONTROLLERS
 // ============================================
