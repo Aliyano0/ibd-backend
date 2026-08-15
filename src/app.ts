@@ -1,5 +1,6 @@
 import express, { type Express } from 'express';
 import helmet from 'helmet';
+import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import 'dotenv/config';
 import { errorHandler, notFoundHandler } from '@middleware/error.middleware.js';
@@ -25,6 +26,7 @@ import webhookRoutes from '@routes/webhook.routes.js';
 
 /**
  * Create and configure Express application
+ * Updated: 2026-08-15 - Manual CORS implementation for Express 5 compatibility
  */
 export const createApp = (): Express => {
   const app = express();
@@ -44,42 +46,34 @@ export const createApp = (): Express => {
   // Performance monitoring
   app.use(performanceLogger);
 
+  // Security middleware
+  app.use(helmet());
+
   // CORS configuration - Support multiple origins
-  // IMPORTANT: CORS must be configured BEFORE helmet to ensure proper header handling
   const allowedOrigins = [
     'http://localhost:3000',
     'http://localhost:3001',
     'https://ibd-frontend-tau.vercel.app',
     'https://iqbalbookdepot.com',
     'https://www.iqbalbookdepot.com',
-    process.env.FRONTEND_URL,
-  ].filter((origin): origin is string => Boolean(origin)); // Type-safe filter
+    process.env.FRONTEND_URL, // Allow custom frontend URL from env
+  ].filter(Boolean); // Remove undefined values
 
-  // Manual CORS handling for Express 5 compatibility
-  app.use((req, res, next) => {
-    const origin = req.headers.origin;
+  const corsOptions = {
+    origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
+      // Allow requests with no origin (mobile apps, Postman, etc.)
+      if (!origin) return callback(null, true);
 
-    // Check if origin is allowed
-    if (origin && allowedOrigins.includes(origin)) {
-      res.setHeader('Access-Control-Allow-Origin', origin);
-      res.setHeader('Access-Control-Allow-Credentials', 'true');
-      res.setHeader('Vary', 'Origin');
-    }
-
-    // Handle preflight OPTIONS request
-    if (req.method === 'OPTIONS') {
-      res.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,PUT,PATCH,POST,DELETE');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-CSRF-Token');
-      res.setHeader('Access-Control-Max-Age', '600');
-      res.status(200).end();
-      return;
-    }
-
-    next();
-  });
-
-  // Security middleware (after CORS)
-  app.use(helmet());
+      if (allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error('Not allowed by CORS'));
+      }
+    },
+    credentials: true,
+    optionsSuccessStatus: 200,
+  };
+  app.use(cors(corsOptions));
 
   // Body parsing middleware
   app.use(express.json({ limit: '10mb' }));
