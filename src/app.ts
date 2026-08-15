@@ -45,10 +45,8 @@ export const createApp = (): Express => {
   // Performance monitoring
   app.use(performanceLogger);
 
-  // Security middleware
-  app.use(helmet());
-
   // CORS configuration - Support multiple origins
+  // IMPORTANT: CORS must be configured BEFORE helmet to ensure proper header handling
   const allowedOrigins = [
     'http://localhost:3000',
     'http://localhost:3001',
@@ -58,7 +56,7 @@ export const createApp = (): Express => {
     process.env.FRONTEND_URL, // Allow custom frontend URL from env
   ].filter(Boolean); // Remove undefined values
 
-  const corsOptions = {
+  const corsOptions: cors.CorsOptions = {
     origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
       // Allow requests with no origin (mobile apps, Postman, etc.)
       if (!origin) return callback(null, true);
@@ -71,8 +69,12 @@ export const createApp = (): Express => {
     },
     credentials: true,
     optionsSuccessStatus: 200,
+    preflightContinue: false,
   };
   app.use(cors(corsOptions));
+
+  // Security middleware (after CORS)
+  app.use(helmet());
 
   // Body parsing middleware
   app.use(express.json({ limit: '10mb' }));
