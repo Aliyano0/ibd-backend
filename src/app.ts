@@ -56,20 +56,11 @@ export const createApp = (): Express => {
     'https://ibd-frontend-tau.vercel.app',
     'https://iqbalbookdepot.com',
     'https://www.iqbalbookdepot.com',
-    process.env.FRONTEND_URL, // Allow custom frontend URL from env
-  ].filter(Boolean); // Remove undefined values
+    process.env.FRONTEND_URL,
+  ].filter((origin): origin is string => Boolean(origin));
 
   const corsOptions = {
-    origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
-      // Allow requests with no origin (mobile apps, Postman, etc.)
-      if (!origin) return callback(null, true);
-
-      if (allowedOrigins.includes(origin)) {
-        callback(null, true);
-      } else {
-        callback(new Error('Not allowed by CORS'));
-      }
-    },
+    origin: allowedOrigins, // Use array directly instead of callback
     credentials: true,
     optionsSuccessStatus: 200,
   };
