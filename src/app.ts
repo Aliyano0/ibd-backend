@@ -1,6 +1,5 @@
 import express, { type Express } from 'express';
 import helmet from 'helmet';
-import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import 'dotenv/config';
 import { errorHandler, notFoundHandler } from '@middleware/error.middleware.js';
@@ -56,21 +55,28 @@ export const createApp = (): Express => {
     process.env.FRONTEND_URL,
   ].filter((origin): origin is string => Boolean(origin)); // Type-safe filter
 
-  // Set credentials header early (before cors middleware handles OPTIONS)
+  // Manual CORS handling for Express 5 compatibility
   app.use((req, res, next) => {
     const origin = req.headers.origin;
+
+    // Check if origin is allowed
     if (origin && allowedOrigins.includes(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Vary', 'Origin');
     }
+
+    // Handle preflight OPTIONS request
+    if (req.method === 'OPTIONS') {
+      res.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,PUT,PATCH,POST,DELETE');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-CSRF-Token');
+      res.setHeader('Access-Control-Max-Age', '600');
+      res.status(200).end();
+      return;
+    }
+
     next();
   });
-
-  // Use array-based origin for better compatibility with credentials
-  app.use(cors({
-    origin: allowedOrigins,
-    credentials: true,
-    optionsSuccessStatus: 200,
-  }));
 
   // Security middleware (after CORS)
   app.use(helmet());
