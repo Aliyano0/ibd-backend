@@ -56,14 +56,7 @@ export const createApp = (): Express => {
     process.env.FRONTEND_URL,
   ].filter((origin): origin is string => Boolean(origin)); // Type-safe filter
 
-  // Use array-based origin for better compatibility with credentials
-  app.use(cors({
-    origin: allowedOrigins,
-    credentials: true,
-    optionsSuccessStatus: 200,
-  }));
-
-  // Explicit credentials header middleware (workaround for Express 5 compatibility)
+  // Set credentials header early (before cors middleware handles OPTIONS)
   app.use((req, res, next) => {
     const origin = req.headers.origin;
     if (origin && allowedOrigins.includes(origin)) {
@@ -71,6 +64,13 @@ export const createApp = (): Express => {
     }
     next();
   });
+
+  // Use array-based origin for better compatibility with credentials
+  app.use(cors({
+    origin: allowedOrigins,
+    credentials: true,
+    optionsSuccessStatus: 200,
+  }));
 
   // Security middleware (after CORS)
   app.use(helmet());
