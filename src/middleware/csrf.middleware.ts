@@ -67,6 +67,7 @@ export const provideCsrfToken = (
     res.json({
       success: true,
       csrfToken: token, // Also return in response body
+      csrfSignature: signature, // Include signature for server-to-server calls
     });
   } catch (error) {
     next(error);
@@ -89,24 +90,34 @@ export const verifyCsrfToken = (
   // Get token from header (frontend should send this)
   const tokenFromHeader = req.get('X-XSRF-TOKEN');
 
-  // Get token from cookie
+  // Get token and signature from cookies (for same-domain requests)
   const tokenFromCookie = req.cookies['XSRF-TOKEN'];
+  const signatureFromCookie = req.cookies['XSRF-SIGNATURE'];
 
-  // Get signature from cookie
-  const signature = req.cookies['XSRF-SIGNATURE'];
+  // Get signature from header (for cross-domain server-to-server requests)
+  const signatureFromHeader = req.get('X-XSRF-SIGNATURE');
 
-  // Validate all parts are present
-  if (!tokenFromHeader || !tokenFromCookie || !signature) {
+  // Validate token is present
+  if (!tokenFromHeader) {
     throw new ForbiddenError('CSRF token missing');
   }
 
-  // Verify tokens match (double-submit cookie pattern)
-  if (tokenFromHeader !== tokenFromCookie) {
-    throw new ForbiddenError('CSRF token mismatch');
+  // Determine which signature to use (header takes precedence for server-to-server)
+  const signature = signatureFromHeader || signatureFromCookie;
+
+  if (!signature) {
+    throw new ForbiddenError('CSRF token missing');
   }
 
-  // Verify signature
-  if (!verifyToken(tokenFromCookie, signature)) {
+  // For same-domain requests, verify double-submit cookie pattern
+  if (tokenFromCookie && !signatureFromHeader) {
+    if (tokenFromHeader !== tokenFromCookie) {
+      throw new ForbiddenError('CSRF token mismatch');
+    }
+  }
+
+  // Verify signature (works for both cookie and header-based signatures)
+  if (!verifyToken(tokenFromHeader, signature)) {
     throw new ForbiddenError('Invalid CSRF token');
   }
 
