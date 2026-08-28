@@ -20,12 +20,16 @@ export const getActiveShippingMethods = async () => {
       description: true,
       duration: true,
       baseCost: true,
+      freeShippingThreshold: true,
+      conditionalCost: true,
     },
   });
 
   return shippingMethods.map(method => ({
     ...method,
     baseCost: Number(method.baseCost),
+    freeShippingThreshold: method.freeShippingThreshold ? Number(method.freeShippingThreshold) : null,
+    conditionalCost: method.conditionalCost ? Number(method.conditionalCost) : null,
   }));
 };
 
@@ -40,6 +44,8 @@ export const getAllShippingMethods = async () => {
   return shippingMethods.map(method => ({
     ...method,
     baseCost: Number(method.baseCost),
+    freeShippingThreshold: method.freeShippingThreshold ? Number(method.freeShippingThreshold) : null,
+    conditionalCost: method.conditionalCost ? Number(method.conditionalCost) : null,
   }));
 };
 
@@ -58,6 +64,8 @@ export const getShippingMethodById = async (id: string) => {
   return {
     ...method,
     baseCost: Number(method.baseCost),
+    freeShippingThreshold: method.freeShippingThreshold ? Number(method.freeShippingThreshold) : null,
+    conditionalCost: method.conditionalCost ? Number(method.conditionalCost) : null,
   };
 };
 
@@ -76,6 +84,8 @@ export const getShippingMethodByCode = async (code: string) => {
   return {
     ...method,
     baseCost: Number(method.baseCost),
+    freeShippingThreshold: method.freeShippingThreshold ? Number(method.freeShippingThreshold) : null,
+    conditionalCost: method.conditionalCost ? Number(method.conditionalCost) : null,
   };
 };
 
@@ -103,6 +113,8 @@ export const createShippingMethod = async (data: CreateShippingMethodInput) => {
       description: data.description || null,
       duration: data.duration,
       baseCost: data.baseCost,
+      freeShippingThreshold: data.freeShippingThreshold ?? null,
+      conditionalCost: data.conditionalCost ?? null,
       isActive: data.isActive ?? true,
       displayOrder: data.displayOrder ?? 0,
     },
@@ -111,6 +123,8 @@ export const createShippingMethod = async (data: CreateShippingMethodInput) => {
   return {
     ...shippingMethod,
     baseCost: Number(shippingMethod.baseCost),
+    freeShippingThreshold: shippingMethod.freeShippingThreshold ? Number(shippingMethod.freeShippingThreshold) : null,
+    conditionalCost: shippingMethod.conditionalCost ? Number(shippingMethod.conditionalCost) : null,
   };
 };
 
@@ -148,6 +162,8 @@ export const updateShippingMethod = async (
   if (data.description !== undefined) updateData.description = data.description;
   if (data.duration !== undefined) updateData.duration = data.duration;
   if (data.baseCost !== undefined) updateData.baseCost = data.baseCost;
+  if (data.freeShippingThreshold !== undefined) updateData.freeShippingThreshold = data.freeShippingThreshold;
+  if (data.conditionalCost !== undefined) updateData.conditionalCost = data.conditionalCost;
   if (data.isActive !== undefined) updateData.isActive = data.isActive;
   if (data.displayOrder !== undefined) updateData.displayOrder = data.displayOrder;
 
@@ -159,6 +175,8 @@ export const updateShippingMethod = async (
   return {
     ...updatedMethod,
     baseCost: Number(updatedMethod.baseCost),
+    freeShippingThreshold: updatedMethod.freeShippingThreshold ? Number(updatedMethod.freeShippingThreshold) : null,
+    conditionalCost: updatedMethod.conditionalCost ? Number(updatedMethod.conditionalCost) : null,
   };
 };
 
@@ -191,4 +209,31 @@ export const deleteShippingMethod = async (id: string) => {
   });
 
   return { message: 'Shipping method deleted successfully' };
+};
+
+/**
+ * Calculate shipping cost based on order total
+ * Implements conditional pricing logic:
+ * - If order total >= freeShippingThreshold: returns 0 (free shipping)
+ * - If order total < freeShippingThreshold: returns conditionalCost (or baseCost if not set)
+ * - If no threshold set: returns baseCost
+ */
+export const calculateShippingCost = async (
+  shippingMethodId: string,
+  orderSubtotal: number
+): Promise<number> => {
+  const method = await getShippingMethodById(shippingMethodId);
+
+  // If free shipping threshold is set and order qualifies
+  if (method.freeShippingThreshold && orderSubtotal >= method.freeShippingThreshold) {
+    return 0;
+  }
+
+  // If threshold is set but order doesn't qualify, use conditional cost (or fall back to base cost)
+  if (method.freeShippingThreshold && orderSubtotal < method.freeShippingThreshold) {
+    return method.conditionalCost ?? method.baseCost;
+  }
+
+  // No threshold set, use base cost
+  return method.baseCost;
 };

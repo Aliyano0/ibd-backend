@@ -19,6 +19,16 @@ export const createShippingMethodSchema = z.object({
   baseCost: z.number()
     .min(0, 'Base cost must be non-negative')
     .max(100000, 'Base cost too high'),
+  freeShippingThreshold: z.number()
+    .min(0, 'Free shipping threshold must be non-negative')
+    .max(1000000, 'Threshold too high')
+    .optional()
+    .nullable(),
+  conditionalCost: z.number()
+    .min(0, 'Conditional cost must be non-negative')
+    .max(100000, 'Conditional cost too high')
+    .optional()
+    .nullable(),
   isActive: z.boolean().optional(),
   displayOrder: z.number().int().min(0).optional(),
 });
@@ -42,6 +52,16 @@ export const updateShippingMethodSchema = z.object({
     .min(0, 'Base cost must be non-negative')
     .max(100000, 'Base cost too high')
     .optional(),
+  freeShippingThreshold: z.number()
+    .min(0, 'Free shipping threshold must be non-negative')
+    .max(1000000, 'Threshold too high')
+    .optional()
+    .nullable(),
+  conditionalCost: z.number()
+    .min(0, 'Conditional cost must be non-negative')
+    .max(100000, 'Conditional cost too high')
+    .optional()
+    .nullable(),
   isActive: z.boolean().optional(),
   displayOrder: z.number().int().min(0).nullable().optional(),
 });
