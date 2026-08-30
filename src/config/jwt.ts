@@ -3,8 +3,15 @@ import type { AuthUser } from '@/src/types/express.js';
 import { UnauthorizedError } from '@utils/errors.js';
 import { TOKEN_EXPIRY } from '@utils/constants.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-in-production';
-const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'your-refresh-secret-key';
+const JWT_SECRET = process.env.JWT_SECRET;
+const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET;
+
+if (!JWT_SECRET || !JWT_REFRESH_SECRET) {
+  throw new Error(
+    'CRITICAL SECURITY ERROR: JWT_SECRET and JWT_REFRESH_SECRET environment variables must be set. ' +
+    'Application cannot start without secure JWT secrets.'
+  );
+}
 
 interface TokenPayload {
   userId: string;
