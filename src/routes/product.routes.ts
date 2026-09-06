@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import * as productController from '@controllers/product.controller.js';
+import * as bulkOpsController from '@controllers/bulk-operations.controller.js';
 import { authenticate, requireAdmin } from '@middleware/auth.middleware.js';
 import { validateBody, validateQuery } from '@middleware/validate.middleware.js';
 import { uploadMultipleImages } from '@middleware/upload.middleware.js';
@@ -20,6 +21,11 @@ import {
   addInventoryLogSchema,
   productQuerySchema,
   categoryQuerySchema,
+  bulkCreateVariantsSchema,
+  bulkUpdateVariantsSchema,
+  bulkDeleteVariantsSchema,
+  bulkCreateCategoriesSchema,
+  bulkDeleteCategoriesSchema,
 } from '@validators/product.validator.js';
 
 const router = Router();
@@ -30,10 +36,33 @@ const router = Router();
 
 // Public routes
 router.get('/categories', validateQuery(categoryQuerySchema), productController.getCategories);
-router.get('/categories/:id', productController.getCategoryById);
-router.get('/categories/:id/products', productController.getProductsByCategory);
+
+// Category bulk operations (must come BEFORE :id routes)
+// Tree-view is public for frontend navbar dropdown
+router.get('/categories/tree-view', bulkOpsController.getCategoryTreeView);
+router.put('/categories/reorder', authenticate, requireAdmin, bulkOpsController.reorderCategories);
+router.post(
+  '/categories/bulk-create',
+  authenticate,
+  requireAdmin,
+  validateBody(bulkCreateCategoriesSchema),
+  bulkOpsController.bulkCreateCategories,
+);
+router.delete(
+  '/categories/bulk-delete',
+  authenticate,
+  requireAdmin,
+  validateBody(bulkDeleteCategoriesSchema),
+  bulkOpsController.bulkDeleteCategories,
+);
+
+// Slug routes (before :id routes)
 router.get('/categories/slug/:slug', productController.getCategoryBySlug);
 router.get('/categories/slug/:slug/products', productController.getProductsByCategorySlug);
+
+// ID-based routes (must come AFTER specific routes)
+router.get('/categories/:id', productController.getCategoryById);
+router.get('/categories/:id/products', productController.getProductsByCategory);
 
 // Admin-only routes
 router.post(
@@ -113,6 +142,29 @@ router.patch(
   requireAdmin,
   validateBody(setDefaultVariantSchema),
   productController.setDefaultVariant,
+);
+
+// Variant bulk operations
+router.post(
+  '/variants/bulk-create',
+  authenticate,
+  requireAdmin,
+  validateBody(bulkCreateVariantsSchema),
+  bulkOpsController.bulkCreateVariants,
+);
+router.put(
+  '/variants/bulk-update',
+  authenticate,
+  requireAdmin,
+  validateBody(bulkUpdateVariantsSchema),
+  bulkOpsController.bulkUpdateVariants,
+);
+router.delete(
+  '/variants/bulk-delete',
+  authenticate,
+  requireAdmin,
+  validateBody(bulkDeleteVariantsSchema),
+  bulkOpsController.bulkDeleteVariants,
 );
 
 // ============================================

@@ -1,7 +1,7 @@
 # Iqbal Book Depot - Backend Documentation
 
 **Version:** 1.0.0
-**Last Updated:** July 20, 2026
+**Last Updated:** September 5, 2026
 **Status:** Production Ready
 
 ---
@@ -262,21 +262,34 @@ See [DOCKER.md](./DOCKER.md) for complete Docker documentation.
 - Profile picture support (from Google or user upload)
 
 #### Product
-- Product catalog with variants
-- Multi-category support
-- Image gallery
-- Stock management
+- Product catalog with variants support
+- Multi-category support via ProductCategory join table
+- Image gallery with multiple images per product
+- Stock management at variant level
 - Badge system (SALE, HOT, NEW, LIMITED)
-- Specifications and variants
+- Specifications and product attributes
+- Default variant selection
+
+#### ProductVariant
+- Multiple variants per product (size, color, material, etc.)
+- Each variant has independent SKU, price, and stock
+- Flexible attribute system supporting 7 attribute types:
+  - size, color, bindingType, paperQuality, pageCount, material, packSize
+- Default variant designation
+- Active/inactive status per variant
+- Optional variant-specific images
 
 #### Category
-- Hierarchical category structure
-- Parent-child relationships
-- Slug-based routing
+- Hierarchical category structure with parent-child relationships
+- Unlimited depth support (though typically 2 levels)
+- Slug-based routing for SEO
+- Display order for custom sorting
+- Active/inactive status
 
 #### ProductCategory (Join Table)
 - Many-to-many relationship between products and categories
-- Allows products to belong to multiple categories
+- Allows products to belong to multiple categories simultaneously
+- Enables cross-category product visibility
 
 #### Cart & CartItem
 - User shopping cart
@@ -510,6 +523,324 @@ Get products by category ID.
 
 #### GET /products/category/slug/:slug
 Get products by category slug.
+
+---
+
+### Category Management Endpoints
+
+#### GET /categories
+Get paginated list of categories.
+
+**Query Parameters:**
+- `page`: Page number (default: 1)
+- `limit`: Items per page (default: 50)
+- `parentId`: Filter by parent category ID
+- `isActive`: Filter active categories (true/false)
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": {
+    "categories": [
+      {
+        "id": "cat-id",
+        "name": "Writing Instruments",
+        "slug": "writing-instruments",
+        "description": "Pens, pencils, markers",
+        "parentId": null,
+        "isActive": true,
+        "displayOrder": 1,
+        "createdAt": "2026-09-04T..."
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "limit": 50,
+      "total": 45,
+      "totalPages": 1
+    }
+  }
+}
+```
+
+#### GET /categories/tree-view
+Get hierarchical category structure (public endpoint).
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": {
+    "categories": [
+      {
+        "id": "parent-id",
+        "name": "Writing Instruments",
+        "slug": "writing-instruments",
+        "isActive": true,
+        "children": [
+          {
+            "id": "child-id",
+            "name": "Pens",
+            "slug": "pens",
+            "isActive": true,
+            "children": []
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+#### GET /categories/:id
+Get category by ID.
+
+**Response:** Full category object with parent and children relationships.
+
+#### GET /categories/slug/:slug
+Get category by slug.
+
+#### POST /categories
+Create new category (Admin only).
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:**
+```json
+{
+  "name": "Notebooks",
+  "slug": "notebooks", // Optional, auto-generated if not provided
+  "description": "All types of notebooks",
+  "parentId": "parent-category-id", // Optional for top-level categories
+  "isActive": true,
+  "displayOrder": 0
+}
+```
+
+#### PUT /categories/:id
+Update category (Admin only).
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:** Same as POST (all fields optional)
+
+#### DELETE /categories/:id
+Delete category (Admin only).
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Note:** Cannot delete category with products or subcategories.
+
+#### PUT /categories/reorder
+Reorder categories (Admin only).
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:**
+```json
+{
+  "categoryOrders": [
+    { "id": "cat-1", "displayOrder": 0 },
+    { "id": "cat-2", "displayOrder": 1 }
+  ]
+}
+```
+
+---
+
+### Product Variant Endpoints
+
+#### GET /products/:productId/variants
+Get all variants for a product (Public).
+
+**Response:**
+```json
+{
+  "success": true,
+  "data": {
+    "variants": [
+      {
+        "id": "variant-id",
+        "productId": "product-id",
+        "name": "A4 - Blue",
+        "sku": "NB-A4-BLU",
+        "price": 150.00,
+        "stockQuantity": 25,
+        "attributes": {
+          "size": "A4",
+          "color": "Blue",
+          "pageCount": "100"
+        },
+        "isActive": true,
+        "isDefault": false,
+        "images": []
+      }
+    ]
+  }
+}
+```
+
+#### POST /variants
+Create product variant (Admin only).
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:**
+```json
+{
+  "productId": "product-id",
+  "name": "A4 - Blue",
+  "sku": "NB-A4-BLU",
+  "price": 150.00,
+  "stockQuantity": 25,
+  "attributes": {
+    "size": "A4",
+    "color": "Blue",
+    "bindingType": "Spiral",
+    "paperQuality": "80 GSM",
+    "pageCount": "100"
+  },
+  "isActive": true,
+  "isDefault": false
+}
+```
+
+**Supported Attributes:**
+- `size`: Product size (e.g., "A4", "A5", "2x3 ft")
+- `color`: Color variant
+- `bindingType`: Binding type (e.g., "Spiral", "Hardbound")
+- `paperQuality`: Paper quality (e.g., "80 GSM", "Premium")
+- `pageCount`: Number of pages
+- `material`: Material type (e.g., "PVC", "Leather")
+- `packSize`: Pack size (e.g., "12", "24")
+
+#### PUT /variants/:id
+Update variant (Admin only).
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:** Same as POST (all fields optional except productId)
+
+#### DELETE /variants/:id
+Delete variant (Admin only).
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Note:** Cannot delete the default variant if it's the only variant.
+
+#### PATCH /products/:productId/default-variant
+Set default variant for a product (Admin only).
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:**
+```json
+{
+  "variantId": "variant-id"
+}
+```
+
+---
+
+### Bulk Operations (Admin Only)
+
+#### POST /variants/bulk-create
+Create multiple variants at once.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:**
+```json
+{
+  "productId": "product-id",
+  "variants": [
+    {
+      "name": "Small - Red",
+      "sku": "PRD-SM-RED",
+      "price": 100,
+      "stockQuantity": 50,
+      "attributes": { "size": "Small", "color": "Red" },
+      "isActive": true
+    },
+    {
+      "name": "Large - Blue",
+      "sku": "PRD-LG-BLU",
+      "price": 150,
+      "stockQuantity": 30,
+      "attributes": { "size": "Large", "color": "Blue" },
+      "isActive": true
+    }
+  ]
+}
+```
+
+#### PUT /variants/bulk-update
+Update multiple variants at once.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:**
+```json
+{
+  "updates": [
+    {
+      "id": "variant-1",
+      "price": 120,
+      "stockQuantity": 60
+    },
+    {
+      "id": "variant-2",
+      "isActive": false
+    }
+  ]
+}
+```
+
+#### DELETE /variants/bulk-delete
+Delete multiple variants at once.
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:**
+```json
+{
+  "variantIds": ["variant-1", "variant-2", "variant-3"]
+}
+```
+
+#### POST /categories/bulk-create
+Create multiple categories at once (Admin only).
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:**
+```json
+{
+  "categories": [
+    {
+      "name": "Art Supplies",
+      "slug": "art-supplies",
+      "isActive": true,
+      "displayOrder": 0
+    }
+  ]
+}
+```
+
+#### DELETE /categories/bulk-delete
+Delete multiple categories at once (Admin only).
+
+**Headers:** `Authorization: Bearer <access_token>`
+
+**Request Body:**
+```json
+{
+  "categoryIds": ["cat-1", "cat-2"]
+}
+```
+
+---
 
 ### Cart Endpoints
 
