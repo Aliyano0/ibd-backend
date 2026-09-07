@@ -563,8 +563,8 @@ export const getCategoryTreeView = async (req: Request, res: Response, next: Nex
 - [x] Implement category reorder endpoint
 - [x] Add variant CRUD endpoints (GET, POST, PUT, DELETE)
 - [x] Implement set default variant endpoint
-- [ ] Add variant attribute filtering in product queries
-- [ ] Update product search to filter by variant attributes
+- [x] Add variant attribute filtering in product queries
+- [x] Update product search to filter by variant attributes
 - [ ] Write unit tests for all new endpoints
 - [ ] Write integration tests for category/variant flows
 - [x] Update API documentation (DOCUMENTATION.md updated with all endpoints)
@@ -586,9 +586,10 @@ export const getCategoryTreeView = async (req: Request, res: Response, next: Nex
 - [x] Backup production database
 - [x] Run category migration in development
 - [x] Test category migration
-- [ ] Run category migration in production
+- [x] Run category migration in production (completed - all 8 spec categories active)
 - [x] Verify all indexes are in place
 - [x] Add database constraints for data integrity
+- [ ] Re-categorize existing products via admin UI (old categories inactive, manual mapping pending)
 
 ---
 

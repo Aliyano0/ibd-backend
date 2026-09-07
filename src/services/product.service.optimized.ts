@@ -41,6 +41,14 @@ export const getProductsOptimized = async (query: ProductQuery) => {
     minPrice: query.minPrice,
     maxPrice: query.maxPrice,
     inStock: query.inStock,
+    // Variant attribute filters
+    size: query.size,
+    color: query.color,
+    bindingType: query.bindingType,
+    paperQuality: query.paperQuality,
+    pageCount: query.pageCount,
+    material: query.material,
+    packSize: query.packSize,
   });
   const cacheKey = cacheKeys.productList(queryString);
 
@@ -90,6 +98,67 @@ export const getProductsOptimized = async (query: ProductQuery) => {
 
   if (query.inStock === 'true') {
     where.stockQuantity = { gt: 0 };
+  }
+
+  // Variant attribute filters
+  // Filter products that have at least one variant matching the specified attributes
+  if (query.size || query.color || query.bindingType || query.paperQuality ||
+      query.pageCount || query.material || query.packSize) {
+
+    // Build variant attribute conditions
+    const attributeConditions: any[] = [];
+
+    if (query.size) {
+      attributeConditions.push({
+        attributes: { contains: `"size":"${query.size}"` }
+      });
+    }
+
+    if (query.color) {
+      attributeConditions.push({
+        attributes: { contains: `"color":"${query.color}"` }
+      });
+    }
+
+    if (query.bindingType) {
+      attributeConditions.push({
+        attributes: { contains: `"bindingType":"${query.bindingType}"` }
+      });
+    }
+
+    if (query.paperQuality) {
+      attributeConditions.push({
+        attributes: { contains: `"paperQuality":"${query.paperQuality}"` }
+      });
+    }
+
+    if (query.pageCount) {
+      attributeConditions.push({
+        attributes: { contains: `"pageCount":${query.pageCount}` }
+      });
+    }
+
+    if (query.material) {
+      attributeConditions.push({
+        attributes: { contains: `"material":"${query.material}"` }
+      });
+    }
+
+    if (query.packSize) {
+      attributeConditions.push({
+        attributes: { contains: `"packSize":${query.packSize}` }
+      });
+    }
+
+    // Product must have at least one variant matching ALL specified attributes
+    if (attributeConditions.length > 0) {
+      where.variants = {
+        some: {
+          isActive: true,
+          AND: attributeConditions
+        }
+      };
+    }
   }
 
   // Order by

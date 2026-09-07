@@ -70,31 +70,77 @@ export const updateProductSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
+// Product Variant Attribute Schema
+export const variantAttributesSchema = z.object({
+  size: z.string().optional(), // A4, A5, Letter, Legal, Custom
+  color: z.string().optional(), // Red, Blue, Green, etc.
+  bindingType: z.string().optional(), // Spiral, Hardbound, Softbound, Stapled
+  paperQuality: z.string().optional(), // 70 GSM, 80 GSM, 100 GSM
+  pageCount: z.number().int().positive().optional(), // 100, 200, 300
+  material: z.string().optional(), // Plastic, Cardboard, Leather, Metal
+  packSize: z.number().int().positive().optional(), // 1, 5, 10, 12
+  dimensions: z.string().optional(), // Custom dimensions like "210x297mm"
+}).refine(
+  (val) => Object.keys(val).length > 0,
+  { message: 'At least one attribute must be specified' }
+);
+
 // Product Variant Validators
 export const createVariantSchema = z.object({
   productId: z.string().min(1, 'Product ID is required'),
-  name: z.string().min(2, 'Variant name is required'),
-  sku: z.string().min(2, 'SKU is required'),
+  name: z.string().min(1).max(200, 'Variant name must be 1-200 characters'),
+  sku: z.string().min(1).max(100, 'SKU must be 1-100 characters'),
   price: z.number().positive('Price must be positive'),
-  stockQuantity: z.number().int().min(0).default(0),
-  attributes: z.record(z.string(), z.string()).refine(
-    (val) => Object.keys(val).length > 0,
-    {
-      message: 'At least one attribute is required',
-    },
-  ),
+  stockQuantity: z.number().int().min(0, 'Stock cannot be negative').default(0),
+  attributes: variantAttributesSchema,
   isActive: z.boolean().default(true),
+  isDefault: z.boolean().default(false),
+  sortOrder: z.number().int().min(0).default(0),
 });
 
 export const updateVariantSchema = z.object({
-  name: z.string().min(2).optional(),
-  sku: z.string().min(2).optional(),
+  name: z.string().min(1).max(200).optional(),
+  sku: z.string().min(1).max(100).optional(),
   price: z.number().positive().optional(),
   stockQuantity: z.number().int().min(0).optional(),
-  attributes: z.record(z.string(), z.string()).optional(),
+  attributes: variantAttributesSchema.optional(),
   isActive: z.boolean().optional(),
   isDefault: z.boolean().optional(),
   sortOrder: z.number().int().min(0).optional(),
+});
+
+// Bulk Variant Operations
+export const bulkCreateVariantsSchema = z.object({
+  productId: z.string().min(1, 'Product ID is required'),
+  variants: z.array(createVariantSchema.omit({ productId: true }))
+    .min(1, 'At least one variant is required')
+    .max(50, 'Maximum 50 variants allowed per request'),
+});
+
+export const bulkUpdateVariantsSchema = z.object({
+  updates: z.array(z.object({
+    variantId: z.string().min(1, 'Variant ID is required'),
+    data: updateVariantSchema,
+  })).min(1).max(50, 'Maximum 50 updates allowed per request'),
+});
+
+export const bulkDeleteVariantsSchema = z.object({
+  variantIds: z.array(z.string())
+    .min(1, 'At least one variant ID is required')
+    .max(50, 'Maximum 50 variants allowed per request'),
+});
+
+// Bulk Category Operations
+export const bulkCreateCategoriesSchema = z.object({
+  categories: z.array(createCategorySchema)
+    .min(1, 'At least one category is required')
+    .max(50, 'Maximum 50 categories allowed per request'),
+});
+
+export const bulkDeleteCategoriesSchema = z.object({
+  categoryIds: z.array(z.string())
+    .min(1, 'At least one category ID is required')
+    .max(50, 'Maximum 50 categories allowed per request'),
 });
 
 export const setDefaultVariantSchema = z.object({
@@ -166,6 +212,14 @@ export const productQuerySchema = z.object({
   includeInactive: z.string().optional(), // Allow admins to see soft-deleted products
   sortBy: z.string().optional().default('createdAt'),
   sortOrder: z.enum(['asc', 'desc']).optional().default('desc'),
+  // Variant attribute filters
+  size: z.string().optional(),
+  color: z.string().optional(),
+  bindingType: z.string().optional(),
+  paperQuality: z.string().optional(),
+  pageCount: z.string().optional(),
+  material: z.string().optional(),
+  packSize: z.string().optional(),
 });
 
 export const categoryQuerySchema = z.object({
@@ -180,8 +234,14 @@ export type CreateCategoryData = z.infer<typeof createCategorySchema>;
 export type UpdateCategoryData = z.infer<typeof updateCategorySchema>;
 export type CreateProductData = z.infer<typeof createProductSchema>;
 export type UpdateProductData = z.infer<typeof updateProductSchema>;
+export type VariantAttributes = z.infer<typeof variantAttributesSchema>;
 export type CreateVariantData = z.infer<typeof createVariantSchema>;
 export type UpdateVariantData = z.infer<typeof updateVariantSchema>;
+export type BulkCreateVariantsData = z.infer<typeof bulkCreateVariantsSchema>;
+export type BulkUpdateVariantsData = z.infer<typeof bulkUpdateVariantsSchema>;
+export type BulkDeleteVariantsData = z.infer<typeof bulkDeleteVariantsSchema>;
+export type BulkCreateCategoriesData = z.infer<typeof bulkCreateCategoriesSchema>;
+export type BulkDeleteCategoriesData = z.infer<typeof bulkDeleteCategoriesSchema>;
 export type SetDefaultVariantData = z.infer<typeof setDefaultVariantSchema>;
 export type AddVariantImageData = z.infer<typeof addVariantImageSchema>;
 export type UpdateVariantImageData = z.infer<typeof updateVariantImageSchema>;

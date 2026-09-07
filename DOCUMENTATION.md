@@ -1,7 +1,7 @@
 # Iqbal Book Depot - Backend Documentation
 
 **Version:** 1.0.0
-**Last Updated:** September 5, 2026
+**Last Updated:** September 6, 2026
 **Status:** Production Ready
 
 ---
@@ -481,6 +481,14 @@ Get paginated list of products.
 - `maxPrice`: Maximum price filter
 - `sort`: Sort field (price, name, createdAt)
 - `order`: Sort order (asc, desc)
+- **Variant Attribute Filters** (filters products with matching variant attributes):
+  - `size`: Filter by size (e.g., A4, A5, Letter, Legal)
+  - `color`: Filter by color (e.g., Red, Blue, Green, Black)
+  - `bindingType`: Filter by binding type (e.g., Spiral, Hardbound, Softbound)
+  - `paperQuality`: Filter by paper quality (e.g., 70 GSM, 80 GSM, 100 GSM)
+  - `pageCount`: Filter by page count (e.g., 100, 200, 300)
+  - `material`: Filter by material (e.g., Plastic, Cardboard, Leather)
+  - `packSize`: Filter by pack size (e.g., 1, 5, 10, 12, 24)
 
 **Response:**
 ```json
