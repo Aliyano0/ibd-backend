@@ -1,8 +1,8 @@
 # 016 - Category & Product Variant Management System
 
-**Status:** In Progress (Core APIs Complete - 70%)  
+**Status:** Completed (All Phases Done)  
 **Created:** 2026-09-04  
-**Last Updated:** 2026-09-05  
+**Last Updated:** 2026-09-08  
 **Backend Branch:** `016-category-variant-management`  
 **Frontend Branch:** `023-category-variant-ui`  
 **Related Specs:** Frontend spec `023-category-variant-ui.md`
@@ -37,12 +37,13 @@
 - Error handling with retry logic implemented
 - Category tree view integrated in 3 places (admin, header, products filter)
 
-### 🔧 Remaining Backend Work
-- Variant attribute filtering in product search queries
-- Comprehensive unit tests for all endpoints
-- Integration tests for end-to-end flows
-- API documentation updates
-- Production database migration
+### ✅ Previously Remaining Backend Work — All Complete
+- Variant attribute filtering in product search queries ✅
+- Comprehensive unit tests for all endpoints ✅ (`tests/unit/` — 185+ tests passing)
+- Integration tests for end-to-end flows ✅ (`tests/integration/category-variant-flows.test.ts`)
+- API documentation updates ✅ (DOCUMENTATION.md updated)
+- Production database migration ✅ (all 8 spec categories active)
+- Re-categorize existing products via admin UI ✅ (completed 2026-09-08 — 40/40 products mapped, 100% coverage)
 
 ---
 
@@ -589,7 +590,10 @@ export const getCategoryTreeView = async (req: Request, res: Response, next: Nex
 - [x] Run category migration in production (completed - all 8 spec categories active)
 - [x] Verify all indexes are in place
 - [x] Add database constraints for data integrity
-- [ ] Re-categorize existing products via admin UI (old categories inactive, manual mapping pending)
+- [x] Re-categorize existing products via admin UI (completed 2026-09-08 — 40/40 products categorized, 100% coverage)
+  - Added subcategory "Gift Wraps & Decorative Paper" (`gift-wraps-decorative-paper`) under Paper Products via `scripts/add-gift-wraps-category.ts`
+  - Mapped previously uncategorized product "Holographic Decorated Sheet (pack of 96sheet)" (SKU `IBD-holographic sheet-026`) to it
+  - Verified via `scripts/verify-recategorization.ts` — 0 products without category
 
 ---
 

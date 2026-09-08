@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import DatabaseClient from './src/config/database.js';
+import DatabaseClient from '../src/config/database.js';
 
 async function checkIndexes() {
   console.log('🔍 Checking indexes in NeonDB...\n');

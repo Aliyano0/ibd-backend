@@ -317,6 +317,70 @@ export const deleteVariantImage = async (
   }
 };
 
+/**
+ * Upload variant images to Cloudinary
+ * This endpoint handles multipart/form-data with image files
+ */
+export const uploadVariantImages = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const variantId = getStringParam(req.params.variantId, 'variant ID');
+
+    // Check if files were uploaded
+    if (!req.files || !Array.isArray(req.files) || req.files.length === 0) {
+      res.status(400).json({
+        success: false,
+        message: 'No images provided. Please upload at least one image.',
+      });
+      return;
+    }
+
+    // Import upload service dynamically
+    const { UploadService } = await import('@services/upload.service.js');
+
+    // Upload images to Cloudinary
+    const uploadResults = await UploadService.uploadMultipleImages(req.files, 'variants');
+
+    // Save image URLs to database with AI-generated metadata
+    const images = [];
+    for (let i = 0; i < uploadResults.length; i++) {
+      const uploadResult = uploadResults[i];
+      if (uploadResult) {
+        // Use AI-generated alt text if available, otherwise use provided or default
+        const altText = uploadResult.altText || req.body.altText || 'Variant image';
+
+        const image = await productService.addVariantImage({
+          variantId,
+          url: uploadResult.url,
+          altText: altText,
+          displayOrder: i,
+        });
+
+        // Add AI analysis metadata to response (not stored in DB for MVP)
+        const imageWithMetadata = {
+          ...image,
+          aiAnalysis: {
+            caption: uploadResult.caption,
+            qualityScore: uploadResult.qualityScore,
+            moderationPassed: uploadResult.moderationPassed,
+            moderationFlags: uploadResult.moderationFlags,
+            tags: uploadResult.analysis?.tags,
+          },
+        };
+
+        images.push(imageWithMetadata);
+      }
+    }
+
+    sendCreated(res, images, 'Variant images uploaded successfully');
+  } catch (error) {
+    next(error);
+  }
+};
+
 // ============================================
 // PRODUCT IMAGE CONTROLLERS
 // ============================================

@@ -97,6 +97,13 @@ router.delete(
   productController.deleteProductImageWithCloudinary
 );
 
+// Upload variant images to Cloudinary
+router.post(
+  '/variants/:variantId/images',
+  uploadMultipleImages,
+  productController.uploadVariantImages
+);
+
 // Update product stock/inventory
 router.post(
   '/products/inventory',

@@ -1,0 +1,402 @@
+import type { Request, Response, NextFunction } from 'express';
+import { prisma } from '@config/database.js';
+import { sendSuccess, sendError } from '@utils/response.js';
+import { HTTP_STATUS, ERROR_CODES } from '@utils/constants.js';
+import type {
+  BulkCreateVariantsData,
+  BulkUpdateVariantsData,
+  BulkDeleteVariantsData,
+  BulkCreateCategoriesData,
+  BulkDeleteCategoriesData,
+} from '@validators/product.validator.js';
+
+/**
+ * Bulk create variants for a product
+ * POST /api/v1/admin/variants/bulk-create
+ */
+export const bulkCreateVariants = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const { productId, variants } = req.body as BulkCreateVariantsData;
+
+    // Validate product exists
+    const product = await prisma.product.findUnique({
+      where: { id: productId },
+    });
+
+    if (!product) {
+      sendError(res, HTTP_STATUS.NOT_FOUND, 'Product not found', ERROR_CODES.NOT_FOUND);
+      return;
+    }
+
+    // Check for duplicate SKUs in the batch
+    const skus = variants.map(v => v.sku);
+    const duplicateSKUs = skus.filter((sku, index) => skus.indexOf(sku) !== index);
+    if (duplicateSKUs.length > 0) {
+      sendError(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        `Duplicate SKUs in batch: ${duplicateSKUs.join(', ')}`,
+        ERROR_CODES.INVALID_INPUT
+      );
+      return;
+    }
+
+    // Check for existing SKUs in database
+    const existingVariants = await prisma.productVariant.findMany({
+      where: { sku: { in: skus } },
+      select: { sku: true },
+    });
+
+    if (existingVariants.length > 0) {
+      const existingSKUs = existingVariants.map(v => v.sku);
+      sendError(
+        res,
+        HTTP_STATUS.CONFLICT,
+        `SKUs already exist: ${existingSKUs.join(', ')}`,
+        ERROR_CODES.ALREADY_EXISTS
+      );
+      return;
+    }
+
+    // Create all variants in a transaction
+    const createdVariants = await prisma.$transaction(
+      variants.map((variant, index) =>
+        prisma.productVariant.create({
+          data: {
+            productId,
+            name: variant.name,
+            sku: variant.sku,
+            price: variant.price,
+            stockQuantity: variant.stockQuantity || 0,
+            attributes: JSON.stringify(variant.attributes),
+            isActive: variant.isActive ?? true,
+            isDefault: variant.isDefault ?? false,
+            sortOrder: variant.sortOrder ?? index,
+          },
+        })
+      )
+    );
+
+    // Update product hasVariants flag
+    await prisma.product.update({
+      where: { id: productId },
+      data: { hasVariants: true },
+    });
+
+    sendSuccess(
+      res,
+      {
+        variants: createdVariants.map(v => ({
+          ...v,
+          attributes: JSON.parse(v.attributes),
+        })),
+      },
+      `${createdVariants.length} variants created successfully`,
+      HTTP_STATUS.CREATED
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Bulk update variants
+ * PUT /api/v1/admin/variants/bulk-update
+ */
+export const bulkUpdateVariants = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const { updates } = req.body as BulkUpdateVariantsData;
+
+    // Validate all variants exist
+    const variantIds = updates.map(u => u.variantId);
+    const existingVariants = await prisma.productVariant.findMany({
+      where: { id: { in: variantIds } },
+      select: { id: true },
+    });
+
+    if (existingVariants.length !== variantIds.length) {
+      sendError(res, HTTP_STATUS.NOT_FOUND, 'One or more variants not found', ERROR_CODES.NOT_FOUND);
+      return;
+    }
+
+    // Update all variants in a transaction
+    const updatedVariants = await prisma.$transaction(
+      updates.map(update => {
+        const updateData: any = { ...update.data };
+
+        // Convert attributes object to JSON string if present
+        if (updateData.attributes) {
+          updateData.attributes = JSON.stringify(updateData.attributes);
+        }
+
+        return prisma.productVariant.update({
+          where: { id: update.variantId },
+          data: updateData,
+        });
+      })
+    );
+
+    sendSuccess(res, {
+      message: `${updatedVariants.length} variants updated successfully`,
+      variants: updatedVariants.map(v => ({
+        ...v,
+        attributes: JSON.parse(v.attributes),
+      })),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Bulk delete variants
+ * DELETE /api/v1/admin/variants/bulk-delete
+ */
+export const bulkDeleteVariants = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const { variantIds } = req.body as BulkDeleteVariantsData;
+
+    // Get product IDs before deletion to update hasVariants flag
+    const variants = await prisma.productVariant.findMany({
+      where: { id: { in: variantIds } },
+      select: { productId: true },
+    });
+
+    const productIds = [...new Set(variants.map(v => v.productId))];
+
+    // Delete variants (cascade will delete images)
+    const result = await prisma.productVariant.deleteMany({
+      where: { id: { in: variantIds } },
+    });
+
+    // Update hasVariants flag for affected products
+    for (const productId of productIds) {
+      const remainingVariants = await prisma.productVariant.count({
+        where: { productId },
+      });
+
+      if (remainingVariants === 0) {
+        await prisma.product.update({
+          where: { id: productId },
+          data: {
+            hasVariants: false,
+            defaultVariantId: null,
+          },
+        });
+      }
+    }
+
+    sendSuccess(res, {
+      message: `${result.count} variants deleted successfully`,
+      deletedCount: result.count,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Get category tree view with product counts
+ * GET /api/v1/admin/categories/tree-view
+ */
+export const getCategoryTreeView = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const categories = await prisma.category.findMany({
+      where: { parentId: null },
+      include: {
+        children: {
+          orderBy: { displayOrder: 'asc' },
+          include: {
+            _count: {
+              select: { productCategories: true },
+            },
+          },
+        },
+        _count: {
+          select: { productCategories: true },
+        },
+      },
+      orderBy: { displayOrder: 'asc' },
+    });
+
+    sendSuccess(res, {
+      message: 'Category tree retrieved successfully',
+      categories,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Reorder categories
+ * PUT /api/v1/admin/categories/reorder
+ */
+export const reorderCategories = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const { order } = req.body as { order: { id: string; displayOrder: number }[] };
+
+    if (!order || !Array.isArray(order) || order.length === 0) {
+      sendError(res, HTTP_STATUS.BAD_REQUEST, 'Order array is required', ERROR_CODES.INVALID_INPUT);
+      return;
+    }
+
+    // Update all categories in a transaction
+    await prisma.$transaction(
+      order.map(item =>
+        prisma.category.update({
+          where: { id: item.id },
+          data: { displayOrder: item.displayOrder },
+        })
+      )
+    );
+
+    sendSuccess(res, {
+      message: 'Categories reordered successfully',
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Bulk create categories
+ * POST /api/v1/admin/categories/bulk-create
+ */
+export const bulkCreateCategories = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const { categories } = req.body as BulkCreateCategoriesData;
+
+    // Check for duplicate slugs
+    const slugs = categories.map(c => c.slug);
+    const duplicateSlugs = slugs.filter((slug, index) => slugs.indexOf(slug) !== index);
+    if (duplicateSlugs.length > 0) {
+      sendError(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        `Duplicate slugs in batch: ${duplicateSlugs.join(', ')}`,
+        ERROR_CODES.INVALID_INPUT
+      );
+      return;
+    }
+
+    // Check for existing slugs
+    const existingCategories = await prisma.category.findMany({
+      where: { slug: { in: slugs } },
+      select: { slug: true },
+    });
+
+    if (existingCategories.length > 0) {
+      const existingSlugs = existingCategories.map(c => c.slug);
+      sendError(
+        res,
+        HTTP_STATUS.CONFLICT,
+        `Slugs already exist: ${existingSlugs.join(', ')}`,
+        ERROR_CODES.ALREADY_EXISTS
+      );
+      return;
+    }
+
+    // Create all categories in a transaction
+    const createdCategories = await prisma.$transaction(
+      categories.map(category =>
+        prisma.category.create({
+          data: {
+            name: category.name,
+            slug: category.slug,
+            description: category.description ?? null,
+            parentId: category.parentId ?? null,
+            displayOrder: category.displayOrder ?? 0,
+            isActive: category.isActive ?? true,
+          },
+        })
+      )
+    );
+
+    sendSuccess(
+      res,
+      {
+        categories: createdCategories,
+      },
+      `${createdCategories.length} categories created successfully`,
+      HTTP_STATUS.CREATED
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Bulk delete categories
+ * DELETE /api/v1/admin/categories/bulk-delete
+ */
+export const bulkDeleteCategories = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const { categoryIds } = req.body as BulkDeleteCategoriesData;
+
+    // Check if categories have children
+    const categoriesWithChildren = await prisma.category.findMany({
+      where: {
+        id: { in: categoryIds },
+        children: { some: {} },
+      },
+      select: { id: true, name: true },
+    });
+
+    if (categoriesWithChildren.length > 0) {
+      const names = categoriesWithChildren.map(c => c.name);
+      sendError(
+        res,
+        HTTP_STATUS.BAD_REQUEST,
+        `Cannot delete categories with subcategories: ${names.join(', ')}. Delete subcategories first.`,
+        ERROR_CODES.INVALID_INPUT
+      );
+      return;
+    }
+
+    // Delete product associations first
+    await prisma.productCategory.deleteMany({
+      where: { categoryId: { in: categoryIds } },
+    });
+
+    // Delete categories
+    const result = await prisma.category.deleteMany({
+      where: { id: { in: categoryIds } },
+    });
+
+    sendSuccess(res, {
+      message: `${result.count} categories deleted successfully`,
+      deletedCount: result.count,
+    });
+  } catch (error) {
+    next(error);
+  }
+};

@@ -1,0 +1,513 @@
+[
+  {
+    "productId": "cmrskj33l000501un0jmeg2pr",
+    "productName": "BLC A4 Printing Paper 70Gsm",
+    "sku": "IBD-A4paper-006",
+    "currentCategories": [
+      "Office Supplies",
+      "Stationery"
+    ],
+    "suggestedCategories": [],
+    "confidence": "low",
+    "reasoning": "No keyword matches found - manual categorization needed"
+  },
+  {
+    "productId": "cmsus4wlv000e016zomhsfdrg",
+    "productName": "Cash Book Register",
+    "sku": "IBD-cash book register-028",
+    "currentCategories": [
+      "Office Registers"
+    ],
+    "suggestedCategories": [
+      "hardbound-registers",
+      "softbound-registers"
+    ],
+    "confidence": "high",
+    "reasoning": "\"register\" → hardbound-registers; \"register\" → softbound-registers"
+  },
+  {
+    "productId": "cmtequxlq00080175gdv0h814",
+    "productName": "Casio FX82MS scientific calculator",
+    "sku": "IBD-casio scientific calculator-031",
+    "currentCategories": [
+      "Calculators",
+      "Office Supplies",
+      "Stationery"
+    ],
+    "suggestedCategories": [
+      "calculators-new"
+    ],
+    "confidence": "high",
+    "reasoning": "\"calculator, scientific calculator\" → calculators-new"
+  },
+  {
+    "productId": "cmteql30y00020175clsxackm",
+    "productName": "Casio fx991ES PLUS 2nd Edition",
+    "sku": "IBD-casio scientific calculator-030",
+    "currentCategories": [
+      "Calculators",
+      "Office Supplies",
+      "Stationery"
+    ],
+    "suggestedCategories": [
+      "calculators-new"
+    ],
+    "confidence": "high",
+    "reasoning": "\"calculator, scientific calculator\" → calculators-new"
+  },
+  {
+    "productId": "cmsjbmpnj004c018i77h5z4p0",
+    "productName": "Casio fx991ES plus scientific calculator",
+    "sku": "IBD-casio scientific calculator-021",
+    "currentCategories": [
+      "Calculators",
+      "Office Supplies",
+      "Stationery"
+    ],
+    "suggestedCategories": [
+      "calculators-new"
+    ],
+    "confidence": "high",
+    "reasoning": "\"calculator, scientific calculator\" → calculators-new"
+  },
+  {
+    "productId": "cmrtlir6c000t01unk8fczt3m",
+    "productName": "Citifree Calculator CT 140E",
+    "sku": "IBD-calculator-007",
+    "currentCategories": [
+      "Calculators",
+      "Office Supplies",
+      "Stationery"
+    ],
+    "suggestedCategories": [
+      "calculators-new"
+    ],
+    "confidence": "medium",
+    "reasoning": "\"calculator\" → calculators-new"
+  },
+  {
+    "productId": "cmtg62s4n000v0175e3tqnapf",
+    "productName": "Digital Tally counter",
+    "sku": "IBD-digital counter-032",
+    "currentCategories": [
+      "Calculators"
+    ],
+    "suggestedCategories": [],
+    "confidence": "low",
+    "reasoning": "No keyword matches found - manual categorization needed"
+  },
+  {
+    "productId": "cmsqgdabr000t01zcyltgyl0k",
+    "productName": "Dollar Board Ink 15ml (pack of 12 bottle)",
+    "sku": "IBD-dollar board ink-025",
+    "currentCategories": [
+      "Stationery",
+      "Office Supplies"
+    ],
+    "suggestedCategories": [],
+    "confidence": "low",
+    "reasoning": "No keyword matches found - manual categorization needed"
+  },
+  {
+    "productId": "cmrpe0pqr0001014nt7jvkiin",
+    "productName": "Dollar My Pencil ",
+    "sku": "IBD-pencil-002",
+    "currentCategories": [
+      "Stationery",
+      "Office Supplies"
+    ],
+    "suggestedCategories": [
+      "pens",
+      "pencils"
+    ],
+    "confidence": "high",
+    "reasoning": "\"pen\" → pens; \"pencil\" → pencils"
+  },
+  {
+    "productId": "cmthmur1w0002016pr5c3sjj3",
+    "productName": "Dollar pointers WOW Fineliner",
+    "sku": "IBD-Dollar pointer -033",
+    "currentCategories": [
+      "Stationery",
+      "Office Supplies"
+    ],
+    "suggestedCategories": [],
+    "confidence": "low",
+    "reasoning": "No keyword matches found - manual categorization needed"
+  },
+  {
+    "productId": "cmsghaafq001n018i34vtoa6w",
+    "productName": "Dux Jumbo 12 Color Pencils",
+    "sku": "IBD-duxjumbo-017",
+    "currentCategories": [
+      "Stationery"
+    ],
+    "suggestedCategories": [
+      "pens",
+      "pencils",
+      "crayons-coloring"
+    ],
+    "confidence": "high",
+    "reasoning": "\"pen\" → pens; \"pencil\" → pencils; \"color pencil\" → crayons-coloring"
+  },
+  {
+    "productId": "cmsafykpa0009018i9hrmn9v0",
+    "productName": "Ecotone Laser Toner for Printer",
+    "sku": "IBD-eco lazer toner-011",
+    "currentCategories": [
+      "Office Supplies",
+      "Stationery"
+    ],
+    "suggestedCategories": [],
+    "confidence": "low",
+    "reasoning": "No keyword matches found - manual categorization needed"
+  },
+  {
+    "productId": "cmsp2c388000b01zceqz7iauu",
+    "productName": "Fuji Gun Tacker Stapler",
+    "sku": "IBD-fuji-gun-tacker stapler-024",
+    "currentCategories": [
+      "Staplers",
+      "Office Supplies",
+      "Stationery"
+    ],
+    "suggestedCategories": [
+      "staplers-punches"
+    ],
+    "confidence": "high",
+    "reasoning": "\"stapler, staple\" → staplers-punches"
+  },
+  {
+    "productId": "cmsc9gygy000h018idwfyvlnr",
+    "productName": "Goldfish 12 Color Pencils Full Size",
+    "sku": "IBD-goldfish colour pencil-012",
+    "currentCategories": [
+      "Stationery"
+    ],
+    "suggestedCategories": [
+      "pens",
+      "pencils",
+      "crayons-coloring"
+    ],
+    "confidence": "high",
+    "reasoning": "\"pen\" → pens; \"pencil\" → pencils; \"color pencil\" → crayons-coloring"
+  },
+  {
+    "productId": "cmsqgyqag000z01zcw50eq49q",
+    "productName": "Holographic  Decorated Sheet  (pack of 96sheet)",
+    "sku": "IBD-holographic sheet-026",
+    "currentCategories": [
+      "Stationery"
+    ],
+    "suggestedCategories": [
+      "graph-notebooks"
+    ],
+    "confidence": "medium",
+    "reasoning": "\"graph\" → graph-notebooks"
+  },
+  {
+    "productId": "cmsf1xz980012018iuggv4fjg",
+    "productName": "Hot Glue Gun",
+    "sku": "IBD-hot-glue-gun-016",
+    "currentCategories": [
+      "Stationery",
+      "Office Supplies"
+    ],
+    "suggestedCategories": [
+      "glue-sticks-liquid"
+    ],
+    "confidence": "medium",
+    "reasoning": "\"glue\" → glue-sticks-liquid"
+  },
+  {
+    "productId": "cmsf1mt8b000x018iifk35hde",
+    "productName": "Hot Glue Sticks (Pack of 60 sticks)",
+    "sku": "IBD-hotglue-015",
+    "currentCategories": [
+      "Stationery",
+      "Office Supplies"
+    ],
+    "suggestedCategories": [
+      "glue-sticks-liquid"
+    ],
+    "confidence": "high",
+    "reasoning": "\"glue, glue stick\" → glue-sticks-liquid"
+  },
+  {
+    "productId": "cmrs7t1id000h012o1v4y2evn",
+    "productName": "Kids Wish Fomic Clay",
+    "sku": "IBD-clay-005",
+    "currentCategories": [
+      "Stationery"
+    ],
+    "suggestedCategories": [],
+    "confidence": "low",
+    "reasoning": "No keyword matches found - manual categorization needed"
+  },
+  {
+    "productId": "cmsz15k4t0009013re7evmpdx",
+    "productName": "Ledger Register",
+    "sku": "IBD-ledger register-031",
+    "currentCategories": [
+      "Office Registers"
+    ],
+    "suggestedCategories": [
+      "hardbound-registers",
+      "softbound-registers"
+    ],
+    "confidence": "high",
+    "reasoning": "\"register\" → hardbound-registers; \"register\" → softbound-registers"
+  },
+  {
+    "productId": "cmsdmqghb000t018i0mxd52wu",
+    "productName": "M&G Writing Pencils (Pack of 12)",
+    "sku": "IBD-m&g-pencil-014",
+    "currentCategories": [
+      "Stationery",
+      "Office Supplies"
+    ],
+    "suggestedCategories": [
+      "pens",
+      "pencils"
+    ],
+    "confidence": "high",
+    "reasoning": "\"pen\" → pens; \"pencil\" → pencils"
+  },
+  {
+    "productId": "cmrs7bimr0007012o4wh8fh6n",
+    "productName": "Mercury Stapler",
+    "sku": "IBD-stapler -004",
+    "currentCategories": [
+      "Staplers"
+    ],
+    "suggestedCategories": [
+      "staplers-punches"
+    ],
+    "confidence": "high",
+    "reasoning": "\"stapler, staple\" → staplers-punches"
+  },
+  {
+    "productId": "cmshwjabv001s018ipjes2ntd",
+    "productName": "Money Tester Pen🖊️ (Counterfeit Money Detector)",
+    "sku": "IBD-money-tester-pen-019",
+    "currentCategories": [
+      "Stationery",
+      "Office Supplies"
+    ],
+    "suggestedCategories": [
+      "pens"
+    ],
+    "confidence": "medium",
+    "reasoning": "\"pen\" → pens"
+  },
+  {
+    "productId": "cmsc9tdxo000l018ihqbhjd5b",
+    "productName": "Mouse/Rat Trap Book",
+    "sku": "IBD-mouse book-013",
+    "currentCategories": [
+      "Stationery",
+      "Office Supplies"
+    ],
+    "suggestedCategories": [],
+    "confidence": "low",
+    "reasoning": "No keyword matches found - manual categorization needed"
+  },
+  {
+    "productId": "cmsusb2v10000013rmoxtmtbm",
+    "productName": "Office Attendance Register",
+    "sku": "IBD-office attendance-029",
+    "currentCategories": [
+      "Office Registers"
+    ],
+    "suggestedCategories": [
+      "hardbound-registers",
+      "softbound-registers"
+    ],
+    "confidence": "high",
+    "reasoning": "\"register\" → hardbound-registers; \"register\" → softbound-registers"
+  },
+  {
+    "productId": "cmshxh0kj0020018igzjzepul",
+    "productName": "Original UV Light Money Tester",
+    "sku": "IBD-uvlight-020",
+    "currentCategories": [
+      "Stationery",
+      "Office Supplies"
+    ],
+    "suggestedCategories": [],
+    "confidence": "low",
+    "reasoning": "No keyword matches found - manual categorization needed"
+  },
+  {
+    "productId": "cms0gu8290000015zc7juxtlu",
+    "productName": "Osaka Tape",
+    "sku": "IBD-osaka- 008",
+    "currentCategories": [
+      "Stationery",
+      "Office Supplies"
+    ],
+    "suggestedCategories": [],
+    "confidence": "low",
+    "reasoning": "No keyword matches found - manual categorization needed"
+  },
+  {
+    "productId": "cmrpdna8w0006011uzap28uy1",
+    "productName": "Oxford Countdown Math Book 3rd Edition",
+    "sku": "IBD-math-001",
+    "currentCategories": [
+      "Books"
+    ],
+    "suggestedCategories": [],
+    "confidence": "low",
+    "reasoning": "No keyword matches found - manual categorization needed"
+  },
+  {
+    "productId": "cmsgikmb5001p018i0flnwfg3",
+    "productName": "Oxford Salam Islamiyat Book",
+    "sku": "IBD-oxford-salam-018",
+    "currentCategories": [
+      "Books"
+    ],
+    "suggestedCategories": [],
+    "confidence": "low",
+    "reasoning": "No keyword matches found - manual categorization needed"
+  },
+  {
+    "productId": "cmsafe7g10003018iesqg041l",
+    "productName": "Paper Tray 3 step",
+    "sku": "IBD-paper tray-010",
+    "currentCategories": [
+      "Stationery",
+      "Office Supplies"
+    ],
+    "suggestedCategories": [],
+    "confidence": "low",
+    "reasoning": "No keyword matches found - manual categorization needed"
+  },
+  {
+    "productId": "cmt34c1o1000i013r8xyn1rs8",
+    "productName": "Pilot Master Board Marker",
+    "sku": "IBD-pilot Board Marker -032",
+    "currentCategories": [
+      "Stationery",
+      "Office Supplies"
+    ],
+    "suggestedCategories": [
+      "markers-highlighters"
+    ],
+    "confidence": "medium",
+    "reasoning": "\"marker\" → markers-highlighters"
+  },
+  {
+    "productId": "cmtk8jkr4000l016p1a8kz8df",
+    "productName": "Shiny Round stamp",
+    "sku": "IBD-shiny stamp-035",
+    "currentCategories": [
+      "Office Supplies"
+    ],
+    "suggestedCategories": [
+      "staplers-punches"
+    ],
+    "confidence": "medium",
+    "reasoning": "\"stamp\" → staplers-punches"
+  },
+  {
+    "productId": "cmtcg224x00010150od1kwfcc",
+    "productName": "Snow spray",
+    "sku": "IBD-snow spray -033",
+    "currentCategories": [
+      "Stationery"
+    ],
+    "suggestedCategories": [],
+    "confidence": "low",
+    "reasoning": "No keyword matches found - manual categorization needed"
+  },
+  {
+    "productId": "cmstdfmrx0004015qrohzer1d",
+    "productName": "Spending Bag",
+    "sku": "IBD-spending-bag-027",
+    "currentCategories": [
+      "Office Supplies"
+    ],
+    "suggestedCategories": [
+      "pens",
+      "school-bags"
+    ],
+    "confidence": "high",
+    "reasoning": "\"pen\" → pens; \"bag\" → school-bags"
+  },
+  {
+    "productId": "cmsno47px000101zcyxfes6gz",
+    "productName": "Sticky Notes",
+    "sku": "IBD-sticky notes -023",
+    "currentCategories": [
+      "Stationery",
+      "Office Supplies"
+    ],
+    "suggestedCategories": [],
+    "confidence": "low",
+    "reasoning": "No keyword matches found - manual categorization needed"
+  },
+  {
+    "productId": "cmsusm3990003013rlszhulf1",
+    "productName": "Stock Register",
+    "sku": "IBD-stock register-030",
+    "currentCategories": [
+      "Office Registers"
+    ],
+    "suggestedCategories": [
+      "hardbound-registers",
+      "softbound-registers"
+    ],
+    "confidence": "high",
+    "reasoning": "\"register\" → hardbound-registers; \"register\" → softbound-registers"
+  },
+  {
+    "productId": "cmrpe9kfx0005014nq8yrod49",
+    "productName": "Tasbih Counter",
+    "sku": "IBD-counter-003",
+    "currentCategories": [
+      "Calculators"
+    ],
+    "suggestedCategories": [],
+    "confidence": "low",
+    "reasoning": "No keyword matches found - manual categorization needed"
+  },
+  {
+    "productId": "cmslxb0y10000016l70q6ko1o",
+    "productName": "Uv money detector light",
+    "sku": "IBD-uv money detector-022",
+    "currentCategories": [
+      "Stationery",
+      "Office Supplies"
+    ],
+    "suggestedCategories": [],
+    "confidence": "low",
+    "reasoning": "No keyword matches found - manual categorization needed"
+  },
+  {
+    "productId": "cmtisfvl1000i016pkwto521v",
+    "productName": "Water Magic Book 🌊",
+    "sku": "IBD-water book -034",
+    "currentCategories": [
+      "Stationery"
+    ],
+    "suggestedCategories": [
+      "novels-fiction"
+    ],
+    "confidence": "medium",
+    "reasoning": "\"magic book\" → novels-fiction"
+  },
+  {
+    "productId": "cms0r34h3000f015ze3fzqihi",
+    "productName": "Whiteboard  Size 6x4",
+    "sku": "IBD-whiteboard-009",
+    "currentCategories": [
+      "Stationery",
+      "Office Supplies"
+    ],
+    "suggestedCategories": [],
+    "confidence": "low",
+    "reasoning": "No keyword matches found - manual categorization needed"
+  }
+]
