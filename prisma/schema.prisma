@@ -176,6 +176,7 @@ model ProductVariant {
   name          String
   sku           String                 @unique
   price         Decimal                @db.Decimal(10, 2)
+  originalPrice Decimal?               @db.Decimal(10, 2)
   stockQuantity Int                    @default(0)
   attributes    String
   isActive      Boolean                @default(true)
