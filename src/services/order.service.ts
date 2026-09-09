@@ -213,13 +213,38 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
       throw new BadRequestError('Selected shipping method is no longer available');
     }
 
-    shippingCost = Number(shippingMethod.baseCost);
+    // Conditional pricing — must mirror the frontend (useShippingMethods hook):
+    //  - subtotal >= freeShippingThreshold → free (0)
+    //  - subtotal <  freeShippingThreshold → conditionalCost (fall back to baseCost)
+    //  - no threshold set                  → baseCost
+    // `subtotal` here is the cart item total (before discount), same basis the
+    // frontend uses when it computes the cost it expects.
+    const threshold =
+      shippingMethod.freeShippingThreshold != null
+        ? Number(shippingMethod.freeShippingThreshold)
+        : null;
+    const conditionalCost =
+      shippingMethod.conditionalCost != null
+        ? Number(shippingMethod.conditionalCost)
+        : null;
+    const baseCost = Number(shippingMethod.baseCost);
+
+    if (threshold !== null) {
+      shippingCost = subtotal >= threshold ? 0 : (conditionalCost ?? baseCost);
+    } else {
+      shippingCost = baseCost;
+    }
+
     shippingMethodId = shippingMethod.id;
 
     logger.info('Shipping method applied to order', {
       shippingMethodId,
       shippingCost,
       shippingMethodName: shippingMethod.name,
+      subtotal,
+      threshold,
+      conditionalCost,
+      baseCost,
     });
   }
 

@@ -861,22 +861,48 @@ export const createVariant = async (data: CreateVariantData) => {
     throw new ConflictError('Variant with this SKU already exists');
   }
 
-  const variant = await prisma.productVariant.create({
-    data: {
-      productId: data.productId,
-      name: data.name,
-      sku: data.sku,
-      price: data.price,
-      stockQuantity: data.stockQuantity,
-      attributes: JSON.stringify(data.attributes),
-      isActive: data.isActive,
-    },
+  const isDefault = data.isDefault ?? false;
+
+  const variant = await prisma.$transaction(async (tx) => {
+    // If this variant becomes the default, unset the previous default first
+    if (isDefault) {
+      await tx.productVariant.updateMany({
+        where: { productId: data.productId, isDefault: true },
+        data: { isDefault: false },
+      });
+    }
+
+    const created = await tx.productVariant.create({
+      data: {
+        productId: data.productId,
+        name: data.name,
+        sku: data.sku,
+        price: data.price,
+        stockQuantity: data.stockQuantity,
+        attributes: JSON.stringify(data.attributes),
+        isActive: data.isActive,
+        isDefault,
+      },
+    });
+
+    // Keep the product's default pointer and hasVariants flag in sync
+    if (isDefault) {
+      await tx.product.update({
+        where: { id: data.productId },
+        data: {
+          defaultVariantId: created.id,
+          hasVariants: true,
+        },
+      });
+    }
+
+    return created;
   });
 
   return variant;
 };
 
-export const getVariantsByProduct = async (productId: string) => {
+export const getVariantsByProduct = async (productId: string, isActive?: boolean) => {
   const product = await prisma.product.findUnique({
     where: { id: productId },
   });
@@ -886,7 +912,10 @@ export const getVariantsByProduct = async (productId: string) => {
   }
 
   const variants = await prisma.productVariant.findMany({
-    where: { productId },
+    where: {
+      productId,
+      ...(isActive !== undefined ? { isActive } : {}),
+    },
     orderBy: { createdAt: 'asc' },
   });
 
@@ -926,6 +955,39 @@ export const updateVariant = async (id: string, data: UpdateVariantData) => {
   if (data.attributes !== undefined) updateData.attributes = JSON.stringify(data.attributes);
   if (data.isActive !== undefined) updateData.isActive = data.isActive;
 
+  // Handle the default flag change in a transaction so the product's
+  // defaultVariantId pointer stays consistent with the variant flags
+  if (data.isDefault !== undefined && data.isDefault !== variant.isDefault) {
+    updateData.isDefault = data.isDefault;
+
+    const updatedVariant = await prisma.$transaction(async (tx) => {
+      if (data.isDefault) {
+        // Unset previous default variant(s), then point the product at this one
+        await tx.productVariant.updateMany({
+          where: { productId: variant.productId, isDefault: true },
+          data: { isDefault: false },
+        });
+        await tx.product.update({
+          where: { id: variant.productId },
+          data: { defaultVariantId: id, hasVariants: true },
+        });
+      } else {
+        // Unsetting the default: clear the product pointer if it referenced this variant
+        await tx.product.updateMany({
+          where: { id: variant.productId, defaultVariantId: id },
+          data: { defaultVariantId: null },
+        });
+      }
+
+      return tx.productVariant.update({
+        where: { id },
+        data: updateData,
+      });
+    });
+
+    return updatedVariant;
+  }
+
   const updatedVariant = await prisma.productVariant.update({
     where: { id },
     data: updateData,
@@ -941,7 +1003,24 @@ export const deleteVariant = async (id: string) => {
     throw new NotFoundError('Variant not found');
   }
 
-  await prisma.productVariant.delete({ where: { id } });
+  await prisma.$transaction(async (tx) => {
+    await tx.productVariant.delete({ where: { id } });
+
+    const remaining = await tx.productVariant.count({
+      where: { productId: variant.productId },
+    });
+
+    // Keep the product's default pointer / hasVariants flag consistent
+    if (variant.isDefault || remaining === 0) {
+      await tx.product.update({
+        where: { id: variant.productId },
+        data: {
+          ...(variant.isDefault ? { defaultVariantId: null } : {}),
+          ...(remaining === 0 ? { hasVariants: false } : {}),
+        },
+      });
+    }
+  });
 
   return { message: 'Variant deleted successfully' };
 };

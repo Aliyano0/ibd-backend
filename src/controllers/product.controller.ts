@@ -209,8 +209,12 @@ export const getVariantsByProduct = async (
 ): Promise<void> => {
   try {
     const productId = getStringParam(req.params.productId, 'product ID');
-    const variants = await productService.getVariantsByProduct(productId);
-    sendSuccess(res, variants);
+    const isActiveParam = req.query.isActive;
+    const isActive =
+      isActiveParam === 'true' ? true : isActiveParam === 'false' ? false : undefined;
+    const variants = await productService.getVariantsByProduct(productId, isActive);
+    // Wrap in { variants } to match the API contract: { success, data: { variants: [...] } }
+    sendSuccess(res, { variants });
   } catch (error) {
     next(error);
   }
