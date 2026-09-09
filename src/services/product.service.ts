@@ -1479,7 +1479,7 @@ export const getNewArrivals = async (limit: number = 10) => {
 export const getLocallyManufacturedProducts = async (limit: number = 10) => {
   const products = await prisma.product.findMany({
     where: {
-      isLocallyManufactured: true,
+      locallyManufactured: true,
       isActive: true,
     },
     take: limit,
