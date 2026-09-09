@@ -27,6 +27,16 @@ export const getOrCreateCart = async (userId: string) => {
                 take: 1,
                 orderBy: { displayOrder: 'asc' },
               },
+              categories: {
+                take: 1,
+                select: {
+                  category: {
+                    select: {
+                      name: true,
+                    },
+                  },
+                },
+              },
             },
           },
         },
@@ -52,6 +62,16 @@ export const getOrCreateCart = async (userId: string) => {
                   take: 1,
                   orderBy: { displayOrder: 'asc' },
                 },
+                categories: {
+                  take: 1,
+                  select: {
+                    category: {
+                      select: {
+                        name: true,
+                      },
+                    },
+                  },
+                },
               },
             },
           },
@@ -73,20 +93,59 @@ export const getCart = async (userId: string) => {
   let subtotal = 0;
   let totalItems = 0;
 
-  const items = cart.items.map((item) => {
-    const itemTotal = Number(item.product.price) * item.quantity;
-    subtotal += itemTotal;
-    totalItems += item.quantity;
+  // Fetch variant details for items that have variants
+  const itemsWithVariants = await Promise.all(
+    cart.items.map(async (item) => {
+      let variant = null;
+      let price = Number(item.product.price);
 
-    return {
-      ...item,
-      product: {
-        ...item.product,
-        price: Number(item.product.price),
-      },
-      itemTotal,
-    };
-  });
+      if (item.variantId) {
+        variant = await prisma.productVariant.findUnique({
+          where: { id: item.variantId },
+          select: {
+            id: true,
+            name: true,
+            price: true,
+            attributes: true,
+            stockQuantity: true,
+            isActive: true,
+            images: {
+              take: 1,
+              orderBy: { displayOrder: 'asc' },
+            },
+          },
+        });
+
+        if (variant) {
+          price = Number(variant.price);
+        }
+      }
+
+      const itemTotal = price * item.quantity;
+      subtotal += itemTotal;
+      totalItems += item.quantity;
+
+      return {
+        ...item,
+        product: {
+          ...item.product,
+          price: Number(item.product.price),
+          categories: item.product.categories, // Explicitly preserve categories
+        },
+        variant: variant ? {
+          id: variant.id,
+          name: variant.name,
+          price: Number(variant.price),
+          attributes: variant.attributes,
+          stockQuantity: variant.stockQuantity,
+          isActive: variant.isActive,
+          images: variant.images,
+        } : null,
+        itemTotal,
+        effectivePrice: price,
+      };
+    })
+  );
 
   return {
     cart: {
@@ -95,7 +154,7 @@ export const getCart = async (userId: string) => {
       createdAt: cart.createdAt,
       updatedAt: cart.updatedAt,
     },
-    items,
+    items: itemsWithVariants,
     summary: {
       subtotal,
       totalItems,

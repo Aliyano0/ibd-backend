@@ -520,7 +520,8 @@ interface OrderReceiptData {
     quantity: number;
     unitPrice: number;
     totalPrice: number;
-    variantAttributes?: Record<string, string>; // e.g., { Size: "Large", Color: "Blue" }
+    variantName?: string | null;
+    variantAttributes?: Record<string, string> | null;
   }>;
   subtotal: number;
   total: number;
@@ -572,6 +573,12 @@ export const sendAdminOrderNotification = async (
   const itemsHtml = orderData.items
     .map(
       (item) => {
+        const variantInfo = item.variantName
+          ? `<div style="margin-top: 4px; font-size: 13px; color: #666; font-weight: 500;">
+              ${item.variantName}
+            </div>`
+          : '';
+
         const variantChips = item.variantAttributes && Object.keys(item.variantAttributes).length > 0
           ? `<div style="margin-top: 6px;">
               ${Object.entries(item.variantAttributes)
@@ -585,7 +592,8 @@ export const sendAdminOrderNotification = async (
         return `
     <tr>
       <td style="padding: 12px; border-bottom: 1px solid #eee;">
-        <strong>${item.name}</strong><br>
+        <strong>${item.name}</strong>
+        ${variantInfo}
         <span style="font-size: 12px; color: #666;">SKU: ${item.sku}</span>
         ${variantChips}
       </td>
@@ -975,6 +983,12 @@ export const sendOrderReceiptEmail = async (
   const itemsHtml = orderData.items
     .map(
       (item) => {
+        const variantInfo = item.variantName
+          ? `<div style="margin-top: 4px; font-size: 13px; color: #666; font-weight: 500;">
+              ${item.variantName}
+            </div>`
+          : '';
+
         const variantChips = item.variantAttributes && Object.keys(item.variantAttributes).length > 0
           ? `<div style="margin-top: 6px;">
               ${Object.entries(item.variantAttributes)
@@ -988,7 +1002,8 @@ export const sendOrderReceiptEmail = async (
         return `
     <tr>
       <td style="padding: 12px; border-bottom: 1px solid #eee;">
-        <strong>${item.name}</strong><br>
+        <strong>${item.name}</strong>
+        ${variantInfo}
         <span style="font-size: 12px; color: #666;">SKU: ${item.sku}</span>
         ${variantChips}
       </td>

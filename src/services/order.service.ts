@@ -39,6 +39,8 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
     totalPrice: number;
     productName: string;
     sku: string;
+    variantName: string | null;
+    variantAttributes: Record<string, string> | null;
   }> = [];
   let subtotal = 0;
   let cartId: string | null = null;
@@ -57,6 +59,9 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
 
       // Check variant if specified
       let variant = null;
+      let variantName = null;
+      let variantAttributes = null;
+
       if (item.variantId) {
         variant = await prisma.productVariant.findUnique({
           where: { id: item.variantId },
@@ -70,6 +75,16 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
           throw new BadRequestError(
             `Insufficient stock for "${product.name} - ${variant.name}". Only ${variant.stockQuantity} available`
           );
+        }
+
+        variantName = variant.name;
+        // Parse attributes string (stored as JSON string in DB)
+        try {
+          variantAttributes = typeof variant.attributes === 'string'
+            ? JSON.parse(variant.attributes)
+            : variant.attributes;
+        } catch (e) {
+          variantAttributes = null;
         }
       } else {
         if (product.stockQuantity < item.quantity) {
@@ -92,6 +107,8 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
         totalPrice,
         productName: product.name,
         sku: variant ? variant.sku : product.sku,
+        variantName,
+        variantAttributes,
       });
     }
   } else {
@@ -122,6 +139,9 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
 
       // Get variant if variantId exists
       let variant = null;
+      let variantName = null;
+      let variantAttributes = null;
+
       if (item.variantId) {
         variant = await prisma.productVariant.findUnique({
           where: { id: item.variantId },
@@ -137,6 +157,16 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
           throw new BadRequestError(
             `Insufficient stock for "${item.product.name} - ${variant.name}". Only ${variant.stockQuantity} available`
           );
+        }
+
+        variantName = variant.name;
+        // Parse attributes string (stored as JSON string in DB)
+        try {
+          variantAttributes = typeof variant.attributes === 'string'
+            ? JSON.parse(variant.attributes)
+            : variant.attributes;
+        } catch (e) {
+          variantAttributes = null;
         }
       } else {
         if (item.product.stockQuantity < item.quantity) {
@@ -160,6 +190,8 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
         totalPrice,
         productName: item.product.name,
         sku: variant ? variant.sku : item.product.sku,
+        variantName,
+        variantAttributes,
       });
     }
   }
@@ -326,7 +358,17 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
         billingAddress: JSON.stringify(billingAddress),
         notes: data.notes ?? null,
         items: {
-          create: orderItems,
+          create: orderItems.map(item => ({
+            productId: item.productId,
+            variantId: item.variantId,
+            productName: item.productName,
+            sku: item.sku,
+            variantName: item.variantName,
+            variantAttributes: item.variantAttributes as Prisma.InputJsonValue,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice,
+            totalPrice: item.totalPrice,
+          })),
         },
       },
       include: {
@@ -445,13 +487,29 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
       customerName,
       customerEmail,
       userId: order.user?.id ?? order.userId ?? '',
-      items: order.items.map((item) => ({
-        name: item.productName,
-        sku: item.sku,
-        quantity: item.quantity,
-        unitPrice: Number(item.unitPrice),
-        totalPrice: Number(item.totalPrice),
-      })),
+      items: order.items.map((item) => {
+        // Parse variant attributes if present
+        let variantAttributes = null;
+        if (item.variantAttributes) {
+          try {
+            variantAttributes = typeof item.variantAttributes === 'string'
+              ? JSON.parse(item.variantAttributes as string)
+              : item.variantAttributes;
+          } catch (e) {
+            variantAttributes = item.variantAttributes;
+          }
+        }
+
+        return {
+          name: item.productName,
+          sku: item.sku,
+          quantity: item.quantity,
+          unitPrice: Number(item.unitPrice),
+          totalPrice: Number(item.totalPrice),
+          variantName: item.variantName,
+          variantAttributes,
+        };
+      }),
       subtotal: Number(order.subtotal),
       total: Number(order.total),
       paymentMethod: order.paymentMethod,
