@@ -11,18 +11,21 @@ import {
   performanceLogger,
   errorRequestLogger,
 } from '@middleware/logging.middleware.js';
+import { apiRateLimiter } from '@middleware/rateLimit.middleware.js';
 import { APP_CONFIG } from '@utils/constants.js';
 import healthRoutes from '@routes/health.routes.js';
 import authRoutes from '@routes/auth.routes.js';
 import productRoutes from '@routes/product.routes.js';
 import cartRoutes from '@routes/cart.routes.js';
 import orderRoutes from '@routes/order.routes.js';
+import paymentRoutes from '@routes/payment.routes.js';
 import reviewRoutes from '@routes/review.routes.js';
 import promoCodeRoutes from '@routes/promoCode.routes.js';
 import shippingMethodRoutes from '@routes/shippingMethod.routes.js';
 import csrfRoutes from '@routes/csrf.routes.js';
 import adminRoutes from '@routes/admin.routes.js';
 import webhookRoutes from '@routes/webhook.routes.js';
+import { initializeJobs } from '@jobs/index.js';
 
 /**
  * Create and configure Express application
@@ -76,6 +79,13 @@ export const createApp = (): Express => {
   // API Routes
   const apiPrefix = `/api/${process.env.API_VERSION || APP_CONFIG.API_VERSION}`;
 
+  // Global API rate limiter (RATE_LIMITS.API → 100 requests/min per IP).
+  // `skipSuccessfulRequests: true`, so only FAILING requests are counted: normal
+  // browsing/checkout is unaffected, while 404-scanning, credential probing and
+  // other enumeration floods are bounded. The endpoint-specific limiters (auth,
+  // receipts, drafts, guest tracking) layer on top of this for tighter caps.
+  app.use(apiPrefix, apiRateLimiter);
+
   // Health check routes
   app.use(`${apiPrefix}/health`, healthRoutes);
 
@@ -97,6 +107,9 @@ export const createApp = (): Express => {
   // Order routes
   app.use(`${apiPrefix}`, orderRoutes);
 
+  // Payment routes (bank transfer receipts + admin verification, Spec 023)
+  app.use(`${apiPrefix}`, paymentRoutes);
+
   // Review routes
   app.use(`${apiPrefix}`, reviewRoutes);
 
@@ -117,6 +130,9 @@ export const createApp = (): Express => {
 
   // Global error handler - must be last
   app.use(errorHandler);
+
+  // Scheduled jobs (Spec 023: abandoned cart emails + cleanup)
+  initializeJobs();
 
   return app;
 };

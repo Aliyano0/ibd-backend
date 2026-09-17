@@ -36,10 +36,6 @@ Thumbs.db
 coverage/
 .nyc_output/
 
-# Prisma
-src/generated/prisma/
-prisma/migrations/*_migration.sql
-
 # Temporary files
 tmp/
 temp/

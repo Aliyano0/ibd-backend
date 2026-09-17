@@ -41,6 +41,6 @@ export type OrderStatus =
   | 'CANCELLED'
   | 'REFUNDED';
 
-export type PaymentMethod = 'COD' | 'BANK_TRANSFER' | 'ONLINE';
+export type PaymentMethod = 'COD' | 'BANK_TRANSFER' | 'PAYFAST_ONLINE';
 
 export type PaymentStatus = 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED';

@@ -6,6 +6,7 @@ import { validateBody, validateQuery } from '@middleware/validate.middleware.js'
 import {
   createOrderSchema,
   updateOrderStatusSchema,
+  updateOrderPaymentStatusSchema,
   cancelOrderSchema,
   orderQuerySchema,
   trackOrderSchema,
@@ -67,6 +68,14 @@ router.put(
   requireAdmin,
   validateBody(updateOrderStatusSchema),
   orderController.updateOrderStatus,
+);
+
+router.put(
+  '/admin/orders/:orderId/payment-status',
+  authenticate,
+  requireAdmin,
+  validateBody(updateOrderPaymentStatusSchema),
+  orderController.updateOrderPaymentStatus,
 );
 
 export default router;

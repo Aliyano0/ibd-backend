@@ -122,6 +122,23 @@ export const updateOrderStatus = async (
 };
 
 /**
+ * Update payment status manually (admin only) — mark COD payment collected.
+ */
+export const updateOrderPaymentStatus = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const orderId = getStringParam(req.params.orderId, 'order ID');
+    const order = await orderService.updateOrderPaymentStatus(orderId, req.body);
+    sendSuccess(res, order, 'Payment status updated successfully');
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
  * Cancel order
  */
 export const cancelOrder = async (

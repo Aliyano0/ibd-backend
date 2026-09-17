@@ -1,7 +1,7 @@
 # Iqbal Book Depot - Backend Documentation
 
-**Version:** 1.0.0
-**Last Updated:** September 6, 2026
+**Version:** 1.1.0
+**Last Updated:** September 14, 2026
 **Status:** Production Ready
 
 ---
@@ -1346,6 +1346,17 @@ All features are documented in the `specs/` directory:
     - Comprehensive order details including customer info and delivery address
     - Actionable email template with admin panel link
     - Sends to configured ADMIN_EMAIL (iqbalbookdepot06@gmail.com)
+
+17. **Bank Transfer Payment System** - `specs/023-online-transfer-payment-api.md` (+ [progress](specs/023-progress.md), [test cases](specs/023-online-transfer-payment-TEST-CASES.md))
+    - Two-phase receipt upload: pre-upload → HMAC-signed `receiptToken` → attached at order creation (mandatory before checkout)
+    - Receipts stored as Cloudinary **authenticated assets** — DB stores only public IDs; viewing requires server-signed URLs (1h API / 24h admin email / 5min customer preview TTL)
+    - Magic-byte file validation (JPEG/PNG/WebP/PDF), 5MB limit, honeypot on all public write paths
+    - Admin verification workflow: pending queue (filters/sort/pagination), approve → CONFIRMED/PAID, reject with reason → PAYMENT_REJECTED/FAILED + customer email; re-upload path returns order to PENDING (guest ownership via email match)
+    - Full guest-checkout parity (spec 014 patterns)
+    - DraftOrder abandoned-checkout recovery: 32-byte CSPRNG resume tokens (SHA-256 hashed at rest, 72h expiry), server-side re-validation of prices/stock/promo/shipping on resume with change report
+    - Cron jobs (node-cron): hourly abandoned-cart emails (6h delay, 1/recipient/24h anti-spam), daily 2AM cleanup (expired drafts + orphan tmp receipts, Payment-claimed assets protected); disable with `JOBS_ENABLED=false`
+    - Enum alignment: existing `BANK_TRANSFER` activated; dormant `ONLINE` renamed `PAYFAST_ONLINE` for future PayFast (spec 021); new `PAYMENT_REJECTED` order status; `Payment` model extended (accountUsed, receiptPublicId, verifiedAt/By, rejectedReason), `bankTransferProof` dropped
+    - **Migration note**: migration history was baselined (`0_baseline`) — production deploy requires `migrate resolve --applied 0_baseline` + stale `_prisma_migrations` cleanup before `migrate deploy` (details in specs/023-progress.md)
 
 ---
 

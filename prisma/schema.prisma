@@ -26,6 +26,7 @@ model User {
   cart                Cart?
   emailLogs           EmailLog[]
   orders              Order[]
+  draftOrders         DraftOrder[]
   passwordHistory     PasswordHistory[]
   passwordResetTokens PasswordResetToken[]
   reviews             Review[]
@@ -421,17 +422,21 @@ model OrderItem {
 }
 
 model Payment {
-  id                String        @id @default(cuid())
-  orderId           String        @unique
-  paymentMethod     PaymentMethod
-  paymentStatus     PaymentStatus @default(PENDING)
-  amount            Decimal       @db.Decimal(10, 2)
-  transactionId     String?
-  bankTransferProof String?
-  paidAt            DateTime?
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
-  order             Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  id              String        @id @default(cuid())
+  orderId         String        @unique
+  paymentMethod   PaymentMethod
+  paymentStatus   PaymentStatus @default(PENDING)
+  amount          Decimal       @db.Decimal(10, 2)
+  transactionId   String?       // Reserved for future PAYFAST_ONLINE integration (spec 021)
+  accountUsed     String?       // 'bank' | 'easypaisa' | 'jazzcash' | 'nayapay'
+  receiptPublicId String?       // Cloudinary public ID (authenticated asset)
+  verifiedAt      DateTime?
+  verifiedBy      String?       // Admin user ID (audit trail)
+  rejectedReason  String?       @db.Text
+  paidAt          DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  order           Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([orderId])
   @@map("payments")
@@ -448,6 +453,45 @@ model Invoice {
   @@index([orderId])
   @@index([invoiceNumber])
   @@map("invoices")
+}
+
+// Abandoned checkout snapshot for recovery emails (spec 023)
+model DraftOrder {
+  id                     String        @id @default(cuid())
+  userId                 String?
+  user                   User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  guestEmail             String?
+
+  // Checkout snapshot (JSON)
+  shippingAddress        Json
+  billingAddress         Json
+  items                  Json          // [{ productId, variantId?, quantity }]
+
+  paymentMethod          PaymentMethod
+  paymentAccountSelected String?
+
+  // Snapshot calculations — advisory only, always re-validated on resume
+  subtotal               Decimal       @db.Decimal(10, 2)
+  shippingCost           Decimal       @default(0) @db.Decimal(10, 2)
+  discountAmount         Decimal       @default(0) @db.Decimal(10, 2)
+  total                  Decimal       @db.Decimal(10, 2)
+  promoCodeId            String?
+  shippingMethodId       String?
+
+  // Recovery
+  resumeTokenHash        String?       @unique  // SHA-256 of raw token — raw tokens never stored
+  abandonedCartEmailSent Boolean       @default(false)
+  lastAbandonedEmailAt   DateTime?
+
+  expiresAt              DateTime
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
+
+  @@index([userId])
+  @@index([guestEmail])
+  @@index([expiresAt])
+  @@index([abandonedCartEmailSent, createdAt])
+  @@map("draft_orders")
 }
 
 model EmailLog {
@@ -496,12 +540,13 @@ enum OrderStatus {
   DELIVERED
   CANCELLED
   REFUNDED
+  PAYMENT_REJECTED
 }
 
 enum PaymentMethod {
   COD
   BANK_TRANSFER
-  ONLINE
+  PAYFAST_ONLINE
 }
 
 enum PaymentStatus {
@@ -524,6 +569,10 @@ enum EmailType {
   ORDER_SHIPPED
   ORDER_DELIVERED
   ORDER_CANCELLED
+  PAYMENT_PENDING_VERIFICATION
+  PAYMENT_APPROVED
+  PAYMENT_REJECTED
+  ABANDONED_CART
 }
 
 enum EmailStatus {

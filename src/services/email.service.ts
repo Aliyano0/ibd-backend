@@ -8,7 +8,8 @@ import type { Transporter } from 'nodemailer';
 import logger from '@utils/logger.js';
 import { sendHtmlEmail as sendViaBrevo } from './brevo.service.js';
 import { prisma } from '@config/database.js';
-import type { EmailType, EmailStatus } from '@prisma/client';
+import type { EmailType, EmailStatus, Prisma } from '@prisma/client';
+import { getSignedReceiptUrl } from './receipt-url.service.js';
 
 // Email configuration from environment variables
 const EMAIL_SERVICE = process.env.EMAIL_SERVICE || 'nodemailer'; // 'nodemailer' or 'brevo'
@@ -1241,4 +1242,503 @@ export const sendOrderReceiptEmail = async (
     'ORDER_CONFIRMATION',
     orderData.userId
   );
+};
+
+// ═══════════════════════════════════════════════════════════════
+// Bank Transfer Payment Emails (Spec 023)
+// ═══════════════════════════════════════════════════════════════
+
+/** Minimal order/payment shape the bank transfer emails need */
+interface BankTransferEmailOrder {
+  id: string;
+  orderNumber: string;
+  total: Prisma.Decimal;
+  userId?: string | null;
+  user?: { email: string; fullName: string } | null;
+  guestEmail?: string | null;
+  items?: Array<{
+    productName: string;
+    variantName?: string | null;
+    quantity: number;
+    unitPrice: number;
+    totalPrice: number;
+  }>;
+}
+
+/** Shared responsive table markup for order items (works down to 320px) */
+const itemsTableHtml = (items: NonNullable<BankTransferEmailOrder['items']>): string => `
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse; margin: 15px 0; font-size: 14px;">
+    <thead>
+      <tr style="text-align: left; color: #666; font-size: 12px;">
+        <th style="padding: 6px 4px; border-bottom: 2px solid #1a3a5c;">Item</th>
+        <th style="padding: 6px 4px; border-bottom: 2px solid #1a3a5c; text-align: center;">Qty</th>
+        <th style="padding: 6px 4px; border-bottom: 2px solid #1a3a5c; text-align: right;">Price</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${items
+        .map(
+          (item) => `
+        <tr>
+          <td style="padding: 10px 4px; border-bottom: 1px solid #eee;">
+            <strong>${item.productName}</strong>
+            ${item.variantName ? `<div style="font-size: 12px; color: #666;">${item.variantName}</div>` : ''}
+          </td>
+          <td style="padding: 10px 4px; border-bottom: 1px solid #eee; text-align: center;">${item.quantity}</td>
+          <td style="padding: 10px 4px; border-bottom: 1px solid #eee; text-align: right; white-space: nowrap;">Rs. ${item.totalPrice.toLocaleString('en-PK')}</td>
+        </tr>`,
+        )
+        .join('')}
+    </tbody>
+  </table>`;
+
+/** Shared responsive button — full width on small screens, inline on desktop */
+const buttonHtml = (url: string, label: string, bg = '#1a3a5c'): string => `
+  <div style="text-align: center; margin: 28px 10px;">
+    <a href="${url}" target="_blank" style="display: inline-block; background-color: ${bg}; color: #ffffff; padding: 14px 28px; text-decoration: none; border-radius: 4px; font-weight: bold; font-size: 15px; max-width: 100%;">${label}</a>
+  </div>`;
+
+/** Shared responsive footer */
+const footerHtml = (unsubscribe = false): string => `
+  <div style="margin-top: 30px; padding-top: 15px; border-top: 1px solid #eee; color: #999; font-size: 12px;">
+    © ${new Date().getFullYear()} Iqbal Book Depot. ${unsubscribe ? 'If you no longer wish to receive these emails, <a href="' + FRONTEND_URL + '" style="color: #999;">unsubscribe</a>.' : 'This is an automated email — please do not reply.'}
+  </div>`;
+
+const ACCOUNT_LABELS: Record<string, string> = {
+  bank: 'Bank Transfer',
+  easypaisa: 'Easypaisa',
+  jazzcash: 'JazzCash',
+  nayapay: 'Nayapay',
+};
+
+/**
+ * 1. Order Pending Verification — sent immediately after a bank transfer order is placed
+ */
+export const sendOrderPendingVerificationEmail = async (
+  order: BankTransferEmailOrder,
+  _payment: { accountUsed: string | null } | null,
+  ctx: { customerEmail: string; customerName: string; accountUsed: string | null },
+): Promise<void> => {
+  const accountLabel = ACCOUNT_LABELS[ctx.accountUsed ?? ''] ?? 'Bank Transfer';
+  // Registered users track in their profile; guests use the public tracking page
+  const trackUrl = order.userId
+    ? `${FRONTEND_URL}/user/orders`
+    : `${FRONTEND_URL}/track-order?orderNumber=${encodeURIComponent(order.orderNumber)}`;
+
+  const itemsHtml = order.items?.length
+    ? itemsTableHtml(order.items)
+    : `<p style="color: #666;">(Order items unavailable)</p>`;
+
+  const html = `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>Order Received - Payment Verification Pending</title>
+    </head>
+    <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
+      <center>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto;">
+          <tr>
+            <td style="padding: 16px;" align="center">
+              <h1 style="color: #1a3a5c; font-size: 22px; margin: 0;">Iqbal Book Depot</h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
+              <h2 style="margin-top: 0; font-size: 19px;">Order Received — Payment Verification Pending</h2>
+              <p>Hi ${ctx.customerName},</p>
+              <p>Thank you for your order <strong>#${order.orderNumber}</strong>! Here's what you ordered:</p>
+              ${itemsHtml}
+              <p style="text-align: right; font-size: 16px;"><strong>Order Total: Rs. ${Number(order.total).toLocaleString('en-PK')}</strong></p>
+              <p>We've received your ${accountLabel} payment receipt. Our team will verify your payment within 24 hours.</p>
+              <p><strong>What happens next?</strong></p>
+              <ul>
+                <li>Our team verifies your payment receipt</li>
+                <li>You'll receive an order confirmation email once verified</li>
+                <li>Track your order status anytime using the link below</li>
+              </ul>
+              ${buttonHtml(trackUrl, 'View Order Status')}
+              <p style="color: #666; font-size: 13px;">Need help? Contact us at ${ADMIN_EMAIL}</p>
+              ${footerHtml()}
+            </td>
+          </tr>
+        </table>
+      </center>
+    </body>
+    </html>
+  `;
+
+  await sendEmail(
+    ctx.customerEmail,
+    `Order #${order.orderNumber} Received — Payment Verification Pending`,
+    html,
+    'PAYMENT_PENDING_VERIFICATION',
+    order.userId ?? undefined,
+  );
+};
+
+/**
+ * 2. Admin receipt notification — sent when a bank transfer order is placed or a
+ * rejected payment is re-uploaded. Embeds a signed receipt URL (24h TTL).
+ */
+export const sendAdminPaymentReceiptEmail = async (
+  order: BankTransferEmailOrder,
+  payment: { receiptPublicId: string | null } | null,
+  ctx: { customerName: string; customerEmail: string; accountUsed: string | null },
+): Promise<void> => {
+  if (!payment?.receiptPublicId) {
+    logger.warn('Admin receipt email skipped — no receipt on payment', { orderId: order.id });
+    return;
+  }
+
+  // PDFs are delivered as raw downloads; images render inline
+  const isPdf = payment.receiptPublicId.toLowerCase().endsWith('.pdf');
+  const receiptUrl = getSignedReceiptUrl(
+    payment.receiptPublicId,
+    isPdf ? 'raw' : 'image',
+    24 * 60 * 60,
+  );
+  const verifyUrl = `${FRONTEND_URL}/admin/payment-verification`;
+  const accountLabel = ACCOUNT_LABELS[ctx.accountUsed ?? ''] ?? 'Bank Transfer';
+
+  const receiptPreview = isPdf
+    ? `<p style="word-break: break-all;"><a href="${receiptUrl}">Download payment receipt (PDF)</a></p>`
+    : `<p><img src="${receiptUrl}" alt="Payment Receipt" width="400" style="max-width: 100%; height: auto; border: 1px solid #eee; border-radius: 4px; display: block; margin: 0 auto;" /></p>`;
+
+  const html = `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>New Payment Receipt - Order #${order.orderNumber}</title>
+    </head>
+    <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
+      <center>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto;">
+          <tr>
+            <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
+              <h2 style="margin-top: 0; font-size: 19px;">New Payment Receipt — Order #${order.orderNumber}</h2>
+              <p style="word-break: break-word;"><strong>Customer:</strong> ${ctx.customerName} (${ctx.customerEmail})</p>
+              <p><strong>Order Total:</strong> Rs. ${Number(order.total).toLocaleString('en-PK')}</p>
+              <p><strong>Payment Account:</strong> ${accountLabel}</p>
+              <p>A payment receipt has been uploaded and requires verification.</p>
+              ${receiptPreview}
+              <p style="color: #999; font-size: 12px;">This receipt link expires in 24 hours.</p>
+              ${buttonHtml(verifyUrl, 'Verify Payment Now', '#16a34a')}
+            </td>
+          </tr>
+        </table>
+      </center>
+    </body>
+    </html>
+  `;
+
+  await sendEmail(
+    ADMIN_EMAIL,
+    `Payment Receipt — Order #${order.orderNumber} (Rs. ${Number(order.total).toLocaleString('en-PK')})`,
+    html,
+    'PAYMENT_PENDING_VERIFICATION',
+  );
+};
+
+/**
+ * 3. Payment approved — sent when admin verifies a bank transfer payment
+ */
+/**
+ * 3. Payment approved — sent when admin verifies a bank transfer payment.
+ * This is the FULL order confirmation for bank transfer orders (equivalent to the
+ * COD checkout confirmation) — the checkout-time confirmation is intentionally
+ * withheld until payment is verified.
+ */
+export const sendPaymentApprovedEmail = async (
+  order: BankTransferEmailOrder & {
+    subtotal?: number;
+    shippingCost?: number;
+    shippingAddress?: { fullName?: string; addressLine1?: string; addressLine2?: string | null; city?: string; postalCode?: string } | string | null;
+  },
+  ctx: { customerEmail: string; customerName: string },
+): Promise<void> => {
+  const trackUrl = order.userId
+    ? `${FRONTEND_URL}/user/orders`
+    : `${FRONTEND_URL}/track-order?orderNumber=${encodeURIComponent(order.orderNumber)}`;
+
+  const itemsHtml = order.items?.length
+    ? itemsTableHtml(order.items)
+    : '';
+
+  // Shipping address (JSON string from Prisma or already parsed)
+  let addressHtml = '';
+  if (order.shippingAddress) {
+    const addr = typeof order.shippingAddress === 'string'
+      ? (JSON.parse(order.shippingAddress) as { fullName?: string; addressLine1?: string; addressLine2?: string | null; city?: string; postalCode?: string })
+      : order.shippingAddress;
+    const lines = [addr.fullName, addr.addressLine1, addr.addressLine2, `${addr.city ?? ''} ${addr.postalCode ?? ''}`.trim()]
+      .filter(Boolean)
+      .join('<br>');
+    if (lines) {
+      addressHtml = `
+        <h3 style="font-size: 15px; margin-bottom: 6px;">Delivery Address</h3>
+        <p style="margin-top: 0; color: #555; font-size: 14px;">${lines}</p>`;
+    }
+  }
+
+  const totalsHtml = `
+    <table role="presentation" width="100%" style="margin-top: 10px; font-size: 14px; border-collapse: collapse;">
+      ${order.subtotal !== undefined ? `<tr><td style="padding: 4px 0; color: #555;">Subtotal</td><td style="padding: 4px 0; text-align: right;">Rs. ${order.subtotal.toLocaleString('en-PK')}</td></tr>` : ''}
+      ${order.shippingCost !== undefined ? `<tr><td style="padding: 4px 0; color: #555;">Shipping</td><td style="padding: 4px 0; text-align: right;">${order.shippingCost > 0 ? `Rs. ${order.shippingCost.toLocaleString('en-PK')}` : 'Free'}</td></tr>` : ''}
+      <tr><td style="padding: 6px 0;"><strong>Total Paid</strong></td><td style="padding: 6px 0; text-align: right;"><strong>Rs. ${Number(order.total).toLocaleString('en-PK')}</strong></td></tr>
+    </table>`;
+
+  const html = `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>Payment Verified - Order Confirmed</title>
+    </head>
+    <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
+      <center>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto;">
+          <tr>
+            <td style="padding: 16px;" align="center">
+              <h1 style="color: #1a3a5c; font-size: 22px; margin: 0;">Iqbal Book Depot</h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
+              <h2 style="margin-top: 0; font-size: 19px; color: #15803d;">Payment Verified — Order Confirmed! ✓</h2>
+              <p>Hi ${ctx.customerName},</p>
+              <p>Great news! Your payment for order <strong>#${order.orderNumber}</strong> has been verified and your order is now confirmed.</p>
+              ${itemsHtml}
+              ${totalsHtml}
+              ${addressHtml}
+              <p><strong>What's next?</strong></p>
+              <ul>
+                <li>We're processing your order</li>
+                <li>You'll receive a shipping notification with tracking details</li>
+                <li>Track your order anytime using the link below</li>
+              </ul>
+              ${buttonHtml(trackUrl, 'Track Your Order', '#15803d')}
+              <p>Thank you for shopping with Iqbal Book Depot!</p>
+              ${footerHtml()}
+            </td>
+          </tr>
+        </table>
+      </center>
+    </body>
+    </html>
+  `;
+
+  await sendEmail(
+    ctx.customerEmail,
+    `Order Confirmed — #${order.orderNumber} (Payment Verified)`,
+    html,
+    'PAYMENT_APPROVED',
+    order.userId ?? undefined,
+  );
+};
+
+/**
+ * 4. Payment rejected — sent when admin rejects a bank transfer payment.
+ * Includes the rejection reason and a re-upload link.
+ */
+export const sendPaymentRejectedEmail = async (
+  order: BankTransferEmailOrder,
+  payment: { rejectedReason: string | null } | null,
+  ctx: { customerEmail: string; customerName: string },
+): Promise<void> => {
+  const reason = payment?.rejectedReason || 'The receipt could not be verified.';
+  const reuploadUrl = order.userId
+    ? `${FRONTEND_URL}/user/orders`
+    : `${FRONTEND_URL}/track-order?orderNumber=${encodeURIComponent(order.orderNumber)}`;
+
+  const html = `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>Payment Verification Issue - Order #${order.orderNumber}</title>
+    </head>
+    <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
+      <center>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto;">
+          <tr>
+            <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
+              <h2 style="color: #b91c1c; margin-top: 0; font-size: 19px;">Payment Verification Issue — Order #${order.orderNumber}</h2>
+              <p>Hi ${ctx.customerName},</p>
+              <p>We were unable to verify the payment for your order <strong>#${order.orderNumber}</strong>.</p>
+              <p><strong>Reason:</strong> ${reason}</p>
+              <p><strong>Next steps:</strong></p>
+              <ul>
+                <li>Review the rejection reason above</li>
+                <li>Upload a new, clearer receipt from your order status page</li>
+                <li>Or contact our support team for assistance</li>
+              </ul>
+              ${buttonHtml(reuploadUrl, 'View Order & Upload New Receipt', '#b91c1c')}
+              <p style="color: #666; font-size: 13px;">Need help? Email us at ${ADMIN_EMAIL} or reply to this email.</p>
+              ${footerHtml()}
+            </td>
+          </tr>
+        </table>
+      </center>
+    </body>
+    </html>
+  `;
+
+  await sendEmail(
+    ctx.customerEmail,
+    `Action Required — Payment for Order #${order.orderNumber} Could Not Be Verified`,
+    html,
+    'PAYMENT_REJECTED',
+    order.userId ?? undefined,
+  );
+};
+
+/**
+ * 6. Order delivered — sent when an admin marks an order as DELIVERED.
+ * Follows the same responsive layout as the other bank-transfer emails.
+ */
+export const sendOrderDeliveredEmail = async (
+  order: BankTransferEmailOrder & {
+    shippingAddress?:
+      | { fullName?: string; addressLine1?: string; addressLine2?: string | null; city?: string; postalCode?: string }
+      | string
+      | null;
+    trackingNumber?: string | null;
+  },
+  ctx: { customerEmail: string; customerName: string },
+): Promise<void> => {
+  const trackUrl = order.userId
+    ? `${FRONTEND_URL}/user/orders`
+    : `${FRONTEND_URL}/track-order?orderNumber=${encodeURIComponent(order.orderNumber)}`;
+
+  const itemsHtml = order.items?.length ? itemsTableHtml(order.items) : '';
+
+  // Shipping address (JSON string from Prisma or already parsed)
+  let addressHtml = '';
+  if (order.shippingAddress) {
+    const addr = typeof order.shippingAddress === 'string'
+      ? (JSON.parse(order.shippingAddress) as { fullName?: string; addressLine1?: string; addressLine2?: string | null; city?: string; postalCode?: string })
+      : order.shippingAddress;
+    const lines = [addr.fullName, addr.addressLine1, addr.addressLine2, `${addr.city ?? ''} ${addr.postalCode ?? ''}`.trim()]
+      .filter(Boolean)
+      .join('<br>');
+    if (lines) {
+      addressHtml = `
+        <h3 style="font-size: 15px; margin-bottom: 6px;">Delivery Address</h3>
+        <p style="margin-top: 0; color: #555; font-size: 14px;">${lines}</p>`;
+    }
+  }
+
+  const trackingHtml = order.trackingNumber
+    ? `<p style="margin-top: 10px; color: #555; font-size: 14px;">Tracking number: <strong>${order.trackingNumber}</strong></p>`
+    : '';
+
+  const html = `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>Order Delivered</title>
+    </head>
+    <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
+      <center>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto;">
+          <tr>
+            <td style="padding: 16px;" align="center">
+              <h1 style="color: #1a3a5c; font-size: 22px; margin: 0;">Iqbal Book Depot</h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
+              <h2 style="margin-top: 0; font-size: 19px; color: #15803d;">Order Delivered! ✓</h2>
+              <p>Hi ${ctx.customerName},</p>
+              <p>Your order <strong>#${order.orderNumber}</strong> has been <strong>delivered</strong>. We hope you enjoy your purchase!</p>
+              ${itemsHtml}
+              ${trackingHtml}
+              ${addressHtml}
+              <p>If anything is wrong with your order — a missing or damaged item — just reply to this email or reach out through the link below and we'll make it right.</p>
+              ${buttonHtml(trackUrl, 'View Order', '#15803d')}
+              <p>Thank you for shopping with Iqbal Book Depot!</p>
+              ${footerHtml()}
+            </td>
+          </tr>
+        </table>
+      </center>
+    </body>
+    </html>
+  `;
+
+  await sendEmail(
+    ctx.customerEmail,
+    `Order Delivered — #${order.orderNumber}`,
+    html,
+    'ORDER_DELIVERED',
+    order.userId ?? undefined,
+  );
+};
+
+/**
+ * 5. Abandoned cart recovery — sent 6h after a draft order is left behind.
+ * Marketing-type email: includes unsubscribe headers.
+ */
+export const sendAbandonedCartEmail = async (
+  to: string,
+  ctx: { customerName: string; resumeToken: string; items: Array<{ name: string; quantity: number; price: number }>; total: number },
+): Promise<void> => {
+  const resumeUrl = `${FRONTEND_URL}/checkout?resume=${encodeURIComponent(ctx.resumeToken)}`;
+
+  const itemsHtml = itemsTableHtml(
+    ctx.items.map((item) => ({
+      productName: item.name,
+      variantName: null,
+      quantity: item.quantity,
+      unitPrice: item.price,
+      totalPrice: item.price * item.quantity,
+    })),
+  );
+
+  const html = `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>Complete Your Order</title>
+    </head>
+    <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
+      <center>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto;">
+          <tr>
+            <td style="padding: 16px;" align="center">
+              <h1 style="color: #1a3a5c; font-size: 22px; margin: 0;">Iqbal Book Depot</h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
+              <h2 style="margin-top: 0; font-size: 19px;">Complete Your Order — Items Still in Your Cart!</h2>
+              <p>Hi ${ctx.customerName},</p>
+              <p>You're almost there! We noticed you left some items in your cart:</p>
+              ${itemsHtml}
+              <p style="text-align: right; font-size: 16px;"><strong>Cart Total: Rs. ${ctx.total.toLocaleString('en-PK')}</strong></p>
+              <p>Don't miss out! Your items are waiting for you.</p>
+              ${buttonHtml(resumeUrl, 'Complete Your Order Now')}
+              <p style="color: #666; font-size: 13px;">This link takes you back to checkout with all your details saved. It expires in 72 hours.</p>
+              <p style="color: #999; font-size: 12px;">Questions? Reply to this email anytime.</p>
+              ${footerHtml(true)}
+            </td>
+          </tr>
+        </table>
+      </center>
+    </body>
+    </html>
+  `;
+
+  await sendEmail(to, 'Complete Your Order — Items Still in Your Cart!', html, 'ABANDONED_CART');
 };

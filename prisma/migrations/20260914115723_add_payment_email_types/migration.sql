@@ -1,0 +1,5 @@
+-- Spec 023: email types for bank transfer payment notifications
+ALTER TYPE "EmailType" ADD VALUE 'PAYMENT_PENDING_VERIFICATION';
+ALTER TYPE "EmailType" ADD VALUE 'PAYMENT_APPROVED';
+ALTER TYPE "EmailType" ADD VALUE 'PAYMENT_REJECTED';
+ALTER TYPE "EmailType" ADD VALUE 'ABANDONED_CART';

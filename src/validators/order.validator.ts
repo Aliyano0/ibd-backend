@@ -68,6 +68,9 @@ export const createOrderSchema = z.object({
   paymentMethod: z.enum(['COD', 'BANK_TRANSFER'], {
     message: 'Payment method must be COD or BANK_TRANSFER',
   }),
+  // Bank transfer fields (required when paymentMethod is BANK_TRANSFER — enforced via superRefine)
+  paymentAccountSelected: z.enum(['bank', 'easypaisa', 'jazzcash', 'nayapay']).optional(),
+  receiptToken: z.string().min(1, 'Receipt token is required for bank transfer').optional(),
   notes: z.string().optional(),
   sameAsShipping: z.boolean().optional().default(false),
 
@@ -100,14 +103,33 @@ export const createOrderSchema = z.object({
 
   // Honeypot field for bot detection
   _honeypot: z.string().optional(),
+})
+// Bank transfer orders must carry an account selection and a pre-uploaded receipt token
+.superRefine((data, ctx) => {
+  if (data.paymentMethod === 'BANK_TRANSFER') {
+    if (!data.paymentAccountSelected) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['paymentAccountSelected'],
+        message: 'Bank transfer requires selecting an account (bank, easypaisa, jazzcash, nayapay)',
+      });
+    }
+    if (!data.receiptToken) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['receiptToken'],
+        message: 'Bank transfer requires an uploaded payment receipt',
+      });
+    }
+  }
 });
 
 export const updateOrderStatusSchema = z.object({
   status: z.enum(
-    ['PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'REFUNDED'],
+    ['PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'REFUNDED', 'PAYMENT_REJECTED'],
     {
       message:
-        'Status must be one of: PENDING, CONFIRMED, PROCESSING, SHIPPED, DELIVERED, CANCELLED, REFUNDED',
+        'Status must be one of: PENDING, CONFIRMED, PROCESSING, SHIPPED, DELIVERED, CANCELLED, REFUNDED, PAYMENT_REJECTED',
     },
   ),
   notes: z.string().optional(),
@@ -117,11 +139,22 @@ export const cancelOrderSchema = z.object({
   reason: z.string().min(1, 'Cancellation reason is required'),
 });
 
+/**
+ * Manual payment-status update (admin) — used to mark COD payment as
+ * collected on delivery. Bank transfers verify through the payment
+ * verification flow instead (spec 023).
+ */
+export const updateOrderPaymentStatusSchema = z.object({
+  paymentStatus: z.enum(['PAID', 'REFUNDED'], {
+    message: 'Payment status must be one of: PAID, REFUNDED',
+  }),
+});
+
 export const orderQuerySchema = z.object({
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(10),
   status: z
-    .enum(['PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'REFUNDED'])
+    .enum(['PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'REFUNDED', 'PAYMENT_REJECTED'])
     .optional(),
   userId: z.string().optional(),
   startDate: z.coerce.date().optional(),
@@ -133,6 +166,7 @@ export const orderQuerySchema = z.object({
 // Type exports
 export type CreateOrderData = z.infer<typeof createOrderSchema>;
 export type UpdateOrderStatusData = z.infer<typeof updateOrderStatusSchema>;
+export type UpdateOrderPaymentStatusData = z.infer<typeof updateOrderPaymentStatusSchema>;
 export type CancelOrderData = z.infer<typeof cancelOrderSchema>;
 export type OrderQueryData = z.infer<typeof orderQuerySchema>;
 

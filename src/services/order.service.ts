@@ -1,15 +1,30 @@
-import { prisma } from '@config/database.js';
-import { BadRequestError, NotFoundError, ForbiddenError } from '@utils/errors.js';
-import type { Prisma } from '@prisma/client';
+import { prisma } from "@config/database.js";
+import {
+  BadRequestError,
+  NotFoundError,
+  ForbiddenError,
+} from "@utils/errors.js";
+import type { Prisma } from "@prisma/client";
 import type {
   CreateOrderData,
   UpdateOrderStatusData,
+  UpdateOrderPaymentStatusData,
   CancelOrderData,
   OrderQueryData,
-} from '@validators/order.validator.js';
-import { sendOrderReceiptEmail, sendAdminOrderNotification } from './email.service.js';
-import { validatePromoCode } from './promoCode.service.js';
-import logger from '@utils/logger.js';
+} from "@validators/order.validator.js";
+import {
+  sendOrderReceiptEmail,
+  sendAdminOrderNotification,
+  sendOrderDeliveredEmail,
+} from "./email.service.js";
+import { validatePromoCode } from "./promoCode.service.js";
+import logger from "@utils/logger.js";
+import { cloudinary } from "@config/cloudinary.js";
+import { verifyReceiptToken } from "./receipt-token.service.js";
+import {
+  sendOrderPendingVerificationEmail,
+  sendAdminPaymentReceiptEmail,
+} from "./email.service.js";
 
 // ============================================
 // ORDER SERVICES
@@ -24,10 +39,12 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
   // Validate guest-specific requirements
   if (isGuest) {
     if (!data.items || data.items.length === 0) {
-      throw new BadRequestError('Cart items are required for guest orders');
+      throw new BadRequestError("Cart items are required for guest orders");
     }
     if (!data.guestEmail || !data.guestPhone || !data.guestFullName) {
-      throw new BadRequestError('Guest contact information (email, phone, full name) is required');
+      throw new BadRequestError(
+        "Guest contact information (email, phone, full name) is required",
+      );
     }
   }
 
@@ -54,7 +71,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
       });
 
       if (!product || !product.isActive) {
-        throw new BadRequestError('Product not available');
+        throw new BadRequestError("Product not available");
       }
 
       // Check variant if specified
@@ -68,28 +85,31 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
         });
 
         if (!variant || !variant.isActive) {
-          throw new BadRequestError(`Variant for ${product.name} is not available`);
+          throw new BadRequestError(
+            `Variant for ${product.name} is not available`,
+          );
         }
 
         if (variant.stockQuantity < item.quantity) {
           throw new BadRequestError(
-            `Insufficient stock for "${product.name} - ${variant.name}". Only ${variant.stockQuantity} available`
+            `Insufficient stock for "${product.name} - ${variant.name}". Only ${variant.stockQuantity} available`,
           );
         }
 
         variantName = variant.name;
         // Parse attributes string (stored as JSON string in DB)
         try {
-          variantAttributes = typeof variant.attributes === 'string'
-            ? JSON.parse(variant.attributes)
-            : variant.attributes;
+          variantAttributes =
+            typeof variant.attributes === "string"
+              ? JSON.parse(variant.attributes)
+              : variant.attributes;
         } catch (e) {
           variantAttributes = null;
         }
       } else {
         if (product.stockQuantity < item.quantity) {
           throw new BadRequestError(
-            `Insufficient stock for "${product.name}". Only ${product.stockQuantity} available`
+            `Insufficient stock for "${product.name}". Only ${product.stockQuantity} available`,
           );
         }
       }
@@ -125,7 +145,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
     });
 
     if (!cart || cart.items.length === 0) {
-      throw new BadRequestError('Cart is empty');
+      throw new BadRequestError("Cart is empty");
     }
 
     cartId = cart.id;
@@ -134,7 +154,9 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
     for (const item of cart.items) {
       // Check if product is active
       if (!item.product.isActive) {
-        throw new BadRequestError(`Product "${item.product.name}" is no longer available`);
+        throw new BadRequestError(
+          `Product "${item.product.name}" is no longer available`,
+        );
       }
 
       // Get variant if variantId exists
@@ -148,30 +170,33 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
         });
 
         if (!variant) {
-          throw new NotFoundError('Product variant not found');
+          throw new NotFoundError("Product variant not found");
         }
         if (!variant.isActive) {
-          throw new BadRequestError(`Variant "${variant.name}" is no longer available`);
+          throw new BadRequestError(
+            `Variant "${variant.name}" is no longer available`,
+          );
         }
         if (variant.stockQuantity < item.quantity) {
           throw new BadRequestError(
-            `Insufficient stock for "${item.product.name} - ${variant.name}". Only ${variant.stockQuantity} available`
+            `Insufficient stock for "${item.product.name} - ${variant.name}". Only ${variant.stockQuantity} available`,
           );
         }
 
         variantName = variant.name;
         // Parse attributes string (stored as JSON string in DB)
         try {
-          variantAttributes = typeof variant.attributes === 'string'
-            ? JSON.parse(variant.attributes)
-            : variant.attributes;
+          variantAttributes =
+            typeof variant.attributes === "string"
+              ? JSON.parse(variant.attributes)
+              : variant.attributes;
         } catch (e) {
           variantAttributes = null;
         }
       } else {
         if (item.product.stockQuantity < item.quantity) {
           throw new BadRequestError(
-            `Insufficient stock for "${item.product.name}". Only ${item.product.stockQuantity} available`
+            `Insufficient stock for "${item.product.name}". Only ${item.product.stockQuantity} available`,
           );
         }
       }
@@ -198,7 +223,9 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
 
   // Use billing address same as shipping if specified
   const billingAddress =
-    data.sameAsShipping || !data.billingAddress ? data.shippingAddress : data.billingAddress;
+    data.sameAsShipping || !data.billingAddress
+      ? data.shippingAddress
+      : data.billingAddress;
 
   // Validate and calculate discount from promo code
   let discountAmount = 0;
@@ -208,19 +235,19 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
     const promoValidation = await validatePromoCode(
       data.promoCode,
       subtotal,
-      userId
+      userId,
     );
 
     if (!promoValidation.valid) {
       throw new BadRequestError(
-        promoValidation.message || 'Invalid promo code'
+        promoValidation.message || "Invalid promo code",
       );
     }
 
     discountAmount = promoValidation.discountAmount || 0;
     promoCodeId = promoValidation.promoCodeId || null;
 
-    logger.info('Promo code applied to order', {
+    logger.info("Promo code applied to order", {
       code: data.promoCode,
       discountAmount,
       subtotal,
@@ -238,11 +265,13 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
     });
 
     if (!shippingMethod) {
-      throw new BadRequestError('Invalid shipping method');
+      throw new BadRequestError("Invalid shipping method");
     }
 
     if (!shippingMethod.isActive) {
-      throw new BadRequestError('Selected shipping method is no longer available');
+      throw new BadRequestError(
+        "Selected shipping method is no longer available",
+      );
     }
 
     // Conditional pricing — must mirror the frontend (useShippingMethods hook):
@@ -269,7 +298,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
 
     shippingMethodId = shippingMethod.id;
 
-    logger.info('Shipping method applied to order', {
+    logger.info("Shipping method applied to order", {
       shippingMethodId,
       shippingCost,
       shippingMethodName: shippingMethod.name,
@@ -278,6 +307,29 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
       conditionalCost,
       baseCost,
     });
+  }
+
+  // Bank transfer: verify receipt token and confirm the Cloudinary asset exists
+  // (Spec 023 — receipt is mandatory before order placement)
+  let receiptPublicId: string | null = null;
+  if (data.paymentMethod === "BANK_TRANSFER") {
+    receiptPublicId = verifyReceiptToken(data.receiptToken!); // throws BadRequestError on bad signature
+
+    try {
+      const asset = await cloudinary.api.resource(receiptPublicId, {
+        type: "authenticated",
+      });
+      if (!asset || !asset.public_id) {
+        throw new Error("Asset not found");
+      }
+    } catch {
+      logger.warn("Receipt asset missing at order creation", {
+        receiptPublicId,
+      });
+      throw new BadRequestError(
+        "Receipt token invalid or expired — please re-upload your receipt",
+      );
+    }
   }
 
   // Calculate final total
@@ -289,7 +341,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
     const difference = Math.abs(calculatedTotal - data.expectedTotal);
 
     if (difference > 0.01) {
-      logger.warn('Order total mismatch detected', {
+      logger.warn("Order total mismatch detected", {
         expectedTotal: data.expectedTotal,
         calculatedTotal,
         difference,
@@ -299,7 +351,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
       });
 
       throw new BadRequestError(
-        'Price mismatch detected. Please refresh your cart and try again.'
+        "Price mismatch detected. Please refresh your cart and try again.",
       );
     }
   }
@@ -316,11 +368,13 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
       });
 
       if (existingUser) {
-        throw new BadRequestError('Email already registered. Please login instead.');
+        throw new BadRequestError(
+          "Email already registered. Please login instead.",
+        );
       }
 
       // Hash password
-      const bcrypt = await import('bcryptjs');
+      const bcrypt = await import("bcryptjs");
       const hashedPassword = await bcrypt.hash(data.password, 10);
 
       // Create new user
@@ -342,11 +396,13 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
     const newOrder = await tx.order.create({
       data: {
         userId: newUserId ?? null,
-        guestEmail: isGuest && !data.createAccount ? data.guestEmail ?? null : null,
-        guestPhone: isGuest && !data.createAccount ? data.guestPhone ?? null : null,
-        status: data.paymentMethod === 'COD' ? 'CONFIRMED' : 'PENDING',
+        guestEmail:
+          isGuest && !data.createAccount ? (data.guestEmail ?? null) : null,
+        guestPhone:
+          isGuest && !data.createAccount ? (data.guestPhone ?? null) : null,
+        status: data.paymentMethod === "COD" ? "CONFIRMED" : "PENDING",
         paymentMethod: data.paymentMethod,
-        paymentStatus: 'PENDING',
+        paymentStatus: "PENDING",
         subtotal,
         shippingCost,
         discountAmount,
@@ -358,7 +414,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
         billingAddress: JSON.stringify(billingAddress),
         notes: data.notes ?? null,
         items: {
-          create: orderItems.map(item => ({
+          create: orderItems.map((item) => ({
             productId: item.productId,
             variantId: item.variantId,
             productName: item.productName,
@@ -384,7 +440,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
                 slug: true,
                 images: {
                   take: 1,
-                  orderBy: { displayOrder: 'asc' },
+                  orderBy: { displayOrder: "asc" },
                 },
               },
             },
@@ -414,7 +470,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
         // If no rows were updated, stock is insufficient
         if (result.count === 0) {
           throw new BadRequestError(
-            `Insufficient stock for "${item.productName}". Another order was placed simultaneously. Please try again.`
+            `Insufficient stock for "${item.productName}". Another order was placed simultaneously. Please try again.`,
           );
         }
       } else {
@@ -435,7 +491,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
 
         if (result.count === 0) {
           throw new BadRequestError(
-            `Insufficient stock for "${item.productName}". Another order was placed simultaneously. Please try again.`
+            `Insufficient stock for "${item.productName}". Another order was placed simultaneously. Please try again.`,
           );
         }
       }
@@ -459,81 +515,189 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
         },
       });
 
-      logger.info('Promo code usage incremented', {
+      logger.info("Promo code usage incremented", {
         promoCodeId,
         orderId: newOrder.id,
+      });
+    }
+
+    // Create Payment record for bank transfer orders (Spec 023)
+    // Receipt is uploaded before placement; admin verification moves it PENDING → PAID/FAILED
+    if (data.paymentMethod === "BANK_TRANSFER" && receiptPublicId) {
+      await tx.payment.create({
+        data: {
+          orderId: newOrder.id,
+          paymentMethod: "BANK_TRANSFER",
+          paymentStatus: "PENDING",
+          amount: calculatedTotal,
+          accountUsed: data.paymentAccountSelected ?? null,
+          receiptPublicId,
+        },
       });
     }
 
     return newOrder;
   });
 
-  // Send order confirmation email (don't block order creation if email fails)
-  try {
-    const shippingAddr = JSON.parse(order.shippingAddress as string);
-    const customerEmail = order.user?.email || data.guestEmail!;
-    const customerName = order.user?.fullName || data.guestFullName!;
+  // Bank transfer: move receipt out of tmp/ so the cleanup job can't claim it,
+  // then notify customer + admin (best-effort — failures never block the order)
+  if (data.paymentMethod === "BANK_TRANSFER" && receiptPublicId) {
+    try {
+      const finalPublicId = `payment-receipts/${order.id}/receipt`;
+      await cloudinary.uploader.rename(receiptPublicId, finalPublicId, {
+        type: "authenticated",
+        invalidate: true,
+      });
+      await prisma.payment.update({
+        where: { orderId: order.id },
+        data: { receiptPublicId: finalPublicId },
+      });
+    } catch (renameError) {
+      // Retry once — if it still fails the receipt stays in tmp/ but remains
+      // attached to the order (cleanup cross-checks Payment before deleting)
+      try {
+        await cloudinary.uploader.rename(
+          receiptPublicId,
+          `payment-receipts/${order.id}/receipt`,
+          {
+            type: "authenticated",
+            invalidate: true,
+          },
+        );
+        await prisma.payment.update({
+          where: { orderId: order.id },
+          data: { receiptPublicId: `payment-receipts/${order.id}/receipt` },
+        });
+      } catch (retryError) {
+        logger.error(
+          "Receipt rename failed after retry — receipt remains in tmp/",
+          {
+            orderId: order.id,
+            receiptPublicId,
+            error: retryError,
+          },
+        );
+      }
+    }
 
-    const orderEmailData = {
-      orderId: order.id,
-      orderNumber: order.orderNumber, // Use orderNumber, not database id
-      orderDate: order.createdAt.toLocaleDateString('en-US', {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
-      customerName,
-      customerEmail,
-      userId: order.user?.id ?? order.userId ?? '',
-      items: order.items.map((item) => {
-        // Parse variant attributes if present
-        let variantAttributes = null;
-        if (item.variantAttributes) {
-          try {
-            variantAttributes = typeof item.variantAttributes === 'string'
-              ? JSON.parse(item.variantAttributes as string)
-              : item.variantAttributes;
-          } catch (e) {
-            variantAttributes = item.variantAttributes;
-          }
-        }
+    try {
+      const customerEmail = order.user?.email || data.guestEmail!;
+      const customerName = order.user?.fullName || data.guestFullName!;
+      const payment = await prisma.payment.findUnique({
+        where: { orderId: order.id },
+      });
 
-        return {
-          name: item.productName,
-          sku: item.sku,
+      // Map Prisma items to the plain-number shape the email templates expect
+      const emailOrder = {
+        ...order,
+        items: order.items.map((item) => ({
+          productName: item.productName,
+          variantName: item.variantName,
           quantity: item.quantity,
           unitPrice: Number(item.unitPrice),
           totalPrice: Number(item.totalPrice),
-          variantName: item.variantName,
-          variantAttributes,
-        };
-      }),
-      subtotal: Number(order.subtotal),
-      total: Number(order.total),
-      paymentMethod: order.paymentMethod,
-      shippingAddress: {
-        fullName: shippingAddr.fullName || '',
-        phoneNumber: shippingAddr.phoneNumber || '',
-        addressLine1: shippingAddr.addressLine1 || '',
-        addressLine2: shippingAddr.addressLine2,
-        city: shippingAddr.city || '',
-        postalCode: shippingAddr.postalCode || '',
-        country: shippingAddr.country || 'Pakistan',
-      },
-    };
+        })),
+      };
 
-    // Send customer confirmation email
-    await sendOrderReceiptEmail(customerEmail, orderEmailData);
-    logger.info(`Order confirmation email sent to customer for order ${order.id}`);
+      await sendOrderPendingVerificationEmail(emailOrder, payment, {
+        customerEmail,
+        customerName,
+        accountUsed: data.paymentAccountSelected ?? null,
+      });
+      await sendAdminPaymentReceiptEmail(emailOrder, payment, {
+        customerName,
+        customerEmail,
+        accountUsed: data.paymentAccountSelected ?? null,
+      });
+      logger.info("Bank transfer pending-verification emails sent", {
+        orderId: order.id,
+      });
+    } catch (emailError) {
+      logger.error(
+        `Failed to send bank transfer emails for order ${order.id}:`,
+        emailError,
+      );
+    }
+  }
 
-    // Send admin notification email
-    await sendAdminOrderNotification(orderEmailData);
-    logger.info(`Admin notification email sent for order ${order.id}`);
-  } catch (emailError) {
-    // Log email error but don't fail the order creation
-    logger.error(`Failed to send order emails for order ${order.id}:`, emailError);
+  // Send order confirmation email (don't block order creation if email fails)
+  // NOTE: For BANK_TRANSFER orders, the checkout-time confirmation is intentionally
+  // withheld — the customer gets the "Pending Verification" email above, and the
+  // full confirmation (customer receipt + admin order notification) is sent by the
+  // admin approval flow (payment.service verifyPayment) instead.
+  if (data.paymentMethod !== "BANK_TRANSFER") {
+    try {
+      const shippingAddr = JSON.parse(order.shippingAddress as string);
+      const customerEmail = order.user?.email || data.guestEmail!;
+      const customerName = order.user?.fullName || data.guestFullName!;
+
+      const orderEmailData = {
+        orderId: order.id,
+        orderNumber: order.orderNumber, // Use orderNumber, not database id
+        orderDate: order.createdAt.toLocaleDateString("en-US", {
+          year: "numeric",
+          month: "long",
+          day: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+        customerName,
+        customerEmail,
+        userId: order.user?.id ?? order.userId ?? "",
+        items: order.items.map((item) => {
+          // Parse variant attributes if present
+          let variantAttributes = null;
+          if (item.variantAttributes) {
+            try {
+              variantAttributes =
+                typeof item.variantAttributes === "string"
+                  ? JSON.parse(item.variantAttributes as string)
+                  : item.variantAttributes;
+            } catch (e) {
+              variantAttributes = item.variantAttributes;
+            }
+          }
+
+          return {
+            name: item.productName,
+            sku: item.sku,
+            quantity: item.quantity,
+            unitPrice: Number(item.unitPrice),
+            totalPrice: Number(item.totalPrice),
+            variantName: item.variantName,
+            variantAttributes,
+          };
+        }),
+        subtotal: Number(order.subtotal),
+        total: Number(order.total),
+        paymentMethod: order.paymentMethod,
+        shippingAddress: {
+          fullName: shippingAddr.fullName || "",
+          phoneNumber: shippingAddr.phoneNumber || "",
+          addressLine1: shippingAddr.addressLine1 || "",
+          addressLine2: shippingAddr.addressLine2,
+          city: shippingAddr.city || "",
+          postalCode: shippingAddr.postalCode || "",
+          country: shippingAddr.country || "Pakistan",
+        },
+      };
+
+      // Send customer confirmation email
+      await sendOrderReceiptEmail(customerEmail, orderEmailData);
+      logger.info(
+        `Order confirmation email sent to customer for order ${order.id}`,
+      );
+
+      // Send admin notification email
+      await sendAdminOrderNotification(orderEmailData);
+      logger.info(`Admin notification email sent for order ${order.id}`);
+    } catch (emailError) {
+      // Log email error but don't fail the order creation
+      logger.error(
+        `Failed to send order emails for order ${order.id}:`,
+        emailError,
+      );
+    }
   }
 
   // Parse addresses back to objects for response
@@ -548,7 +712,13 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
  * Get user's orders
  */
 export const getUserOrders = async (userId: string, query: OrderQueryData) => {
-  const { page = 1, limit = 10, status, sortBy = 'createdAt', sortOrder = 'desc' } = query;
+  const {
+    page = 1,
+    limit = 10,
+    status,
+    sortBy = "createdAt",
+    sortOrder = "desc",
+  } = query;
   const pageNum = Number(page);
   const limitNum = Number(limit);
   const skip = (pageNum - 1) * limitNum;
@@ -572,7 +742,7 @@ export const getUserOrders = async (userId: string, query: OrderQueryData) => {
                 slug: true,
                 images: {
                   take: 1,
-                  orderBy: { displayOrder: 'asc' },
+                  orderBy: { displayOrder: "asc" },
                 },
               },
             },
@@ -608,7 +778,16 @@ export const getUserOrders = async (userId: string, query: OrderQueryData) => {
  * Get all orders (admin only)
  */
 export const getAllOrders = async (query: OrderQueryData) => {
-  const { page = 1, limit = 10, status, userId, startDate, endDate, sortBy = 'createdAt', sortOrder = 'desc' } = query;
+  const {
+    page = 1,
+    limit = 10,
+    status,
+    userId,
+    startDate,
+    endDate,
+    sortBy = "createdAt",
+    sortOrder = "desc",
+  } = query;
   const pageNum = Number(page);
   const limitNum = Number(limit);
   const skip = (pageNum - 1) * limitNum;
@@ -653,7 +832,7 @@ export const getAllOrders = async (query: OrderQueryData) => {
                 slug: true,
                 images: {
                   take: 1,
-                  orderBy: { displayOrder: 'asc' },
+                  orderBy: { displayOrder: "asc" },
                 },
               },
             },
@@ -688,7 +867,11 @@ export const getAllOrders = async (query: OrderQueryData) => {
 /**
  * Get order by ID
  */
-export const getOrderById = async (orderId: string, userId?: string, isAdmin = false) => {
+export const getOrderById = async (
+  orderId: string,
+  userId?: string,
+  isAdmin = false,
+) => {
   const order = await prisma.order.findUnique({
     where: { id: orderId },
     include: {
@@ -710,7 +893,7 @@ export const getOrderById = async (orderId: string, userId?: string, isAdmin = f
               sku: true,
               images: {
                 take: 1,
-                orderBy: { displayOrder: 'asc' },
+                orderBy: { displayOrder: "asc" },
               },
             },
           },
@@ -720,12 +903,12 @@ export const getOrderById = async (orderId: string, userId?: string, isAdmin = f
   });
 
   if (!order) {
-    throw new NotFoundError('Order not found');
+    throw new NotFoundError("Order not found");
   }
 
   // Check authorization (users can only view their own orders)
   if (!isAdmin && order.userId !== userId) {
-    throw new ForbiddenError('You do not have permission to view this order');
+    throw new ForbiddenError("You do not have permission to view this order");
   }
 
   // Parse addresses
@@ -739,34 +922,175 @@ export const getOrderById = async (orderId: string, userId?: string, isAdmin = f
 /**
  * Update order status (admin only)
  */
-export const updateOrderStatus = async (orderId: string, data: UpdateOrderStatusData) => {
+export const updateOrderStatus = async (
+  orderId: string,
+  data: UpdateOrderStatusData,
+) => {
   const order = await prisma.order.findUnique({
     where: { id: orderId },
   });
 
   if (!order) {
-    throw new NotFoundError('Order not found');
+    throw new NotFoundError("Order not found");
   }
 
-  // Validate status transition
-  if (order.status === 'DELIVERED' || order.status === 'CANCELLED' || order.status === 'REFUNDED') {
-    throw new BadRequestError(`Cannot update order with status ${order.status}`);
+  // Validate status transition — only when the status actually changes.
+  // A notes-only update (data.status === order.status) stays allowed in
+  // terminal states so admins can annotate delivered/cancelled orders.
+  const statusChanging = data.status !== order.status;
+
+  if (
+    statusChanging &&
+    (order.status === "DELIVERED" ||
+      order.status === "CANCELLED" ||
+      order.status === "REFUNDED")
+  ) {
+    throw new BadRequestError(
+      `Cannot update order with status ${order.status}`,
+    );
   }
 
   // Prepare update data
   const updateData: Prisma.OrderUpdateInput = {
     status: data.status,
-    adminNotes: data.notes ?? null,
   };
 
+  // Only touch adminNotes when the caller actually sent a notes value —
+  // otherwise a status-only change would wipe an existing admin note.
+  if (data.notes !== undefined) {
+    updateData.adminNotes = data.notes.trim() ? data.notes : null;
+  }
+
   // Set deliveredAt timestamp when status changes to DELIVERED
-  if (data.status === 'DELIVERED') {
+  if (statusChanging && data.status === "DELIVERED") {
     updateData.deliveredAt = new Date();
   }
+
+  /**
+   * Fire the delivery email exactly once — the first time the order reaches
+   * DELIVERED — for every payment method (COD, bank transfer, and future
+   * gateway orders like PayFast: the trigger is deliberately not keyed on
+   * paymentMethod). `order.deliveredAt` is the idempotency marker: a status
+   * rollback followed by re-delivery, or repeat saves on an already-delivered
+   * order, never re-sends.
+   */
+  const isFirstDelivery =
+    statusChanging && data.status === "DELIVERED" && !order.deliveredAt;
 
   const updatedOrder = await prisma.order.update({
     where: { id: orderId },
     data: updateData,
+    include: {
+      user: {
+        select: {
+          id: true,
+          email: true,
+          fullName: true,
+        },
+      },
+      items: {
+        include: {
+          product: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  // Fire the delivery email on the order's first DELIVERED transition only
+  // (see `isFirstDelivery`). Guests are contacted via the email captured at
+  // checkout (spec 014/033).
+  if (isFirstDelivery) {
+    const shippingAddr = JSON.parse(updatedOrder.shippingAddress as string) as {
+      fullName?: string;
+    };
+    const customerEmail =
+      updatedOrder.user?.email || updatedOrder.guestEmail || null;
+    const customerName =
+      updatedOrder.user?.fullName || shippingAddr.fullName || "Customer";
+
+    if (customerEmail) {
+      try {
+        await sendOrderDeliveredEmail(
+          {
+            id: updatedOrder.id,
+            orderNumber: updatedOrder.orderNumber,
+            total: updatedOrder.total,
+            userId: updatedOrder.userId,
+            user: updatedOrder.user,
+            guestEmail: updatedOrder.guestEmail,
+            items: updatedOrder.items.map((item) => ({
+              productName: item.productName,
+              variantName: item.variantName,
+              quantity: item.quantity,
+              unitPrice: Number(item.unitPrice),
+              totalPrice: Number(item.totalPrice),
+            })),
+            shippingAddress: shippingAddr,
+            trackingNumber: updatedOrder.trackingNumber,
+          },
+          { customerEmail, customerName },
+        );
+        logger.info(
+          `[OrderDelivered] Delivery email sent for ${updatedOrder.orderNumber} to ${customerEmail}`,
+        );
+      } catch (emailError) {
+        logger.error(
+          `[OrderDelivered] Failed to send delivery email for ${updatedOrder.orderNumber}:`,
+          emailError,
+        );
+      }
+    } else {
+      logger.warn(
+        `[OrderDelivered] No customer email for order ${updatedOrder.orderNumber} — delivery email skipped`,
+      );
+    }
+  }
+
+  // Parse addresses
+  return {
+    ...updatedOrder,
+    shippingAddress: JSON.parse(updatedOrder.shippingAddress as string),
+    billingAddress: JSON.parse(updatedOrder.billingAddress as string),
+  };
+};
+
+/**
+ * Update payment status manually (admin only).
+ * Currently used to mark COD payment as collected on delivery. Bank-transfer
+ * payments verify through the payment verification flow (spec 023) — they
+ * manage their own Payment record and cannot be overridden here.
+ */
+export const updateOrderPaymentStatus = async (
+  orderId: string,
+  data: UpdateOrderPaymentStatusData,
+) => {
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+  });
+
+  if (!order) {
+    throw new NotFoundError("Order not found");
+  }
+
+  if (order.paymentMethod !== "COD") {
+    throw new BadRequestError(
+      "Payment status can only be updated manually for COD orders. Bank-transfer payments are verified through the payment verification flow.",
+    );
+  }
+
+  if (data.paymentStatus === "PAID" && order.paymentStatus === "PAID") {
+    throw new BadRequestError("Payment is already marked as collected");
+  }
+
+  const updatedOrder = await prisma.order.update({
+    where: { id: orderId },
+    data: { paymentStatus: data.paymentStatus },
     include: {
       user: {
         select: {
@@ -800,7 +1124,12 @@ export const updateOrderStatus = async (orderId: string, data: UpdateOrderStatus
 /**
  * Cancel order
  */
-export const cancelOrder = async (orderId: string, userId: string, data: CancelOrderData, isAdmin = false) => {
+export const cancelOrder = async (
+  orderId: string,
+  userId: string,
+  data: CancelOrderData,
+  isAdmin = false,
+) => {
   const order = await prisma.order.findUnique({
     where: { id: orderId },
     include: {
@@ -809,21 +1138,32 @@ export const cancelOrder = async (orderId: string, userId: string, data: CancelO
   });
 
   if (!order) {
-    throw new NotFoundError('Order not found');
+    throw new NotFoundError("Order not found");
   }
 
   // Check authorization
   if (!isAdmin && order.userId !== userId) {
-    throw new ForbiddenError('You do not have permission to cancel this order');
+    throw new ForbiddenError("You do not have permission to cancel this order");
   }
 
   // Validate order can be cancelled
-  if (order.status === 'DELIVERED' || order.status === 'CANCELLED' || order.status === 'REFUNDED') {
-    throw new BadRequestError(`Cannot cancel order with status ${order.status}`);
+  if (
+    order.status === "DELIVERED" ||
+    order.status === "CANCELLED" ||
+    order.status === "REFUNDED"
+  ) {
+    throw new BadRequestError(
+      `Cannot cancel order with status ${order.status}`,
+    );
   }
 
-  if (!isAdmin && (order.status === 'SHIPPED' || order.status === 'PROCESSING')) {
-    throw new BadRequestError('Please contact support to cancel shipped or processing orders');
+  if (
+    !isAdmin &&
+    (order.status === "SHIPPED" || order.status === "PROCESSING")
+  ) {
+    throw new BadRequestError(
+      "Please contact support to cancel shipped or processing orders",
+    );
   }
 
   // Cancel order and restore stock
@@ -832,7 +1172,7 @@ export const cancelOrder = async (orderId: string, userId: string, data: CancelO
     const updated = await tx.order.update({
       where: { id: orderId },
       data: {
-        status: 'CANCELLED',
+        status: "CANCELLED",
         cancelReason: data.reason,
         cancelledAt: new Date(),
       },
@@ -907,7 +1247,7 @@ export const trackGuestOrder = async (email: string, orderNumber: string) => {
               slug: true,
               images: {
                 take: 1,
-                orderBy: { displayOrder: 'asc' },
+                orderBy: { displayOrder: "asc" },
               },
             },
           },
@@ -917,7 +1257,7 @@ export const trackGuestOrder = async (email: string, orderNumber: string) => {
   });
 
   if (!order) {
-    throw new NotFoundError('Order not found or email does not match');
+    throw new NotFoundError("Order not found or email does not match");
   }
 
   // Return sanitized order (no payment details, no admin notes)

@@ -1,0 +1,154 @@
+# Spec 023 Implementation Progress — Bank Transfer Payment API
+
+**Spec**: [023-online-transfer-payment-api.md](./023-online-transfer-payment-api.md) (v2)
+**Branch**: `023-online-transfer-payment-api` (backend) · `039-online-transfer-payment.md` (frontend spec, branch `039-online-transfer-payment`)
+**Started**: 2026-09-14
+**Last updated**: 2026-09-14 (BACKEND IMPLEMENTATION COMPLETE — all phases done, smoke-tested E2E)
+
+---
+
+## Status: ✅ Backend complete · Pending: user review/commit, then frontend (spec 039)
+
+---
+
+## Completed
+
+### ✅ Phase 0 — Spec & Branches
+- [x] Backend spec 023 rewritten to v2 (production-ready) — enum alignment, two-phase receipt, PAYMENT_REJECTED flow, guest parity, Payment model reuse, security fixes
+- [x] Frontend spec 039 rewritten to v2, aligned with backend contract
+- [x] Branches created (same names as specs): backend `023-online-transfer-payment-api`, frontend `039-online-transfer-payment`
+
+### ✅ Phase 1 — Database (COMPLETE, migration applied to dev DB)
+- [x] `OrderStatus` enum: added `PAYMENT_REJECTED` (appended — safe, non-breaking)
+- [x] `PaymentMethod` enum: renamed dormant `ONLINE` → `PAYFAST_ONLINE` (zero rows referenced it; used `ALTER TYPE ... RENAME VALUE` instead of Prisma's full type rebuild)
+- [x] `Payment` model extended: added `accountUsed`, `receiptPublicId`, `verifiedAt`, `verifiedBy`, `rejectedReason`; dropped never-used `bankTransferProof`
+- [x] `DraftOrder` model created: JSON snapshots, hashed resume tokens, recovery flags, expiry, indexes
+- [x] `User` model: added `draftOrders DraftOrder[]` relation
+- [x] **DB drift fixed via baselining** (see "Migration history repair" below — important for production deploy)
+- [x] Migration applied to dev DB: `20260914020628_bank_transfer_payments_and_draft_orders`
+- [x] `EmailType` enum: added `PAYMENT_PENDING_VERIFICATION`, `PAYMENT_APPROVED`, `PAYMENT_REJECTED`, `ABANDONED_CART` (migration `*_add_payment_email_types` applied; client regenerated)
+- [x] `prisma generate` run; verified zero drift (`migrate diff` = "No difference detected")
+
+### ✅ Phase 2 — Enum/Type Alignment (backend code touchpoints)
+- [x] `src/utils/constants.ts` — `PAYMENT_METHOD.PAYFAST_ONLINE` (renamed from `ONLINE`), `ORDER_STATUS.PAYMENT_REJECTED` added
+- [x] `src/types/common.types.ts` — `PaymentMethod` type: `'COD' | 'BANK_TRANSFER' | 'PAYFAST_ONLINE'`
+- [x] `src/validators/order.validator.ts`:
+  - `createOrderSchema`: added `paymentAccountSelected` (enum bank/easypaisa/jazzcash/nayapay) + `receiptToken`, with `superRefine` requiring both when `paymentMethod = BANK_TRANSFER`
+  - `updateOrderStatusSchema` + `orderQuerySchema`: added `PAYMENT_REJECTED` status
+- [x] `src/validators/payment.validator.ts` created: `reUploadReceiptSchema` (receiptToken + guestEmail + honeypot), `verifyPaymentSchema` (approved + required rejectionReason when false), `pendingVerificationQuerySchema`, `verificationHistoryQuerySchema`, `createDraftOrderSchema` (with honeypot + guest email in body), `PAYMENT_ACCOUNTS` const
+- [x] Typecheck clean (`tsc --noEmit` exit 0)
+
+### ✅ Phase 3 — Receipt services & middleware
+- [x] `src/services/receipt-token.service.ts` — HMAC-SHA256 sign/verify reusing `JWT_SECRET`, timing-safe compare, `hashToken` (SHA-256), `generateResumeToken` (32-byte CSPRNG)
+- [x] `src/services/receipt-url.service.ts` — `getSignedReceiptUrl` (type: 'authenticated', TTL, expires_at), `getSignedReceiptDownloadUrl` (attachment), `getResourceType`
+- [x] `src/middleware/upload.middleware.ts` — added `uploadReceipt` (memory storage, 5MB, images+PDF filter, single file); existing exports untouched; multer stays `^2.2.0`; `handleUploadError` reports 5MB limit for receipts
+- [x] `src/utils/file-signature.ts` — magic-byte validation (JPEG/PNG/WebP RIFF+WEBP/PDF %PDF)
+- [x] `src/middleware/rateLimiter.ts` — `receiptUploadLimiter` (10/IP/hr), `receiptReUploadLimiter` (5/IP/hr), `draftOrderLimiter` (5/IP/hr)
+- [x] Typecheck clean
+
+### ✅ Phase 4 — Order service changes (core)
+- [x] `orderService.createOrder`: BANK_TRANSFER branch — verifies receipt token + confirms Cloudinary asset exists (`cloudinary.api.resource`, type authenticated) before transaction; creates `Payment` row inside existing `$transaction` (accountUsed, receiptPublicId, amount=calculatedTotal)
+- [x] Post-commit best-effort: renames receipt `payment-receipts/{orderId}/receipt` (retry once; on failure stays in tmp/ — cleanup cross-checks Payment), updates `Payment.receiptPublicId`, sends `sendOrderPendingVerificationEmail` + `sendAdminPaymentReceiptEmail`
+- [x] Guests fully supported (customer email/name resolution already handles guest)
+- [x] Typecheck clean
+
+### ✅ Phase 6 — Emails (done ahead of controller since order.service imports them)
+- [x] `email.service.ts` appended: `sendOrderPendingVerificationEmail`, `sendAdminPaymentReceiptEmail` (signed URL 24h TTL, PDF→download link / image→inline img), `sendPaymentApprovedEmail`, `sendPaymentRejectedEmail` (reason + re-upload link, guest→track-order), `sendAbandonedCartEmail` (items table + resume link + unsubscribe footer)
+- [x] All use existing `sendEmail` core (Nodemailer/Brevo routing + EmailLog persistence) with new EmailType values
+- [x] Typecheck clean
+
+---
+
+## ⚠️ CRITICAL: Migration history repair (needed on production deploy)
+
+**Problem**: Production DB had `prisma db push` changes (googleId, variants, promo/shipping, badges) that were never captured in migration files. Dev DB is an import of prod, so both were drifted. `migrate dev` demanded a destructive reset.
+
+**Fix applied (dev)**: Baselined —
+1. Deleted 7 stale migration dirs; created `prisma/migrations/0_baseline/migration.sql` (full current schema state, 24 tables)
+2. `npx prisma migrate resolve --applied 0_baseline` (marks applied without running SQL)
+3. Deleted the 7 stale rows from `_prisma_migrations` table (kept only `0_baseline`)
+4. Created + applied the real bank-transfer migration on top
+5. EmailType values migration applied the same way (append-only, safe on prod directly)
+
+**On production deploy, BEFORE `migrate deploy`**:
+```bash
+# 1. Mark baseline as applied (no SQL runs — prod DB already has this state):
+npx prisma migrate resolve --applied 0_baseline
+# 2. Delete the 7 stale _prisma_migrations rows (migration_name != '0_baseline'):
+#    20260607215811_initial_schema, 20260609210546_simplify_order_model,
+#    20260625235155_add_original_price_to_products, 20260627080344_remove_weight_dimensions_add_instock,
+#    20260701013258_add_multi_category_support, 20260701015338_add_product_badges,
+#    20260803182332_add_promo_codes_and_shipping_methods
+# 3. Then deploy (applies bank-transfer + email-types migrations only):
+npx prisma migrate deploy
+```
+Also: `add_product_indexes.sql` (manual script) was removed from migrations dir — its indexes are included in the baseline.
+
+---
+
+## Next Up (in order)
+
+### Phase 5 — Payment controller & routes ✅ DONE
+- [x] `src/services/payment.service.ts`: `getPendingVerifications` (filters/sort/pagination, signed URLs 1h TTL regenerated per request), `verifyPayment` (approve: CONFIRMED+PAID+email; reject: PAYMENT_REJECTED+FAILED+reason+email; single transaction; 409 if not PENDING; audit log with admin ID), `getVerificationHistory` (approved/rejected/date filters, verifiedBy), `notifyAdminOfReUpload`
+- [x] `src/controllers/payment.controller.ts`: `getBankDetails` (public, env-driven; warns if unconfigured), `preUploadReceipt` (honeypot → magic bytes → upload_stream to tmp/ → signed receiptToken + 24h expiry), `reUploadReceipt` (ownership JWT/guestEmail; guards method+status PAYMENT_REJECTED/PENDING; asset swap in transaction; rename into order folder; destroy old asset; notify admin), `getReceiptThumbnail` (ownership-checked, 5-min TTL signed URL), + 3 admin controllers
+- [x] `src/routes/payment.routes.ts`: all endpoints with rate limiters + CSRF + optional auth + requireAdmin for admin routes; mounted in app.ts (`apiPrefix`)
+- [x] Typecheck clean
+
+### Phase 7 — Draft orders & jobs ✅ DONE
+- [x] `src/services/draft-order.service.ts`: `createOrUpdateDraft` (transactional upsert — one active draft per identity; raw token shown once, SHA-256 hash stored; 72h expiry; abandonment flags reset on update), `resumeDraft` (token-hash lookup → expiry 410 → **full server-side re-validation**: product/variant existence+activity+stock, prices, promo re-check, shipping method re-check with conditional pricing — returns `revalidated` snapshot + `changes` report), `markAbandonedEmailSent`
+- [x] `src/controllers/draft-order.controller.ts` + routes: POST /orders/draft (draftOrderLimiter + CSRF + optionalAuth + honeypot), GET /orders/draft/:token (410 with `{expired: true}` payload)
+- [x] `src/jobs/abandoned-cart-email.job.ts` — hourly, 6h delay, per-draft + cross-draft anti-spam (1/recipient/24h), re-issues fresh resume token per email (hash rotation), bounded batch 100
+- [x] `src/jobs/cleanup.job.ts` — daily 2AM: expired drafts deleteMany + Cloudinary search for tmp receipts >24h, cross-checked against Payment.receiptPublicId (claimed assets never destroyed)
+- [x] `src/jobs/index.ts` — `initializeJobs()` with idempotent guard + `JOBS_ENABLED=false` kill switch; wired in `src/app.ts` (verified at boot: "Scheduled jobs initialized")
+- [x] `node-cron@3.0.3` + `@types/node-cron` installed
+
+### Phase 8 — Testing & docs ✅ DONE
+- [x] Build clean (`tsc` + `tsc-alias`); boot verified (DB connect → jobs init → listen 5000 → health 200)
+- [x] **E2E smoke test executed** (full lifecycle, see TEST-CASES file): guest receipt upload (valid PNG accepted; forged MIME rejected via magic bytes; honeypot rejected) → guest BANK_TRANSFER order (PENDING + Payment row + receipt renamed to `payment-receipts/{orderId}/receipt`) → admin reject with reason (PAYMENT_REJECTED/FAILED) → guest re-upload wrong email 403 / correct email → PENDING + admin notified → admin approve (CONFIRMED/PAID + verifiedAt/By) → double-verify 409 → verification history OK → draft save/resume (revalidated totals + changes report; garbage token 404)
+- [x] Fixed during testing: admin query params now zod-parsed in controllers (was raw-cast — `?limit=5` gave 400); guest `fullName` now derived from shipping address JSON (was showing email)
+- [x] `specs/023-online-transfer-payment-TEST-CASES.md` created (60+ cases incl. security checklist + not-yet-covered list)
+- [x] `DOCUMENTATION.md` updated (feature #17 + version 1.1.0)
+- [x] `.gitignore` fixed — removed stale `prisma/migrations/*_migration.sql` ignore that would exclude the new migration files from git
+
+## Files changed (backend branch `023-online-transfer-payment-api`)
+
+**New**: `src/controllers/payment.controller.ts`, `src/controllers/draft-order.controller.ts`, `src/services/payment.service.ts`, `src/services/receipt-token.service.ts`, `src/services/receipt-url.service.ts`, `src/services/draft-order.service.ts`, `src/routes/payment.routes.ts`, `src/utils/file-signature.ts`, `src/jobs/index.ts`, `src/jobs/abandoned-cart-email.job.ts`, `src/jobs/cleanup.job.ts`, `src/validators/payment.validator.ts`, `prisma/migrations/0_baseline/`, `prisma/migrations/20260914020628_bank_transfer_payments_and_draft_orders/`, `prisma/migrations/20260914115723_add_payment_email_types/`, `specs/023-online-transfer-payment-TEST-CASES.md`
+
+**Modified**: `prisma/schema.prisma` (enums, Payment, DraftOrder, EmailType), `src/app.ts` (payment routes + jobs), `src/services/order.service.ts` (BANK_TRANSFER branch), `src/services/email.service.ts` (5 email functions), `src/middleware/upload.middleware.ts` (uploadReceipt), `src/middleware/rateLimiter.ts` (3 limiters), `src/validators/order.validator.ts`, `src/utils/constants.ts`, `src/types/common.types.ts`, `DOCUMENTATION.md`, `.gitignore`, `package.json` (+node-cron)
+
+## Remaining (not code)
+- [ ] E2E re-test of the new email workflow (placement → NO standard confirmation; approve → full confirmation + admin notification) — **blocked mid-test: permission classifier outage, curl unavailable; retest when Bash works**
+- [ ] **User review + commit** on `023-online-transfer-payment-api` (no commit made — per instructions)
+- [ ] Frontend implementation (spec 039, branch `039-online-transfer-payment`)
+- [ ] Staging email-delivery verification (EMAIL creds may be unset in dev — emails logged only)
+- [ ] Multi-day cron observation (2AM cleanup run)
+
+## Post-implementation fix (2026-09-15): email workflow correction
+
+User flagged: bank-transfer orders were sending the standard "Order Confirmation / Admin Order Notification" emails at placement (same as COD) — wrong for pending-verification orders.
+
+**New workflow (user-confirmed)**:
+- **BANK_TRANSFER placement**: customer → "Pending Verification" email **now includes full cart details table**; admin → "Payment Receipt + verify link" email. **Standard confirmation emails SUPPRESSED** (skipped via `if (data.paymentMethod !== 'BANK_TRANSFER')` around the COD confirmation block in order.service).
+- **Admin APPROVES**: customer → **full order-confirmed email** (items, subtotal/shipping/total, delivery address — replaced the short "Payment Verified" template; subject `Order Confirmed — #N (Payment Verified)`); admin → **standard order notification** (same full-details email COD orders get at checkout, built in payment.service verifyPayment).
+- **Admin REJECTS**: customer → rejection email (unchanged); admin → nothing new.
+- **COD / PAYFAST_ONLINE**: unchanged — full confirmation at checkout.
+
+**Responsive templates** (user requirement "add responsiveness in all the html templates"): all 5 bank-transfer emails rebuilt on a responsive base (600px max-width table layout, `role="presentation"`, centered card with border-radius, `max-width: 100%` images, full-width-safe buttons) + shared helpers `itemsTableHtml` / `buttonHtml` / `footerHtml` in email.service.ts.
+
+**Files changed**: `src/services/order.service.ts` (suppress COD confirmation for BANK_TRANSFER; map Prisma items → email items), `src/services/payment.service.ts` (approve branch re-fetches full order; sends full customer confirmation + admin order notification), `src/services/email.service.ts` (BankTransferEmailOrder.items added, responsive helpers, all 5 templates rebuilt, approved email = full confirmation).
+
+Typecheck + build clean. E2E re-test pending (see Remaining).
+
+Already set in `.env` (canonical, user-managed): `BANK_ACCOUNT_NAME`, `BANK_ACCOUNT_NUMBER`, `BANK_NAME`, `BANK_BRANCH`, `ADMIN_EMAIL`, `CLOUDINARY_*`.
+
+**All set in `.env` as of 2026-09-14**: `EASYPAISA_NUMBER`, `JAZZCASH_NUMBER`, `NAYAPAY_NUMBER` (placeholder values — **replace with real wallet numbers before staging**), `CLOUDINARY_RECEIPTS_FOLDER=payment-receipts`, `DRAFT_ORDER_EXPIRY_HOURS=72`, `ABANDONED_CART_EMAIL_DELAY_HOURS=6`. Optional: `JOBS_ENABLED=false` to disable cron jobs.
+
+DB: `.env` `DATABASE_URL`/`DIRECT_URL` point to the **development** Neon DB (`ep-autumn-smoke-...ap-southeast-1`) — user switched from production. Prod deploy needs the migration-history repair steps above.
+
+## Notes / decisions so far
+
+- Backend CLAUDE.md's "no payment integration" rule = PayFast gateway (spec 021, still deferred). Bank transfer + manual admin verification has no gateway; user explicitly requested it.
+- Multer stays `^2.2.0` (user instruction — no downgrade). node-cron is the only new dependency.
+- Receipts: mandatory before checkout (no reminder cron/email/field — v2 spec decision).
+- `.env` bank vars use the user's names (`BANK_*`), not the v1 spec's `IBD_*`.
+- Tax: not charged (Order.taxAmount = 0); DraftOrder has no tax field — matches Order.
