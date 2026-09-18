@@ -214,10 +214,32 @@ Fixes:
 `http_code: 400`, `stack`, `hostname`) preserved, console output redacted too. The test
 harness was deleted after the run.
 
-> ⚠️ **Action required**: treat the leaked credential as compromised — regenerate the
-> Cloudinary API key/secret and update `CLOUDINARY_API_KEY` /
-> `CLOUDINARY_API_SECRET`. Redaction prevents future leaks; it cannot undo the copy
-> already written to `logs/error.log` (and anywhere that pasted output travelled).
+> **Assessment of the leak (2026-09-19)** — exposure was `logs/*.log` on the
+> development machine plus any output that snippet was pasted into. `.env` is
+> untracked and gitignored, so the repository is unaffected.
+>
+> Why it still matters more than a "dev log" leak suggests:
+> - The value is an API **key:secret pair**, not a scoped token. There is no
+>   "development" scope on a Cloudinary key — a key acts on the whole account.
+> - The API secret is specifically the **receipt-signing key**
+>   (`receipt-url.service.ts` signs every `type: 'authenticated'` receipt URL with
+>   it). Anyone holding it can enumerate assets via the search API and mint their own
+>   signed receipt URLs — i.e. read customer payment proofs, which carry names,
+>   amounts and bank details. It also permits deletion.
+> - The leaked log line included the search expression
+>   `folder:payment-receipts/tmp/ AND created_at<…`, which discloses the asset layout.
+> - The repository defines a single credential set (`CLOUDINARY_CLOUD_NAME`,
+>   `_API_KEY`, `_API_SECRET`, `_URL`) with no dev/prod split, so unless deployment
+>   uses a deliberately separate Cloudinary account, this key is also the
+>   **production** key.
+>
+> **Recommendation**: rotate — create a new key in Cloudinary, update
+> `CLOUDINARY_API_KEY` / `CLOUDINARY_API_SECRET` / `CLOUDINARY_URL` in `.env` and in
+> the deployment's secrets, then delete the old key (no downtime, ~2 minutes). Do this
+> immediately if the deployment shares this Cloudinary account. If dev and prod are
+> confirmed to use **separate accounts**, the residual risk is low and rotation is
+> optional. Rotating supersedes scrubbing the log files, but the plaintext copies in
+> `logs/` can be removed as a harmless precaution.
 
 ## Notes / decisions so far
 
