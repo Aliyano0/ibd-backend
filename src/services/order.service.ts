@@ -1112,9 +1112,17 @@ export const updateOrderPaymentStatus = async (
     throw new BadRequestError("Payment is already marked as collected");
   }
 
+  // COD orders have no Payment row (only bank transfers create one), so the
+  // Order itself carries the collected timestamp — stamped once, on the first
+  // transition to PAID, and never overwritten afterwards.
+  const updateData: Prisma.OrderUpdateInput = { paymentStatus: data.paymentStatus };
+  if (data.paymentStatus === "PAID" && !order.paymentCollectedAt) {
+    updateData.paymentCollectedAt = new Date();
+  }
+
   const updatedOrder = await prisma.order.update({
     where: { id: orderId },
-    data: { paymentStatus: data.paymentStatus },
+    data: updateData,
     include: {
       user: {
         select: {

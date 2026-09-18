@@ -781,6 +781,42 @@ Call `initializeJobs()` from `src/app.ts` **after** DB/middleware init. Guard wi
 
 ---
 
+## Production deployment — migration history gate (BLOCKING)
+
+**Current state**: the migration-history drift (`prisma db push` changes never
+captured as migrations) has been repaired on the **development database only**, by
+baselining. **Production has NOT been repaired.**
+
+**Gate — do not run until both are true:**
+
+1. The spec 023 / 024 / 039 / 040 test cases have **passed** on the tested build.
+2. The repair below has completed and been verified.
+
+```bash
+# 1. Mark the baseline applied — NO SQL runs; production already has this state.
+npx prisma migrate resolve --applied 0_baseline
+
+# 2. Delete the 7 stale _prisma_migrations rows (keep only '0_baseline'):
+#    20260607215811_initial_schema
+#    20260609210546_simplify_order_model
+#    20260625235155_add_original_price_to_products
+#    20260627080344_remove_weight_dimensions_add_instock
+#    20260701013258_add_multi_category_support
+#    20260701015338_add_product_badges
+#    20260803182332_add_promo_codes_and_shipping_methods
+
+# 3. Deploy — applies bank-transfer, email-types (+ 040 wishlist) migrations only:
+npx prisma migrate deploy
+```
+
+Never run `migrate dev` / `migrate reset` against production. Verification queries and
+the full rationale live in **spec 040 §12** (canonical), with the dev-side history in
+`023-progress.md §CRITICAL: Migration history repair`.
+
+This gate **blocks merging this branch to production**.
+
+---
+
 ## Sign-off
 
 - [x] Enum alignment (`BANK_TRANSFER` reuse, `PAYFAST_ONLINE` rename) — verified against codebase
@@ -790,4 +826,5 @@ Call `initializeJobs()` from `src/app.ts` **after** DB/middleware init. Guard wi
 - [x] Security review items resolved (signed URLs, hashed tokens, rate limits, price re-validation)
 - [ ] Technical Lead Review
 - [ ] Database Migration Tested
+- [ ] **Production migration-history repair completed** (see the gate above and spec 040 §12) — required before merging to production
 - [ ] API Documentation Complete
