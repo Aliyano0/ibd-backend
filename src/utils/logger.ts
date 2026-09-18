@@ -51,8 +51,87 @@ const pktTimestamp = winston.format((info) => {
   return info;
 });
 
+/**
+ * ── Secret redaction ───────────────────────────────────────────────────
+ *
+ * Logging a whole error object is convenient but dangerous: SDK errors carry
+ * their request context, and Cloudinary's `request_options.headers.auth` holds
+ * `"<api_key>:<api_secret>"`. Serialising that wrote the API secret in plaintext
+ * into error.log / combined.log / warn.log / http.log (spec 023 cleanup job).
+ *
+ * This format scrubs every value before any transport serialises it, so a
+ * careless `logger.error('...', { error })` can no longer leak credentials.
+ * The key match is deliberately broad — over-redacting is the safe failure mode.
+ */
+const REDACTED = '[REDACTED]';
+
+const SENSITIVE_KEY =
+  /(auth|secret|password|passwd|token|cookie|credential|api_?key|signature|database_url|direct_url|dsn)/i;
+
+/** Value shapes that are credentials even under an innocuous key */
+const SECRET_PATTERNS: RegExp[] = [
+  /\b\d{9,}:[A-Za-z0-9_-]{16,}\b/g, // provider key:secret (Cloudinary, S3, …)
+  /\bBearer\s+[A-Za-z0-9._~+/-]{10,}=*/gi, // bearer tokens
+  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, // JWTs
+  /\b(?:postgres|postgresql|mysql|mongodb(?:\+srv)?):\/\/[^\s"']+/gi, // connection strings
+];
+
+const redactString = (value: string): string => {
+  let out = value;
+  for (const pattern of SECRET_PATTERNS) out = out.replace(pattern, REDACTED);
+  return out;
+};
+
+const redactValue = (value: unknown, depth = 0, seen = new WeakSet<object>()): unknown => {
+  if (depth > 8) return '[Truncated]';
+  if (typeof value === 'string') return redactString(value);
+  if (value === null || typeof value !== 'object') return value;
+
+  if (seen.has(value)) return '[Circular]';
+  seen.add(value);
+
+  if (Array.isArray(value)) return value.map((item) => redactValue(item, depth + 1, seen));
+
+  // Errors: keep the diagnostic parts (name/message/stack + own extras such as
+  // Cloudinary's `http_code`) while dropping the request context that leaks.
+  if (value instanceof Error) {
+    const extra = value as unknown as Record<string, unknown>;
+    const out: Record<string, unknown> = {
+      name: value.name,
+      message: redactString(value.message),
+      stack: value.stack,
+    };
+    for (const [key, nested] of Object.entries(extra)) {
+      if (key === 'name' || key === 'message' || key === 'stack') continue;
+      out[key] = SENSITIVE_KEY.test(key) ? REDACTED : redactValue(nested, depth + 1, seen);
+    }
+    return out;
+  }
+
+  const out: Record<string, unknown> = {};
+  for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+    out[key] = SENSITIVE_KEY.test(key) ? REDACTED : redactValue(nested, depth + 1, seen);
+  }
+  return out;
+};
+
+/** Winston format — defence in depth; call-boundary redaction is the guarantee */
+const redactSecrets = winston.format((info) => {
+  try {
+    const record = info as unknown as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (key === 'level') continue; // colorize() already decorated this one
+      record[key] = redactValue(record[key]);
+    }
+  } catch {
+    // Redaction must never break logging
+  }
+  return info;
+});
+
 // Define log format for files (JSON)
 const fileFormat = winston.format.combine(
+  redactSecrets(),
   pktTimestamp(),
   winston.format.errors({ stack: true }),
   winston.format.splat(),
@@ -61,6 +140,7 @@ const fileFormat = winston.format.combine(
 
 // Console format for development (pretty-printed)
 const consoleFormat = winston.format.combine(
+  redactSecrets(),
   winston.format.colorize({ all: true }),
   pktTimestamp(),
   winston.format.printf(({ timestamp, level, message, ...meta }) => {
@@ -71,6 +151,7 @@ const consoleFormat = winston.format.combine(
 
 // Production console format (optimized for Hugging Face Space logs readability)
 const productionConsoleFormat = winston.format.combine(
+  redactSecrets(),
   pktTimestamp(),
   winston.format.errors({ stack: true }),
   winston.format.printf(({ timestamp, level, message, ...meta }) => {
@@ -123,9 +204,15 @@ const logger = winston.createLogger({
     environment: process.env.NODE_ENV || 'development',
     version: process.env.npm_package_version || '1.0.0',
   },
+  // Each file transport renders through the shared format so every log file has
+  // an identical pipeline. (Redaction is NOT relied on here: it happens at the
+  // call boundary — see below — because a payload already rendered into
+  // `info[Symbol.for('message')]` is written verbatim by whichever transport
+  // serialises it, bypassing later format passes.)
   transports: [
     // Error logs
     new winston.transports.File({
+      format: fileFormat,
       filename: path.join(logFilePath, 'error.log'),
       level: 'error',
       maxsize: 5242880, // 5MB
@@ -134,6 +221,7 @@ const logger = winston.createLogger({
     }),
     // Warning logs
     new winston.transports.File({
+      format: fileFormat,
       filename: path.join(logFilePath, 'warn.log'),
       level: 'warn',
       maxsize: 5242880, // 5MB
@@ -142,6 +230,7 @@ const logger = winston.createLogger({
     }),
     // HTTP access logs
     new winston.transports.File({
+      format: fileFormat,
       filename: path.join(logFilePath, 'http.log'),
       level: 'http',
       maxsize: 10485760, // 10MB
@@ -150,6 +239,7 @@ const logger = winston.createLogger({
     }),
     // Combined logs (all levels)
     new winston.transports.File({
+      format: fileFormat,
       filename: path.join(logFilePath, 'combined.log'),
       maxsize: 10485760, // 10MB
       maxFiles: 5,
@@ -159,6 +249,7 @@ const logger = winston.createLogger({
   // Handle exceptions and rejections
   exceptionHandlers: [
     new winston.transports.File({
+      format: fileFormat,
       filename: path.join(logFilePath, 'exceptions.log'),
       maxsize: 5242880, // 5MB
       maxFiles: 3,
@@ -166,6 +257,7 @@ const logger = winston.createLogger({
   ],
   rejectionHandlers: [
     new winston.transports.File({
+      format: fileFormat,
       filename: path.join(logFilePath, 'rejections.log'),
       maxsize: 5242880, // 5MB
       maxFiles: 3,
@@ -191,6 +283,39 @@ if (process.env.NODE_ENV === 'production') {
     }),
   );
 }
+
+/**
+ * ── Call-boundary redaction ────────────────────────────────────────────
+ *
+ * The `redactSecrets()` format alone is NOT sufficient: winston applies a
+ * transport's format in its own pass, and a payload already rendered into
+ * `info[Symbol.for('message')]` by an earlier pass gets written verbatim — so a
+ * raw Cloudinary error could still reach the log files (verified by test:
+ * `auth: "<key>:<secret>"` landed in error.log while the console looked clean).
+ *
+ * Scrubbing the arguments here, before winston builds `info`, makes the
+ * guarantee independent of format ordering and transport configuration.
+ */
+const redactArg = (value: unknown): unknown =>
+  typeof value === 'string' ? redactString(value) : redactValue(value);
+
+const LEVEL_NAMES = Object.keys(customLevels.levels) as Array<keyof typeof logger>;
+
+for (const level of LEVEL_NAMES) {
+  const original = logger[level].bind(logger);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (logger as any)[level] = (message: unknown, ...meta: unknown[]) =>
+    original(
+      redactArg(message) as never,
+      ...(meta.map(redactArg) as never[]),
+    );
+}
+
+// `logger.log(level, …)` bypasses the level helpers, so wrap it too
+const originalLog = logger.log.bind(logger);
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+(logger as any).log = (level: string, message: unknown, ...meta: unknown[]) =>
+  originalLog(level, redactArg(message) as never, ...(meta.map(redactArg) as never[]));
 
 // Create convenience methods for common patterns
 logger.logRequest = (method: string, path: string, meta?: Record<string, unknown>) => {

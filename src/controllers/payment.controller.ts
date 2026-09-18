@@ -5,6 +5,7 @@ import { cloudinary } from '@config/cloudinary.js';
 import { BadRequestError, NotFoundError, ForbiddenError } from '@utils/errors.js';
 import { sendSuccess, sendCreated } from '@utils/response.js';
 import logger from '@utils/logger.js';
+import { describeError } from '@utils/describe-error.js';
 import { getStringParam } from '@utils/request.js';
 import { validateFileSignature } from '@utils/file-signature.js';
 import { signReceiptToken, verifyReceiptToken } from '@services/receipt-token.service.js';
@@ -130,7 +131,7 @@ export const preUploadReceipt = async (
       'Receipt uploaded',
     );
   } catch (error) {
-    logger.error('[ReceiptUpload] Pre-upload failed', { error });
+    logger.error('[ReceiptUpload] Pre-upload failed', { error: describeError(error) });
     next(error);
   }
 };
@@ -246,7 +247,7 @@ export const reUploadReceipt = async (
         logger.warn('[ReceiptReUpload] Old receipt destroy failed', {
           orderId: order.id,
           oldPublicId,
-          error: destroyError,
+          error: describeError(destroyError),
         });
       }
     }

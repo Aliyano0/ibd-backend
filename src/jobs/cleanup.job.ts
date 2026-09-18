@@ -1,6 +1,7 @@
 import { prisma } from '@config/database.js';
 import { cloudinary } from '@config/cloudinary.js';
 import logger from '@utils/logger.js';
+import { describeError } from '@utils/describe-error.js';
 
 /**
  * Cleanup job (Spec 023) — daily at 2 AM
@@ -22,7 +23,7 @@ export const cleanupJob = async (): Promise<void> => {
     });
     logger.info('[CleanupJob] Expired drafts deleted', { count: deleted.count });
   } catch (error) {
-    logger.error('[CleanupJob] Draft cleanup failed', { error });
+    logger.error('[CleanupJob] Draft cleanup failed', { error: describeError(error) });
   }
 
   // ── 2. Orphan tmp receipts ───────────────────────────────────────────
@@ -38,10 +39,14 @@ export const cleanupJob = async (): Promise<void> => {
     });
     const claimed = new Set(payments.map((p) => p.receiptPublicId as string));
 
-    // Search Cloudinary for tmp assets older than the retention window
+    // Search Cloudinary for tmp assets older than the retention window.
+    // NOTE: `public_id` is always returned by the search API and is NOT a valid
+    // `with_field` option — passing it made the API reject every run with
+    // HTTP 400 ("Invalid with_field options 'public_id'"), so this cleanup never
+    // deleted anything. Valid fields: context, tags, image_metadata,
+    // image_analysis, metadata, quality_analysis, accessibility_analysis.
     const search = await cloudinary.search
       .expression(`folder:${tmpPrefix} AND created_at<${cutoff.toISOString()}`)
-      .with_field('public_id')
       .max_results(500)
       .execute();
 
@@ -59,7 +64,7 @@ export const cleanupJob = async (): Promise<void> => {
       } catch (destroyError) {
         logger.error('[CleanupJob] Failed to destroy tmp receipt', {
           publicId: asset.public_id,
-          error: destroyError,
+          error: describeError(destroyError),
         });
       }
     }
@@ -70,6 +75,6 @@ export const cleanupJob = async (): Promise<void> => {
       durationMs: Date.now() - startedAt,
     });
   } catch (error) {
-    logger.error('[CleanupJob] Tmp receipt cleanup failed', { error });
+    logger.error('[CleanupJob] Tmp receipt cleanup failed', { error: describeError(error) });
   }
 };

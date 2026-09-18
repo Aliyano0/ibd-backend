@@ -1,5 +1,6 @@
 import { prisma } from '@config/database.js';
 import logger from '@utils/logger.js';
+import { describeError } from '@utils/describe-error.js';
 import { sendAbandonedCartEmail } from '@services/email.service.js';
 import { markAbandonedEmailSent } from '@services/draft-order.service.js';
 
@@ -130,7 +131,7 @@ export const abandonedCartEmailJob = async (): Promise<void> => {
       } catch (emailError) {
         logger.error('[AbandonedCartJob] Failed to email draft', {
           draftId: draft.id,
-          error: emailError,
+          error: describeError(emailError),
         });
       }
     }
@@ -142,6 +143,6 @@ export const abandonedCartEmailJob = async (): Promise<void> => {
       durationMs: Date.now() - startedAt,
     });
   } catch (error) {
-    logger.error('[AbandonedCartJob] Job failed', { error });
+    logger.error('[AbandonedCartJob] Job failed', { error: describeError(error) });
   }
 };

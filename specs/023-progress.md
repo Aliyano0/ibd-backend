@@ -178,6 +178,47 @@ route order is `optionalCsrfProtection → optionalAuthenticate → draftOrderLi
 Typecheck + build clean (`tsc && tsc-alias`; `dist` rebuilt). No schema or migration
 change.
 
+## Post-implementation fix (2026-09-19): cleanup job never ran + Cloudinary API secret leaked into the logs
+
+Two defects found in a 2 AM `[CleanupJob] Tmp receipt cleanup failed` log line.
+
+**1. `with_field('public_id')` made the Cloudinary search fail on every run (HTTP 400)**
+`public_id` is always returned by the search API and is **not** a valid `with_field`
+option (valid: `context`, `tags`, `image_metadata`, `image_analysis`, `metadata`,
+`quality_analysis`, `accessibility_analysis`). Every run was rejected, so **orphaned
+tmp receipts were never deleted** and the 24h retention was never enforced. The call
+now omits `with_field` entirely.
+
+**2. The Cloudinary API secret was written to the log files**
+`logger.error('...', { error })` passed the whole SDK error object, whose
+`request_options.headers.auth` holds `"<api_key>:<api_secret>"`. The JSON file
+transports serialised it verbatim — grep-confirmed in `error.log`, `combined.log`,
+`warn.log` and `http.log`. `logs/` is gitignored and no log file is tracked in git, so
+repository history is unaffected.
+
+Fixes:
+- `utils/logger.ts` — secret redaction on **two layers**: a `redactSecrets()` winston
+  format *plus* call-boundary wrapping of every level method. The format alone proved
+  insufficient: winston renders the payload into `info[Symbol.for('message')]` during
+  one pass, and whichever transport serialises it writes that string verbatim,
+  bypassing later passes. Redacts sensitive keys (`auth`, `secret`, `password`,
+  `token`, `cookie`, `api_key`, `signature`, `DATABASE_URL`…) and credential-shaped
+  strings (`key:secret`, Bearer, JWT, connection URLs), while preserving `name`,
+  `message`, `stack`, `http_code` for diagnosis.
+- `utils/describe-error.ts` (new) — `describeError()` logs only name, message,
+  httpCode, code and the provider's own message. Used by the cleanup job, the
+  abandoned-cart job and both receipt-controller error paths.
+
+**Verified** with a runtime test against the compiled logger: secret/key occurrences in
+`combined.log` = 0, `[REDACTED]` markers present, diagnostics (`message`,
+`http_code: 400`, `stack`, `hostname`) preserved, console output redacted too. The test
+harness was deleted after the run.
+
+> ⚠️ **Action required**: treat the leaked credential as compromised — regenerate the
+> Cloudinary API key/secret and update `CLOUDINARY_API_KEY` /
+> `CLOUDINARY_API_SECRET`. Redaction prevents future leaks; it cannot undo the copy
+> already written to `logs/error.log` (and anywhere that pasted output travelled).
+
 ## Notes / decisions so far
 
 - Backend CLAUDE.md's "no payment integration" rule = PayFast gateway (spec 021, still deferred). Bank transfer + manual admin verification has no gateway; user explicitly requested it.
