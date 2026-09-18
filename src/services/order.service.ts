@@ -31,6 +31,27 @@ import {
 // ============================================
 
 /**
+ * Payment fields that are safe to expose alongside an order (spec 023/039).
+ *
+ * The customer's orders page and the admin orders table both render the
+ * rejection reason, the account the transfer was sent to and when it was paid.
+ * Without this relation `order.payment` is always `undefined`, so every one of
+ * those fields silently fell back to "—"/no reason and the rejection reason
+ * never appeared in either UI (spec 039 · TC-027/TC-038/TC-039).
+ *
+ * `receiptPublicId` stays server-side on purpose — receipts are only served
+ * through the signed thumbnail endpoint.
+ */
+const ORDER_PAYMENT_SELECT: Prisma.PaymentSelect = {
+  id: true,
+  accountUsed: true,
+  paymentStatus: true,
+  rejectedReason: true,
+  verifiedAt: true,
+  paidAt: true,
+};
+
+/**
  * Create order from user's cart (authenticated) or request body (guest)
  */
 export const createOrder = async (data: CreateOrderData, userId?: string) => {
@@ -733,6 +754,7 @@ export const getUserOrders = async (userId: string, query: OrderQueryData) => {
     prisma.order.findMany({
       where,
       include: {
+        payment: { select: ORDER_PAYMENT_SELECT },
         items: {
           include: {
             product: {
@@ -823,6 +845,7 @@ export const getAllOrders = async (query: OrderQueryData) => {
             fullName: true,
           },
         },
+        payment: { select: ORDER_PAYMENT_SELECT },
         items: {
           include: {
             product: {
@@ -875,6 +898,7 @@ export const getOrderById = async (
   const order = await prisma.order.findUnique({
     where: { id: orderId },
     include: {
+      payment: { select: ORDER_PAYMENT_SELECT },
       user: {
         select: {
           id: true,

@@ -404,6 +404,9 @@ receiptToken: z.string().min(1).optional(),
 
 **Trigger**: Frontend saves a draft when the customer reaches the **payment step** and updates it on entering review (see frontend spec 039).
 
+> **Implementation deviation (2026-09-18):** 30/IP/hour, exempting authenticated
+> users — see the note under §Security "Rate limits" below.
+
 **Body**:
 ```typescript
 {
@@ -685,6 +688,15 @@ Call `initializeJobs()` from `src/app.ts` **after** DB/middleware init. Guard wi
 | `POST /api/orders/draft` | 5/IP/hour |
 | `POST /api/orders/:id/receipt` | 5/IP/hour |
 | `GET /api/payment/bank-details` | standard API limiter |
+
+   > **Implementation deviation (2026-09-18, TC-044/TC-045):** the draft limit ships
+   as **30/IP/hour** (not 5) with `skip` for authenticated users, and the route runs
+   `optionalAuthenticate` **before** the limiter so that skip can see `req.user`.
+   Rationale: one legitimate checkout produces several saves (3s debounce per payload
+   change + `beforeunload`/`visibilitychange` beacon), so 5/hour blocked normal
+   abandoned-checkout recovery; the spam vector this guard exists for is the
+   *anonymous* draft → recovery email, which the auth exemption leaves fully capped.
+   The 5/hour figure stands for guests.
 
 9. **Admin audit**: `verifiedBy` + `verifiedAt` persisted; approve/reject/re-upload actions logged with admin ID and reason.
 

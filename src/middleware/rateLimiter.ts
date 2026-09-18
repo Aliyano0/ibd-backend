@@ -86,14 +86,23 @@ export const receiptReUploadLimiter = rateLimit({
 /**
  * Rate limiter for draft order creation (Spec 023)
  * Prevents email-spam vector: anonymous draft creation triggers recovery emails
+ *
+ * The cap counts every save, and a single legitimate checkout produces several:
+ * the client saves on a 3s debounce per payload change AND flushes again from
+ * `beforeunload`/`visibilitychange`. A 5/hour cap was exhausted by one normal
+ * session and silently broke abandoned-checkout recovery with a 429
+ * (spec 039 · TC-044/TC-045). Authenticated saves are exempt, like guest order
+ * creation: the spam vector is the anonymous recovery email, while a signed-in
+ * customer's draft only ever emails their own account address.
  */
 export const draftOrderLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
-  max: 5, // 5 drafts per hour per IP
+  max: 30, // 30 draft saves per hour per IP
   message: rateLimitBody(
     'Too many draft saves. Please try again in an hour.',
     60 * 60 * 1000
   ),
   standardHeaders: true,
   legacyHeaders: false,
+  skip: (req) => !!req.user, // Skip for authenticated users
 });

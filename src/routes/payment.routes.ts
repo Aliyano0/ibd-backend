@@ -25,11 +25,13 @@ const router = Router();
 // ============================================
 
 // Draft orders — must be registered before /orders/:orderId pattern matches
+// `optionalAuthenticate` must run before the limiter so its `skip` can see
+// `req.user` (same ordering rule as `guestOrderCreationLimiter`).
 router.post(
   '/orders/draft',
-  draftOrderLimiter,
   optionalCsrfProtection,
   optionalAuthenticate,
+  draftOrderLimiter,
   validateBody(createDraftOrderSchema),
   draftOrderController.saveDraftOrder,
 );

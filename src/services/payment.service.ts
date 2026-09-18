@@ -172,7 +172,7 @@ export const verifyPayment = async (
 
   const verifiedAt = new Date();
 
-  const [updatedOrder] = await prisma.$transaction([
+  const [updatedOrder, updatedPayment] = await prisma.$transaction([
     prisma.order.update({
       where: { id: orderId },
       data: {
@@ -302,9 +302,15 @@ export const verifyPayment = async (
           });
         }
       } else {
+        // `updatedPayment` (the row written inside the transaction) — NOT
+        // `order.payment`. The order was loaded before the update, so its
+        // payment relation still holds the previous `rejectedReason` (null on a
+        // first rejection, or after a re-upload reset it), which meant the
+        // customer's email always fell back to the generic "receipt could not be
+        // verified" text instead of the reason the admin picked (TC-038/TC-039).
         await sendPaymentRejectedEmail(
           { ...updatedOrder, guestEmail: order.guestEmail },
-          order.payment,
+          updatedPayment,
           { customerEmail, customerName },
         );
       }

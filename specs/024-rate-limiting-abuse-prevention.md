@@ -25,6 +25,8 @@ tasks and are called out explicitly:
 1. **Phase 0 (critical)** — in the deployed topology the backend never sees the customer's IP,
    so every existing per-IP limiter behaves as a *site-wide* cap. Adding more per-IP limiters
    without fixing this would make the problem worse, not better.
+   **Adopted solution: Option C** — propagate the real client IP *and* key on identity
+   wherever an identity exists. Both halves are in scope (see §Adopted solution — Option C).
 2. **Audit items 1 & 2 are already partly covered** by `authRateLimiter`; the recommendation
    there is *tightening* (dedicated, stricter limiters), not first-time coverage. The original
    audit table listed them as "unthrottled" — corrected in §Corrected audit findings.
@@ -105,6 +107,8 @@ Not proposed: `GET /admin/*` (admin-gated, low blast radius) and `GET /orders/:o
 ## ⚠️ Critical finding — per-IP limits are not per-user in the deployed topology
 
 **This must be resolved before (or together with) the new limiters.**
+**Adopted solution: Option C** (real client IP propagation **+** identity keying) — detailed
+in §Adopted solution — Option C below.
 
 Verified 2026-09-17: the frontend **never forwards the client IP** to the backend.
 
@@ -137,33 +141,73 @@ login and guest-order caps and lock out unrelated customers.
 It also means the *new* limiters in this spec (e.g. 60/min on the receipt thumbnail) would be
 far too blunt if keyed on the frontend server's IP.
 
-### Fix options
+### Adopted solution — Option C (A + B together)
 
-- **Option A — propagate the real client IP (recommended).** Server actions read the incoming
-  request's `x-forwarded-for` (via `headers()` from `next/headers`) and send it as a dedicated
-  header (e.g. `x-client-ip`) on the backend call. The backend limiter `keyGenerator` trusts
-  that header **only** when the direct peer is the known frontend/proxy. Keeps every existing
-  cap meaningful and makes the new ones per-user.
-- **Option B — key on identity where one exists.** For authenticated routes use
-  `req.user.id`; for the auth/email routes additionally key on the submitted email. Solves
-  the *authenticated* half but not guest/checkout traffic.
-- **Option C — both (recommended target state).** Option A immediately; Option B as a
-  follow-up for the credential endpoints where the threat model is per-account
-  (distributed credential stuffing from many IPs against one account).
+**Decision (2026-09-17, Product Owner): implement Option C.** Both halves are in scope for
+this spec. The identity half (previously Option B) is **no longer deferred** — it has been
+moved out of §Future work and into Phase 0, because it is the only control that addresses
+distributed credential abuse.
 
-Option A is a `ibd-frontend` change (hence the companion note in the header); the backend
-side is a shared `keyGenerator` used by the new and existing limiters.
+#### Part A — propagate the real client IP
+*Covers: guest checkout, public reads, unauthenticated writes.*
+
+1. A Next.js server-action helper reads the inbound request headers via `headers()` from
+   `next/headers`, takes the **first** `x-forwarded-for` entry (fallback `x-real-ip`), and
+   forwards it as a dedicated **`x-client-ip`** header on the backend call.
+2. It is set **server-side only** (server action → backend). The browser never supplies it,
+   so a customer cannot forge another user's key.
+3. Backend `clientIpKeyGenerator` honours `x-client-ip` **only when the direct peer matches
+   the `TRUSTED_PROXY_IPS` allowlist**; otherwise the header is ignored and it falls back to
+   `req.ip`, with IPv6 normalised to /64 (per `express-rate-limit` v8 guidance).
+4. Result: every per-IP limiter — the existing 9 and all new ones — becomes genuinely
+   per-customer instead of a site-wide quota.
+
+#### Part B — key on identity wherever an identity exists
+*Covers: credential abuse, authenticated write abuse.*
+
+Different threat model: an attacker on a botnet has effectively unlimited IPs, so per-IP
+limits cannot stop **distributed credential stuffing or token brute force against one
+account**. Where the request carries an identity, key on the identity instead:
+
+| Route class | Identity available | Key |
+|---|---|---|
+| Authenticated routes (`/user/*`, `/reviews`, `/orders/:orderId/cancel`, cart writes, …) | `req.user.id` (after `authenticate`) | `user:<userId>` |
+| Credential routes (`/auth/login`, `/auth/forgot-password`, `/auth/request-password-reset`, `/auth/resend-verification`, `/auth/reset-password`, `/auth/verify-email`) | `req.body.email` — no session yet | `email:<sha256(normalised email)>` |
+| Guest / public routes (checkout, `/orders/track`, draft orders, receipt upload, catalogue reads, webhook) | none | `ip:<client ip>` (Part A) |
+
+Rules:
+
+- **One shared `identityKeyGenerator`** composes the key as `<kind>:<value>` so a single
+  limiter instance covers all three cases and counter namespaces cannot collide.
+- The email is `trim()`ed + lowercased before hashing, and **the SHA-256 hash is stored rather
+  than the raw address** — limiter memory never holds PII. The value is untrusted input, so it
+  is length-capped before hashing.
+- **Dual keying for credential routes**: chain **two** limiter instances — one IP-keyed
+  (Part A) and one identity-keyed (Part B). Either alone is insufficient: the IP key misses a
+  botnet, the identity key misses a single-IP attacker cycling many accounts.
+- **Middleware ordering requirement**: identity-keyed limiters must be registered **after**
+  `authenticate` / `optionalAuthenticate` in the route chain, or `req.user` is not yet
+  populated. `req.body` is available earlier (the body parser runs at app level), so
+  email-keyed limiters may sit before `validateBody`.
+  *Note:* the existing `guestOrderCreationLimiter` currently sits **before**
+  `optionalAuthenticate`; it must move after it to gain identity keying.
+- Part B is **backend-only** — no frontend change.
+
+Part A is the `ibd-frontend` companion change (hence the note in the header); Part B is
+backend-only. Together they satisfy the acceptance criterion *"caps are per-customer in
+production, not per-frontend-server"*.
 
 ---
 
 ## Scope
 
-**In scope**: the 8 audit items, the Phase 0 IP-propagation prerequisite, the
-`promoValidationLimiter` envelope alignment, and (subject to approval) the A1–A6 findings.
+**In scope**: the 8 audit items, the **Option C prerequisites** (Phase 0A client-IP
+propagation + Phase 0B identity keying), the `promoValidationLimiter` envelope alignment,
+and (subject to approval) the A1–A6 findings.
 
-**Out of scope**: Redis store migration, per-account/email keying beyond Phase 0
-(see §Future work), Turnstile/bot-protection changes (spec 008), and any change to
-authentication or business logic.
+**Out of scope**: the Redis store migration, Turnstile/bot-protection changes (spec 008),
+progressive challenges, trip alerting, and any change to authentication or business logic —
+this spec adds limiters only and alters no auth flow.
 
 ---
 
@@ -186,12 +230,15 @@ by switching endpoints.
 
 ---
 
-## Phase 0 — Propagate the real client IP (prerequisite, blocking)
+## Phase 0 — Option C prerequisites (blocking)
 
-**Do not ship the new limiters without this.** See the critical finding above: every
-per-IP limiter is currently a site-wide quota because `req.ip` is the Next.js server.
+**Do not ship the new limiters without this.** See the critical finding above: every per-IP
+limiter is currently a site-wide quota because `req.ip` is the Next.js server. Phase 0
+implements **both halves of Option C** (0A = Part A, 0B = Part B).
 
-### Frontend (`ibd-frontend`)
+### Phase 0A — Propagate the real client IP (Option C, part A)
+
+#### Frontend (`ibd-frontend`)
 
 - Add a helper (e.g. `lib/client-ip.ts`) that reads the inbound request headers via
   `headers()` from `next/headers`, taking the **first** entry of `x-forwarded-for`
@@ -203,7 +250,7 @@ per-IP limiter is currently a site-wide quota because `req.ip` is the Next.js se
 - The header is set **server-side** (server action → backend), never from the browser,
   so a client cannot forge it.
 
-### Backend
+#### Backend
 
 - Add a shared `clientIpKeyGenerator(req)` used by **all** per-IP limiters (new and
   existing), replacing the default key:
@@ -217,24 +264,53 @@ per-IP limiter is currently a site-wide quota because `req.ip` is the Next.js se
 - Keep `app.set('trust proxy', 1)` as-is; the key generator supersedes its effect for
   limiter keys.
 
-### Verification for Phase 0
+#### Verification for Phase 0A
 
 - Two simultaneous sessions from different public IPs must **not** consume each other's
   quota (the current failure mode).
 - A direct request to the backend with a hand-crafted `x-client-ip` from an untrusted
   peer must be keyed by its real peer IP.
 
+### Phase 0B — Identity-keyed limiters (Option C, part B)
+
+Backend-only. Per §Adopted solution — Option C, Part B.
+
+1. Add the shared `identityKeyGenerator` to `middleware/rateLimiter.ts`, returning
+   `user:<id>` → `email:<sha256(normalised)>` → `ip:<client ip>` in that precedence order.
+2. **Move `guestOrderCreationLimiter` after `optionalAuthenticate`** in
+   `routes/order.routes.ts` so `req.user` is populated when the key is computed. Keep its
+   existing `skip` behaviour.
+3. **Dual-key the credential routes** (`/auth/login`, `/auth/forgot-password`,
+   `/auth/request-password-reset`, `/auth/resend-verification`, plus the new
+   `reset-password` / `verify-email` / `change-password` limiters from Phase 5): chain one
+   IP-keyed instance **and** one identity-keyed instance on each route.
+4. Switch the **authenticated** limiters (`/reviews`, `/orders/:orderId/cancel`,
+   `/user/password`, `/user/profile`, cart + address writes) to `identityKeyGenerator` —
+   they run after `authenticate`, so `req.user.id` is available.
+5. Leave the guest/public limiters (checkout, `/orders/track`, draft, receipt upload,
+   catalogue reads, webhook) on `clientIpKeyGenerator` — that is their correct key.
+
+#### Verification for Phase 0B
+
+- Two authenticated users on the **same** IP must have independent counters.
+- One account hammered from **many** IPs must be blocked by the identity key (the
+  scenario per-IP limiting cannot catch).
+- One IP cycling **many** accounts must still be blocked by the IP key (dual keying).
+- Email normalisation: `"  USER@Example.com "` keys identically to `"user@example.com"`.
+- Limiter keys contain no raw email address (hash only).
+
 ---
 
 ## Implementation phases
 
-### Phase 1 — Envelope alignment + shared key generator (0.5 day)
+### Phase 1 — Envelope alignment + shared key generators (0.5 day)
 
 1. Export `rateLimitBody()` from `middleware/rateLimiter.ts` and use it in the inline
    `promoValidationLimiter` (`routes/promoCode.routes.ts`) — its 429 currently replies
    `text/html`, so the frontend cannot read `retryAfter`. **No `max`/`windowMs` change.**
-2. Land `clientIpKeyGenerator` (Phase 0 backend half) and switch the 9 existing limiters
-   to it.
+2. Land **both** Option C key generators (Phase 0A `clientIpKeyGenerator` + Phase 0B
+   `identityKeyGenerator`) and switch the 9 existing limiters to the correct one. See
+   §Phase 0 for which limiter gets which key.
 
 ### Phase 2 — Email-send tightening (0.5 day)
 
@@ -245,25 +321,31 @@ per-IP limiter is currently a site-wide quota because `req.ip` is the Next.js se
 
 ### Phase 3 — Content abuse limiters (1 day)
 
-| Limiter | Routes | Window | Max |
-|---|---|---|---|
-| `reviewWriteLimiter` | `POST /reviews`, `PUT /reviews/:reviewId` | 1 h | 10 |
-| `orderCancelLimiter` | `POST /orders/:orderId/cancel` | 1 h | 10 |
-| `credentialChangeLimiter` | `PUT /user/password`, `PUT /user/profile` | 15 min | 10 |
-| `receiptThumbnailLimiter` | `GET /orders/:orderId/receipt/thumbnail` | 1 min | 60 |
+| Limiter | Routes | Window | Max | Key (Option C) |
+|---|---|---|---|---|
+| `reviewWriteLimiter` | `POST /reviews`, `PUT /reviews/:reviewId` | 1 h | 10 | `identityKeyGenerator` → `user:<id>` |
+| `orderCancelLimiter` | `POST /orders/:orderId/cancel` | 1 h | 10 | `identityKeyGenerator` → `user:<id>` |
+| `credentialChangeLimiter` | `PUT /user/password`, `PUT /user/profile` | 15 min | 10 | `identityKeyGenerator` → `user:<id>` |
+| `receiptThumbnailLimiter` | `GET /orders/:orderId/receipt/thumbnail` | 1 min | 60 | `identityKeyGenerator` → `user:<id>` for auth, else `ip:<client ip>` |
+
+All four run after `authenticate` / `optionalAuthenticate`, so the identity key is available
+without reordering.
 
 ### Phase 4 — Public-surface limiters (1 day)
 
 | Limiter | Routes | Window | Max | Notes |
 |---|---|---|---|---|
-| `webhookLimiter` | `POST /webhooks/brevo` | 1 min | 60 | must **not** drop legitimate Brevo retries — verify the provider's retry/backoff behaviour before enabling, and keep the signature check as the primary control |
-| `catalogueReadLimiter` | `GET /products`, `GET /categories`, `/products/featured`, `/products/new-arrivals`, `/categories/tree-view`, slug variants | 1 min | 300 | counts **all** requests (not failures only) — this is the point of the limiter; confirm it does not trip normal browsing (a product listing page can issue several calls) |
+| `webhookLimiter` | `POST /webhooks/brevo` | 1 min | 60 | must **not** drop legitimate Brevo retries — verify the provider's retry/backoff behaviour before enabling, and keep the signature check as the primary control. Key: `ip:<client ip>` (no identity on a webhook) |
+| `catalogueReadLimiter` | `GET /products`, `GET /categories`, `/products/featured`, `/products/new-arrivals`, `/categories/tree-view`, slug variants | 1 min | 300 | counts **all** requests (not failures only) — this is the point of the limiter; confirm it does not trip normal browsing (a product listing page can issue several calls). Key: `ip:<client ip>` |
 
 ### Phase 5 — A1–A6 (only if approved) (0.5 day)
 
 Apply the caps in §Additional findings using the shared helpers. Reuse
 `credentialChangeLimiter` for A1–A3 where the threat model matches; add
 `refreshTokenLimiter` (A4), `cartWriteLimiter` (A5), `addressWriteLimiter` (A6).
+
+**Option C keying**: A1–A4 are credential routes → **dual-key** (IP + email/identity, per
+Phase 0B). A5–A6 run after `authenticate` → single `identityKeyGenerator` key (`user:<id>`).
 
 ---
 
@@ -273,8 +355,15 @@ Apply the caps in §Additional findings using the shared helpers. Reuse
       (`{ success: false, message, error: { code: 'RATE_LIMIT_EXCEEDED', details: { retryAfter } } }`)
       and a `Retry-After` header
 - [ ] `Retry-After` is parseable by the frontend (`getRateLimitMessage`) for every limiter
-- [ ] Phase 0 verified: two different client IPs do not share a quota; a forged
+- [ ] Phase 0A verified: two different client IPs do not share a quota; a forged
       `x-client-ip` from an untrusted peer is ignored
+- [ ] Phase 0B verified: identity-keyed counters are per-account, not per-IP — one account
+      hammered from many IPs is blocked, and one IP cycling many accounts is still blocked
+      (dual keying on credential routes)
+- [ ] Credential routes carry **two** chained limiters (IP-keyed + identity-keyed)
+- [ ] Limiter keys contain no raw email address (SHA-256 only)
+- [ ] Identity-keyed limiters are registered after `authenticate` / `optionalAuthenticate`;
+      `guestOrderCreationLimiter` has been moved after `optionalAuthenticate`
 - [ ] No legitimate flow regresses: full guest bank-transfer checkout, registered
       checkout, login, registration, promo validation, order tracking, review submission
 - [ ] Caps are per-customer in production, not per-frontend-server
@@ -321,20 +410,20 @@ Apply the caps in §Additional findings using the shared helpers. Reuse
 ### Backend
 | File | Change |
 |---|---|
-| `src/middleware/rateLimiter.ts` | export `rateLimitBody`; add `clientIpKeyGenerator`; add new limiters (email, content, public surface, A1–A6) |
-| `src/middleware/rateLimit.middleware.ts` | switch existing limiters to `clientIpKeyGenerator` |
+| `src/middleware/rateLimiter.ts` | export `rateLimitBody`; add **`clientIpKeyGenerator` + `identityKeyGenerator`** (Option C); add new limiters (email, content, public surface, A1–A6) |
+| `src/middleware/rateLimit.middleware.ts` | switch existing limiters to the correct Option C key generator; **dual-key** `authRateLimiter` (IP + identity) |
 | `src/utils/constants.ts` | new `RATE_LIMITS.*` entries (single source of truth for windows/max) |
-| `src/routes/auth.routes.ts` | attach email limiters |
-| `src/routes/review.routes.ts` | attach `reviewWriteLimiter` |
-| `src/routes/order.routes.ts` | attach `orderCancelLimiter` |
-| `src/routes/user.routes.ts` | attach `credentialChangeLimiter` |
-| `src/routes/payment.routes.ts` | attach `receiptThumbnailLimiter` |
-| `src/routes/webhook.routes.ts` | attach `webhookLimiter` |
-| `src/routes/product.routes.ts` | attach `catalogueReadLimiter` |
+| `src/routes/auth.routes.ts` | attach email limiters; **dual-key** the credential routes |
+| `src/routes/review.routes.ts` | attach `reviewWriteLimiter` (identity-keyed) |
+| `src/routes/order.routes.ts` | attach `orderCancelLimiter` (identity-keyed); **move `guestOrderCreationLimiter` after `optionalAuthenticate`** |
+| `src/routes/user.routes.ts` | attach `credentialChangeLimiter` (identity-keyed) |
+| `src/routes/payment.routes.ts` | attach `receiptThumbnailLimiter` (identity → IP fallback) |
+| `src/routes/webhook.routes.ts` | attach `webhookLimiter` (IP-keyed) |
+| `src/routes/product.routes.ts` | attach `catalogueReadLimiter` (IP-keyed) |
 | `src/routes/promoCode.routes.ts` | use `rateLimitBody` in the inline limiter |
 | `.env.example` | document `TRUSTED_PROXY_IPS` |
 
-### Frontend (Phase 0 only)
+### Frontend (Phase 0A only)
 | File | Change |
 |---|---|
 | `lib/client-ip.ts` | **new** — read `x-forwarded-for` / `x-real-ip` server-side |
@@ -362,13 +451,14 @@ Apply the caps in §Additional findings using the shared helpers. Reuse
 1. **Redis-backed limiter store** — limits survive restarts and are shared across
    instances. Requires `rate-limit-redis` + a Redis instance; the current in-memory
    store is per-process.
-2. **Per-account keying for credential endpoints** — key `authRateLimiter` on the
-   submitted email (in addition to IP) so distributed credential stuffing from many IPs
-   against one account is caught. This is Option B/C from the critical finding.
-3. **Progressive responses** — CAPTCHA/Turnstile challenge instead of a hard 429 on the
+2. **Progressive responses** — CAPTCHA/Turnstile challenge instead of a hard 429 on the
    public write endpoints (ties into spec 008).
-4. **Alerting** — emit a metric when a limiter trips repeatedly so an attack is visible
+3. **Alerting** — emit a metric when a limiter trips repeatedly so an attack is visible
    rather than silent.
+
+> **Moved into scope (2026-09-17)**: per-account/identity keying for credential endpoints
+> was previously listed here as deferred. It is now **Option C / Phase 0B** and is a
+> blocking prerequisite of this spec — see §Adopted solution — Option C.
 
 ---
 
@@ -377,6 +467,8 @@ Apply the caps in §Additional findings using the shared helpers. Reuse
 - [x] Audit table carried over from `039-Progress.md` (origin recorded)
 - [x] Corrected findings 1–2 (already partly covered → tighten, not add)
 - [x] Critical IP-propagation finding documented with a blocking Phase 0
+- [x] **Option C adopted** (Phase 0A real-client-IP propagation + Phase 0B identity keying);
+      identity keying moved out of §Future work into scope
 - [x] A1–A6 surfaced as approval-gated extras
 - [ ] Product Owner Approval
 - [ ] Security Review Completed

@@ -3,7 +3,7 @@
 **Spec**: [023-online-transfer-payment-api.md](./023-online-transfer-payment-api.md) (v2)
 **Branch**: `023-online-transfer-payment-api` (backend) · `039-online-transfer-payment.md` (frontend spec, branch `039-online-transfer-payment`)
 **Started**: 2026-09-14
-**Last updated**: 2026-09-14 (BACKEND IMPLEMENTATION COMPLETE — all phases done, smoke-tested E2E)
+**Last updated**: 2026-09-18 (bank-transfer reason now stored *and* delivered — order payloads include the payment relation and the rejection email carries the admin's reason; draft-order limiter made usable; see the 2026-09-18 post-implementation fix below)
 
 ---
 
@@ -144,6 +144,39 @@ Already set in `.env` (canonical, user-managed): `BANK_ACCOUNT_NAME`, `BANK_ACCO
 **All set in `.env` as of 2026-09-14**: `EASYPAISA_NUMBER`, `JAZZCASH_NUMBER`, `NAYAPAY_NUMBER` (placeholder values — **replace with real wallet numbers before staging**), `CLOUDINARY_RECEIPTS_FOLDER=payment-receipts`, `DRAFT_ORDER_EXPIRY_HOURS=72`, `ABANDONED_CART_EMAIL_DELAY_HOURS=6`. Optional: `JOBS_ENABLED=false` to disable cron jobs.
 
 DB: `.env` `DATABASE_URL`/`DIRECT_URL` point to the **development** Neon DB (`ep-autumn-smoke-...ap-southeast-1`) — user switched from production. Prod deploy needs the migration-history repair steps above.
+
+## Post-implementation fix (2026-09-18): test-run follow-ups (reason in email + order payloads, draft limiter)
+
+Three spec-039 test failures traced back to backend behaviour.
+
+**1. The rejection reason never reached the customer's email (TC-038/TC-039)**
+`verifyPayment` passed `order.payment` to `sendPaymentRejectedEmail` — the Payment row
+loaded *before* the `$transaction` — so `rejectedReason` was always the pre-update
+value (null on a first rejection, or after a re-upload reset it) and the template
+always rendered its generic fallback ("The receipt could not be verified."). It now
+passes the row returned by the transaction, so the email carries the reason the admin
+actually selected.
+
+**2. Order payloads carried no payment relation, so the reason was invisible**
+`getUserOrders`, `getAllOrders` and `getOrderById` never `include`d `payment`, so
+`order.payment` was always `undefined` in both the customer's orders page and the admin
+orders table — the rejection reason, the account used and `paidAt` could not render
+anywhere. Added a scoped `ORDER_PAYMENT_SELECT` (`id`, `accountUsed`, `paymentStatus`,
+`rejectedReason`, `verifiedAt`, `paidAt`). `receiptPublicId` is deliberately excluded —
+receipts are only ever served through the signed thumbnail endpoint.
+
+**3. Draft saves were being rate-limited out of existence (TC-044/TC-045)**
+`draftOrderLimiter` was 5/hour per IP, counted *successful* requests, and had no
+authenticated-user exemption while being mounted **before** `optionalAuthenticate` (so
+a `req.user`-based skip could not work — the same ordering flaw spec 024 Phase 0B flags
+for `guestOrderCreationLimiter`). Now 30/hour with `skip: (req) => !!req.user`, and the
+route order is `optionalCsrfProtection → optionalAuthenticate → draftOrderLimiter`.
+
+**Files changed**: `src/services/payment.service.ts`, `src/services/order.service.ts`,
+`src/middleware/rateLimiter.ts`, `src/routes/payment.routes.ts`.
+
+Typecheck + build clean (`tsc && tsc-alias`; `dist` rebuilt). No schema or migration
+change.
 
 ## Notes / decisions so far
 
