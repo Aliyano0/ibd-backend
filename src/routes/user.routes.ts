@@ -40,8 +40,10 @@ router.put(
 // DRAFT RECOVERY ROUTES (Spec 040 §3) — all require authentication
 // ============================================
 
-// Active draft summary for the "Continue your checkout" card (204 when none).
-// Side-effect-free: never rotates the resume token.
+// Active draft summary for the "Continue your checkout" card.
+// Returns 200 with `data: null` when there is no active draft (not 204 — the
+// frontend's apiClient throws INVALID_RESPONSE on an empty body). Side-effect-free:
+// never rotates the resume token.
 router.get('/me/draft', authenticate, userController.getMyDraft);
 
 // Mint a fresh resume token (rotates the stored hash) for /checkout?resume=…

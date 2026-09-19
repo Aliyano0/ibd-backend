@@ -101,7 +101,9 @@ recovery email stays valid after the customer merely visits the account area.
 - `itemCount` is the raw snapshot count (may exceed `items.length`).
 - The UI slices `items` to 3 thumbnails; the payload returns all of them.
 
-**Response 204** — no active draft.
+**Response 200, `data: null`** — no active draft. Deliberately **not** `204`: the
+frontend's `apiClient` throws `INVALID_RESPONSE` on an empty body, and the standard
+envelope keeps the "no draft" case shaped like every other success.
 
 ### 3.2 `POST /users/me/draft/resume` — mint a fresh resume link
 

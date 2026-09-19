@@ -171,8 +171,11 @@ export const getMyDraft = async (
     const userId = req.user!.id;
     const summary = await draftOrderService.getActiveDraftSummary(userId);
 
+    // 200 with `data: null` rather than 204: the frontend's apiClient throws
+    // INVALID_RESPONSE on an empty body, and the standard envelope keeps the
+    // "no draft" case indistinguishable from every other success.
     if (!summary) {
-      res.status(204).send();
+      sendSuccess(res, null, 'No active draft checkout');
       return;
     }
 
