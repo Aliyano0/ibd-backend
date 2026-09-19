@@ -9,6 +9,7 @@ import {
   receiptUploadLimiter,
   receiptReUploadLimiter,
   draftOrderLimiter,
+  draftLinkLimiter,
 } from '@middleware/rateLimiter.js';
 import {
   reUploadReceiptSchema,
@@ -16,6 +17,7 @@ import {
   pendingVerificationQuerySchema,
   verificationHistoryQuerySchema,
   createDraftOrderSchema,
+  sendDraftLinkSchema,
 } from '@validators/payment.validator.js';
 
 const router = Router();
@@ -37,6 +39,15 @@ router.post(
 );
 
 router.get('/orders/draft/:token', draftOrderController.getDraftOrder);
+
+// Guest-initiated "email me my saved checkout" link (Spec 040 §7).
+// Public + honeypot-guarded; answers generically whether or not a draft exists.
+router.post(
+  '/orders/draft/send-link',
+  draftLinkLimiter,
+  validateBody(sendDraftLinkSchema),
+  draftOrderController.sendDraftLink,
+);
 
 // Public: bank/wallet account details for checkout
 router.get('/payment/bank-details', paymentController.getBankDetails);

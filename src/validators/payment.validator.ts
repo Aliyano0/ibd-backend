@@ -133,3 +133,15 @@ export type VerifyPaymentData = z.infer<typeof verifyPaymentSchema>;
 export type PendingVerificationQueryData = z.infer<typeof pendingVerificationQuerySchema>;
 export type VerificationHistoryQueryData = z.infer<typeof verificationHistoryQuerySchema>;
 export type CreateDraftOrderData = z.infer<typeof createDraftOrderSchema>;
+
+/**
+ * "Email me my saved checkout" (Spec 040 §7) — guest-initiated resume link.
+ * The response is identical whether or not a draft exists, so the endpoint cannot
+ * be used to probe which addresses have an active saved checkout.
+ */
+export const sendDraftLinkSchema = z.object({
+  email: z.string().trim().email('A valid email address is required'),
+  _honeypot: z.string().optional(),
+});
+
+export type SendDraftLinkData = z.infer<typeof sendDraftLinkSchema>;

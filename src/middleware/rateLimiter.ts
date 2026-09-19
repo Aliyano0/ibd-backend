@@ -84,6 +84,23 @@ export const receiptReUploadLimiter = rateLimit({
 });
 
 /**
+ * Rate limiter for guest "email me my saved checkout" requests (Spec 040 §7)
+ *
+ * Tight on purpose: each accepted request sends an email, so this is the
+ * throttle that stops the endpoint becoming an email relay. 3/hour per IP.
+ */
+export const draftLinkLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: 3, // 3 link requests per hour per IP
+  message: rateLimitBody(
+    'Too many link requests. Please try again in an hour.',
+    60 * 60 * 1000
+  ),
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+/**
  * Rate limiter for draft order creation (Spec 023 · amended by Spec 040 §5)
  *
  * **Guest-only (5/hour per IP).** The spam vector this guard exists for is the

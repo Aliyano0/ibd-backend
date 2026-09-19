@@ -2,8 +2,12 @@ import type { Request, Response, NextFunction } from 'express';
 import { sendCreated, sendSuccess } from '@utils/response.js';
 import logger from '@utils/logger.js';
 import { getStringParam } from '@utils/request.js';
-import type { CreateDraftOrderData } from '@validators/payment.validator.js';
-import { createOrUpdateDraft, resumeDraft } from '@services/draft-order.service.js';
+import type { CreateDraftOrderData, SendDraftLinkData } from '@validators/payment.validator.js';
+import {
+  createOrUpdateDraft,
+  resumeDraft,
+  sendDraftResumeLink,
+} from '@services/draft-order.service.js';
 
 // ============================================
 // DRAFT ORDER CONTROLLERS (Spec 023)
@@ -32,6 +36,37 @@ export const saveDraftOrder = async (
 
     const result = await createOrUpdateDraft(data, userId);
     sendCreated(res, result, 'Draft order saved');
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * "Email me my saved checkout" (Spec 040 §7) — guest-initiated resume link.
+ *
+ * Always answers with the same generic message: whether or not a draft exists for
+ * the submitted address must not be observable, or the endpoint becomes an
+ * account-enumeration oracle. The honeypot is answered the same way so bots learn
+ * nothing from it either.
+ */
+export const sendDraftLink = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const honeypotValue: string | undefined = (req.body as SendDraftLinkData)._honeypot;
+    const genericMessage =
+      "If a saved checkout exists for that address, we've emailed you a link.";
+
+    if (honeypotValue) {
+      logger.warn('[Security] Honeypot triggered on draft link request', { ip: req.ip });
+      sendSuccess(res, null, genericMessage);
+      return;
+    }
+
+    await sendDraftResumeLink((req.body as SendDraftLinkData).email);
+    sendSuccess(res, null, genericMessage);
   } catch (error) {
     next(error);
   }

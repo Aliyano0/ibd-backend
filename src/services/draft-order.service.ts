@@ -5,6 +5,8 @@ import type { Prisma } from '@prisma/client';
 import type { CreateDraftOrderData } from '@validators/payment.validator.js';
 import { generateResumeToken, hashToken } from './receipt-token.service.js';
 import { validatePromoCode } from './promoCode.service.js';
+import { sendAbandonedCartEmail } from './email.service.js';
+import { describeError } from '@utils/describe-error.js';
 
 // ============================================
 // DRAFT ORDER SERVICES (Spec 023 — abandoned checkout recovery)
@@ -433,6 +435,87 @@ export const rotateDraftResumeToken = async (
     itemCount: ((draft.items as unknown as DraftItem[]) ?? []).length,
     total: Number(draft.total),
   };
+};
+
+/**
+ * Email a fresh resume link to a guest who explicitly asks for one (Spec 040 §7).
+ *
+ * Returns whether a draft was found — but the **caller must not reveal that**: the
+ * endpoint responds identically either way, so it can't be used to probe which
+ * email addresses have an active saved checkout.
+ *
+ * Requesting the link counts as this draft's single reminder, so the flags are set
+ * the same way the abandoned-cart job sets them; the customer gets one email, not
+ * the requested link plus an automatic reminder an hour later.
+ */
+export const sendDraftResumeLink = async (
+  email: string,
+): Promise<{ sent: boolean }> => {
+  const normalized = email.trim().toLowerCase();
+
+  const draft = await prisma.draftOrder.findFirst({
+    where: {
+      guestEmail: { equals: normalized, mode: 'insensitive' },
+      expiresAt: { gt: new Date() },
+    },
+    orderBy: { updatedAt: 'desc' },
+  });
+
+  if (!draft) return { sent: false };
+
+  const snapshot = (draft.items as unknown as DraftItem[]) ?? [];
+  const items: Array<{ name: string; quantity: number; price: number }> = [];
+
+  for (const item of snapshot) {
+    const product = await prisma.product.findUnique({
+      where: { id: item.productId },
+      select: { name: true, price: true },
+    });
+    if (product) {
+      items.push({
+        name: product.name,
+        quantity: item.quantity,
+        price: Number(product.price),
+      });
+    }
+  }
+
+  // Nothing renderable left (products deleted) — report "no email sent" so the
+  // caller still answers generically.
+  if (items.length === 0) return { sent: false };
+
+  const resumeToken = generateResumeToken();
+  const shippingAddress = draft.shippingAddress as unknown as { fullName?: string } | null;
+
+  await prisma.draftOrder.update({
+    where: { id: draft.id },
+    data: {
+      resumeTokenHash: hashToken(resumeToken),
+      abandonedCartEmailSent: true,
+      lastAbandonedEmailAt: new Date(),
+    },
+  });
+
+  try {
+    await sendAbandonedCartEmail(normalized, {
+      customerName: shippingAddress?.fullName || 'Customer',
+      resumeToken,
+      items,
+      total: Number(draft.total),
+    });
+  } catch (emailError) {
+    // Swallow it: letting a mail failure bubble up would return 500 only when a
+    // draft existed, turning this endpoint into an enumeration oracle. The caller
+    // answers generically either way, and the failure is logged for ops.
+    logger.error('[DraftOrder] Resume link email failed', {
+      draftOrderId: draft.id,
+      error: describeError(emailError),
+    });
+  }
+
+  logger.info('[DraftOrder] Resume link requested by guest', { draftOrderId: draft.id });
+
+  return { sent: true };
 };
 
 /**
