@@ -32,6 +32,7 @@ model User {
   reviews             Review[]
   sessions            Session[]
   verificationTokens  VerificationToken[]
+  wishlistItems       WishlistItem[]
 
   @@index([email])
   @@index([googleId])
@@ -139,6 +140,7 @@ model Product {
   specifications      ProductSpecification[]
   variants            ProductVariant[]
   reviews             Review[]
+  wishlistItems       WishlistItem[]
 
   @@index([slug])
   @@index([sku])
@@ -314,6 +316,23 @@ model Address {
 
   @@index([userId])
   @@map("addresses")
+}
+
+/// Server-side wishlist for authenticated customers (Spec 040 §4).
+/// Guests keep their wishlist client-side, so this table only ever holds
+/// registered users' items. Product-level (not variant-level), matching the
+/// existing storefront wishlist UI.
+model WishlistItem {
+  id        String   @id @default(cuid())
+  userId    String
+  productId String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productId])
+  @@index([userId])
+  @@map("wishlist_items")
 }
 
 model PromoCode {

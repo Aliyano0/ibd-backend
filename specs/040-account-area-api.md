@@ -1,6 +1,6 @@
 # Spec 040 — Account Area API (user profile, addresses, wishlist, draft recovery)
 
-**Status**: Proposed — awaiting implementation
+**Status**: P0 + P1 **implemented** (2026-09-19) · P2 (guest send-link) not started
 **Branch**: `023-online-transfer-payment-api`
 **Frontend counterpart**: [`040-account-area-ui.md`](../../ibd-frontend/specs/040-account-area-ui.md)
 **Depends on**: 023 (draft orders & payments) · 024 (rate limiting) · 039 (frontend contract)

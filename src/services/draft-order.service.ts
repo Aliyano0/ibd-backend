@@ -296,3 +296,159 @@ export const markAbandonedEmailSent = async (draftOrderId: string): Promise<void
     },
   });
 };
+
+// ============================================
+// ACCOUNT-AREA DRAFT RECOVERY (Spec 040 §3)
+// ============================================
+
+export interface ActiveDraftItem {
+  productId: string;
+  variantId: string | null;
+  quantity: number;
+  name: string | null;
+  slug: string | null;
+  image: string | null;
+  /** Product deleted or deactivated since the draft was saved */
+  unavailable: boolean;
+}
+
+export interface ActiveDraftSummary {
+  draftOrderId: string;
+  /** Raw snapshot length — may exceed `items.length` (see getActiveDraftSummary) */
+  itemCount: number;
+  total: number;
+  paymentMethod: string;
+  expiresAt: Date;
+  updatedAt: Date;
+  items: ActiveDraftItem[];
+}
+
+/**
+ * Active-draft summary for the account area's "Continue your checkout" card.
+ *
+ * **Side-effect-free — mints and rotates nothing.** Visiting the account area must
+ * not invalidate the resume link already sitting in a recovery email; only an
+ * explicit resume rotates the token (`rotateDraftResumeToken`).
+ *
+ * Returns `null` when the identity has no active (non-expired) draft.
+ */
+export const getActiveDraftSummary = async (
+  userId: string,
+): Promise<ActiveDraftSummary | null> => {
+  const draft = await prisma.draftOrder.findFirst({
+    where: { userId, expiresAt: { gt: new Date() } },
+    orderBy: { updatedAt: 'desc' },
+  });
+
+  if (!draft) return null;
+
+  const snapshot = (draft.items as unknown as DraftItem[]) ?? [];
+  const productIds = [...new Set(snapshot.map((item) => item.productId))];
+
+  // One query for every referenced product rather than one per item.
+  const products = productIds.length
+    ? await prisma.product.findMany({
+        where: { id: { in: productIds } },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          isActive: true,
+          images: {
+            take: 1,
+            orderBy: { displayOrder: 'asc' },
+            select: { url: true },
+          },
+        },
+      })
+    : [];
+
+  const byId = new Map(products.map((product) => [product.id, product]));
+
+  const items: ActiveDraftItem[] = snapshot.map((item) => {
+    const product = byId.get(item.productId);
+    // Deleted/deactivated products stay in the list marked `unavailable` so the
+    // UI can grey them out instead of silently dropping items the customer
+    // remembers adding (the resume flow reports them properly on restore).
+    const unavailable = !product || !product.isActive;
+
+    return {
+      productId: item.productId,
+      variantId: item.variantId ?? null,
+      quantity: item.quantity,
+      name: unavailable ? null : (product?.name ?? null),
+      slug: unavailable ? null : (product?.slug ?? null),
+      image: unavailable ? null : (product?.images?.[0]?.url ?? null),
+      unavailable,
+    };
+  });
+
+  return {
+    draftOrderId: draft.id,
+    itemCount: snapshot.length,
+    total: Number(draft.total),
+    paymentMethod: draft.paymentMethod,
+    expiresAt: draft.expiresAt,
+    updatedAt: draft.updatedAt,
+    items,
+  };
+};
+
+/**
+ * Mint a fresh resume token for the identity's active draft and return it raw.
+ *
+ * The DB stores only the SHA-256 hash, so a link can never be replayed — it must be
+ * rotated. That is already inherent to the design: every draft save and every
+ * abandoned-cart email mints a new one. This call rotates it on demand so the
+ * account area can navigate to `/checkout?resume=…`. Expiry is NOT extended.
+ */
+export const rotateDraftResumeToken = async (
+  userId: string,
+): Promise<{ resumeToken: string; expiresAt: Date; itemCount: number; total: number }> => {
+  const draft = await prisma.draftOrder.findFirst({
+    where: { userId, expiresAt: { gt: new Date() } },
+    orderBy: { updatedAt: 'desc' },
+    select: { id: true, items: true, total: true, expiresAt: true },
+  });
+
+  if (!draft) {
+    throw new NotFoundError('No active draft checkout to resume');
+  }
+
+  const resumeToken = generateResumeToken();
+
+  await prisma.draftOrder.update({
+    where: { id: draft.id },
+    data: { resumeTokenHash: hashToken(resumeToken) },
+  });
+
+  logger.info('[DraftOrder] Resume token issued from the account area', {
+    draftOrderId: draft.id,
+    userId,
+  });
+
+  return {
+    resumeToken,
+    expiresAt: draft.expiresAt,
+    itemCount: ((draft.items as unknown as DraftItem[]) ?? []).length,
+    total: Number(draft.total),
+  };
+};
+
+/**
+ * Discard the identity's active draft (customer chose "Discard" in the account area).
+ * Throws NotFoundError when there is nothing to discard.
+ */
+export const discardActiveDraft = async (userId: string): Promise<{ deleted: number }> => {
+  const result = await prisma.draftOrder.deleteMany({
+    where: { userId, expiresAt: { gt: new Date() } },
+  });
+
+  if (result.count === 0) {
+    throw new NotFoundError('No active draft checkout to discard');
+  }
+
+  logger.info('[DraftOrder] Draft discarded by customer', { userId, count: result.count });
+
+  return { deleted: result.count };
+};

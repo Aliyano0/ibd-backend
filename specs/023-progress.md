@@ -214,32 +214,90 @@ Fixes:
 `http_code: 400`, `stack`, `hostname`) preserved, console output redacted too. The test
 harness was deleted after the run.
 
-> **Assessment of the leak (2026-09-19)** — exposure was `logs/*.log` on the
-> development machine plus any output that snippet was pasted into. `.env` is
-> untracked and gitignored, so the repository is unaffected.
+> **RESOLVED — the key was rotated on 2026-09-19.** The Cloudinary API key/secret
+> were regenerated, so the value in those log files is inert. Re-rotation isn't
+> needed; the log copies can be left as-is or scrubbed harmlessly.
 >
-> Why it still matters more than a "dev log" leak suggests:
-> - The value is an API **key:secret pair**, not a scoped token. There is no
+> Exposure was `logs/*.log` on the development machine plus any output that snippet
+> was pasted into. `.env` is untracked and gitignored, so the repository was never
+> affected.
+>
+> Why it warranted rotating rather than dismissing as "a dev log":
+> - The value was an API **key:secret pair**, not a scoped token. There is no
 >   "development" scope on a Cloudinary key — a key acts on the whole account.
 > - The API secret is specifically the **receipt-signing key**
 >   (`receipt-url.service.ts` signs every `type: 'authenticated'` receipt URL with
->   it). Anyone holding it can enumerate assets via the search API and mint their own
->   signed receipt URLs — i.e. read customer payment proofs, which carry names,
+>   it). Anyone holding it could enumerate assets via the search API and mint their
+>   own signed receipt URLs — i.e. read customer payment proofs, which carry names,
 >   amounts and bank details. It also permits deletion.
 > - The leaked log line included the search expression
->   `folder:payment-receipts/tmp/ AND created_at<…`, which discloses the asset layout.
+>   `folder:payment-receipts/tmp/ AND created_at<…`, disclosing the asset layout.
 > - The repository defines a single credential set (`CLOUDINARY_CLOUD_NAME`,
->   `_API_KEY`, `_API_SECRET`, `_URL`) with no dev/prod split, so unless deployment
->   uses a deliberately separate Cloudinary account, this key is also the
->   **production** key.
+>   `_API_KEY`, `_API_SECRET`, `_URL`) with no dev/prod split, so it was likely also
+>   the production key.
 >
-> **Recommendation**: rotate — create a new key in Cloudinary, update
-> `CLOUDINARY_API_KEY` / `CLOUDINARY_API_SECRET` / `CLOUDINARY_URL` in `.env` and in
-> the deployment's secrets, then delete the old key (no downtime, ~2 minutes). Do this
-> immediately if the deployment shares this Cloudinary account. If dev and prod are
-> confirmed to use **separate accounts**, the residual risk is low and rotation is
-> optional. Rotating supersedes scrubbing the log files, but the plaintext copies in
-> `logs/` can be removed as a harmless precaution.
+> Note: signed receipt URLs issued before the rotation are now rejected by Cloudinary
+> as invalid signatures. Their TTL is 1h, so the practical impact is negligible — but
+> an old receipt link in an email will fail, which is the rotation working, not a bug.
+
+## Spec 040 P0 + P1 implemented (2026-09-19): /users activated, draft recovery + wishlist, draft policy corrected
+
+Backend half of spec 040. See `specs/040-account-area-api.md`.
+
+**P0 — route activation + new endpoints**
+- `src/app.ts`: `app.use(\`${apiPrefix}/users\`, userRoutes)` — **the fix for the whole
+  dead-feature problem.** `/users/*` was previously mounted only by
+  `src/routes/index.ts`, an aggregator `app.ts` never imported, so every
+  profile/address call 404'd. Profile + address-book CRUD went live with **zero**
+  service/controller/validator changes.
+- Deleted the generator scaffolding: `routes/index.ts`, `routes/example.routes.ts`,
+  `controllers/example.controller.ts`, `services/example.service.ts`,
+  `validators/example.validator.ts`, and the three pure-TODO barrels
+  (`controllers/index.ts`, `services/index.ts`, `validators/index.ts`). All verified
+  unreferenced before removal.
+- Draft recovery: `GET /users/me/draft` (**204** when none; **side-effect-free — never
+  rotates the token**, so opening the account area cannot invalidate an emailed resume
+  link), `POST /users/me/draft/resume` (mints + returns a fresh token, rotating the
+  stored hash), `DELETE /users/me/draft`.
+- Wishlist: new `WishlistItem` model (`@@unique([userId, productId])`, cascade FKs) +
+  migration `20260919005215_add_wishlist_items`; `GET/POST/DELETE /users/me/wishlist`
+  and `POST /users/me/wishlist/merge` (one-time guest local → account merge on login,
+  idempotent, skips unknown/inactive products). Adds are idempotent by design — a
+  wishlist toggle is a natural double-tap.
+
+**P1 — draft policy corrections (amends spec 023 §5 + §Security)**
+- `draftOrderLimiter` is now **guest-only, 5/IP/hour** with `skip: (req) => !!req.user`;
+  the route runs `optionalAuthenticate` **before** the limiter so the skip can see
+  `req.user`. Guests still need drafts for the recovery email, so the cap bounds
+  guest abuse while never counting signed-in customers.
+- Abandoned-cart job now measures its 6h window from **`updatedAt`** (last save)
+  instead of `createdAt`.
+- `createOrder` **deletes the identity's active draft inside its transaction**.
+  Previously the only removals were expiry and replacement, so a customer who
+  *completed* checkout still received "you left items behind" 6h later.
+
+  Net: **one email per draft, 6h after the last save, and never after a completed
+  order.**
+
+**Verification (WSL)**
+- `npx tsc --noEmit` → exit 0 · `npm run build` → exit 0
+- `prisma migrate deploy` applied `add_wishlist_items`; `migrate status` → "Database
+  schema is up to date!" (5 migrations)
+- **Runtime routing smoke test** (server booted against the dev DB, jobs disabled):
+  ```
+  GET    /api/v1/users/profile                 -> 401   (was 404 before the mount)
+  GET    /api/v1/users/me/draft                -> 401
+  GET    /api/v1/users/me/wishlist             -> 401
+  DELETE /api/v1/users/me/draft                -> 401
+  GET    /api/v1/users/this-route-does-not-exist -> 404   (router mounted, unknown path)
+  ```
+  A 401 instead of 404 is the proof the feature is finally reachable; the 404 case
+  confirms the router is mounted rather than swallowing everything.
+- Bonus confirmation: real boot logs now show `"urlPrefix": "[REDACTED]"` — the
+  call-boundary redaction from the 2026-09-19 security fix working in production code.
+
+**Not done (spec 040 P2, optional)**: `POST /orders/draft/send-link` for the guest
+"email me my saved checkout" form.
 
 ## Notes / decisions so far
 

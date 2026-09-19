@@ -84,25 +84,28 @@ export const receiptReUploadLimiter = rateLimit({
 });
 
 /**
- * Rate limiter for draft order creation (Spec 023)
- * Prevents email-spam vector: anonymous draft creation triggers recovery emails
+ * Rate limiter for draft order creation (Spec 023 · amended by Spec 040 §5)
  *
- * The cap counts every save, and a single legitimate checkout produces several:
- * the client saves on a 3s debounce per payload change AND flushes again from
- * `beforeunload`/`visibilitychange`. A 5/hour cap was exhausted by one normal
- * session and silently broke abandoned-checkout recovery with a 429
- * (spec 039 · TC-044/TC-045). Authenticated saves are exempt, like guest order
- * creation: the spam vector is the anonymous recovery email, while a signed-in
- * customer's draft only ever emails their own account address.
+ * **Guest-only (5/hour per IP).** The spam vector this guard exists for is the
+ * anonymous draft → abandoned-cart email path, so authenticated customers are
+ * never counted (`skip` below) — their draft only ever emails their own account
+ * address, and a single legitimate checkout produces several saves (3s debounce
+ * per payload change plus a `beforeunload`/`visibilitychange` beacon). Counting
+ * customers against this cap is what broke abandoned-checkout recovery with a 429
+ * (spec 039 · TC-044/TC-045); the 5/hour figure is now what bounds guest abuse
+ * while leaving normal signed-in usage unconstrained.
+ *
+ * The route must run `optionalAuthenticate` **before** this middleware so `skip`
+ * can see `req.user` (`routes/payment.routes.ts`).
  */
 export const draftOrderLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
-  max: 30, // 30 draft saves per hour per IP
+  max: 5, // 5 guest draft saves per hour per IP
   message: rateLimitBody(
     'Too many draft saves. Please try again in an hour.',
     60 * 60 * 1000
   ),
   standardHeaders: true,
   legacyHeaders: false,
-  skip: (req) => !!req.user, // Skip for authenticated users
+  skip: (req) => !!req.user, // Guests only — authenticated saves are not counted
 });

@@ -1,5 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import * as userService from '@services/user.service.js';
+import * as draftOrderService from '@services/draft-order.service.js';
+import * as wishlistService from '@services/wishlist.service.js';
 import { sendSuccess } from '@utils/response.js';
 import { getStringParam } from '@utils/request.js';
 
@@ -145,6 +147,143 @@ export const deleteAddress = async (
     const userId = req.user!.id;
     const addressId = getStringParam(req.params.addressId, 'address ID');
     const result = await userService.deleteAddress(addressId, userId);
+    sendSuccess(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ============================================
+// DRAFT RECOVERY CONTROLLERS (Spec 040 §3)
+// ============================================
+
+/**
+ * Active draft summary for the "Continue your checkout" card.
+ * 204 when there is no active draft; deliberately side-effect-free (no token
+ * rotation), so opening the account area cannot invalidate an emailed resume link.
+ */
+export const getMyDraft = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const userId = req.user!.id;
+    const summary = await draftOrderService.getActiveDraftSummary(userId);
+
+    if (!summary) {
+      res.status(204).send();
+      return;
+    }
+
+    sendSuccess(res, summary);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Mint a fresh resume token so the account area can send the customer to
+ * `/checkout?resume=<token>`. Rotates the stored hash; 404 when no active draft.
+ */
+export const resumeMyDraft = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const userId = req.user!.id;
+    const result = await draftOrderService.rotateDraftResumeToken(userId);
+    sendSuccess(res, result, 'Resume link ready');
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Discard the active draft (customer chose "Discard"). 404 when there is nothing
+ * to discard.
+ */
+export const discardMyDraft = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const userId = req.user!.id;
+    const result = await draftOrderService.discardActiveDraft(userId);
+    sendSuccess(res, result, 'Draft discarded');
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ============================================
+// WISHLIST CONTROLLERS (Spec 040 §4) — authenticated only
+// ============================================
+
+/**
+ * The customer's server-side wishlist (newest first, joined with product data).
+ */
+export const getWishlist = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const userId = req.user!.id;
+    const items = await wishlistService.getWishlist(userId);
+    sendSuccess(res, { items });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Add a product. Idempotent — re-adding an existing product succeeds, so the
+ * client's toggle and the login-time merge never have to special-case duplicates.
+ */
+export const addWishlistItem = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const userId = req.user!.id;
+    const item = await wishlistService.addToWishlist(userId, req.body.productId);
+    sendSuccess(res, item, 'Saved to your wishlist');
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const removeWishlistItem = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const userId = req.user!.id;
+    const productId = getStringParam(req.params.productId, 'product ID');
+    await wishlistService.removeFromWishlist(userId, productId);
+    sendSuccess(res, { productId }, 'Removed from your wishlist');
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Merge a guest's local wishlist into the account (called once on login).
+ * Skips unknown/inactive products instead of failing, and is idempotent.
+ */
+export const mergeWishlist = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const userId = req.user!.id;
+    const result = await wishlistService.mergeWishlist(userId, req.body.productIds);
     sendSuccess(res, result);
   } catch (error) {
     next(error);

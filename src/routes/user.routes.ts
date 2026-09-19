@@ -7,6 +7,8 @@ import {
   updatePasswordSchema,
   createAddressSchema,
   updateAddressSchema,
+  addWishlistItemSchema,
+  mergeWishlistSchema,
 } from '@validators/user.validator.js';
 
 const router = Router();
@@ -33,6 +35,20 @@ router.put(
   validateBody(updatePasswordSchema),
   userController.updatePassword
 );
+
+// ============================================
+// DRAFT RECOVERY ROUTES (Spec 040 §3) — all require authentication
+// ============================================
+
+// Active draft summary for the "Continue your checkout" card (204 when none).
+// Side-effect-free: never rotates the resume token.
+router.get('/me/draft', authenticate, userController.getMyDraft);
+
+// Mint a fresh resume token (rotates the stored hash) for /checkout?resume=…
+router.post('/me/draft/resume', authenticate, userController.resumeMyDraft);
+
+// Discard the active draft.
+router.delete('/me/draft', authenticate, userController.discardMyDraft);
 
 // ============================================
 // ADDRESS ROUTES (All require authentication)
@@ -62,5 +78,30 @@ router.put(
 
 // Delete address
 router.delete('/addresses/:addressId', authenticate, userController.deleteAddress);
+
+// ============================================
+// WISHLIST ROUTES (Spec 040 §4) — all require authentication
+// ============================================
+// Guests keep their wishlist in localStorage and never reach these endpoints.
+
+router.get('/me/wishlist', authenticate, userController.getWishlist);
+
+// Idempotent add — re-adding an existing product succeeds (toggle-friendly)
+router.post(
+  '/me/wishlist',
+  authenticate,
+  validateBody(addWishlistItemSchema),
+  userController.addWishlistItem
+);
+
+// One-time local → server merge on login; skips unknown/inactive products
+router.post(
+  '/me/wishlist/merge',
+  authenticate,
+  validateBody(mergeWishlistSchema),
+  userController.mergeWishlist
+);
+
+router.delete('/me/wishlist/:productId', authenticate, userController.removeWishlistItem);
 
 export default router;

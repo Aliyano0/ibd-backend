@@ -15,6 +15,7 @@ import { apiRateLimiter } from '@middleware/rateLimit.middleware.js';
 import { APP_CONFIG } from '@utils/constants.js';
 import healthRoutes from '@routes/health.routes.js';
 import authRoutes from '@routes/auth.routes.js';
+import userRoutes from '@routes/user.routes.js';
 import productRoutes from '@routes/product.routes.js';
 import cartRoutes from '@routes/cart.routes.js';
 import orderRoutes from '@routes/order.routes.js';
@@ -97,6 +98,13 @@ export const createApp = (): Express => {
 
   // Authentication routes
   app.use(`${apiPrefix}/auth`, authRoutes);
+
+  // User profile, address book, wishlist and draft recovery (Spec 040).
+  // NOTE: these routes were previously mounted ONLY by `src/routes/index.ts`, an
+  // aggregator that app.ts never imported — so `/api/v1/users/*` was never
+  // registered and every profile/address call 404'd. Mounting it here is what
+  // activates the feature; the dead aggregator has been removed.
+  app.use(`${apiPrefix}/users`, userRoutes);
 
   // Product routes (includes categories, products, variants, images, specs, inventory)
   app.use(`${apiPrefix}`, productRoutes);

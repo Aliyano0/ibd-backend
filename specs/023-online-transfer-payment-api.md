@@ -404,8 +404,10 @@ receiptToken: z.string().min(1).optional(),
 
 **Trigger**: Frontend saves a draft when the customer reaches the **payment step** and updates it on entering review (see frontend spec 039).
 
-> **Implementation deviation (2026-09-18):** 30/IP/hour, exempting authenticated
-> users — see the note under §Security "Rate limits" below.
+> **Implementation note (spec 040 §5):** the limiter is **guest-only — 5/IP/hour**
+> with `skip: (req) => !!req.user`, so authenticated customers are never counted.
+> The route runs `optionalAuthenticate` **before** the limiter so that skip can see
+> `req.user`. See the note under §Security "Rate limits" below.
 
 **Body**:
 ```typescript
@@ -689,14 +691,23 @@ Call `initializeJobs()` from `src/app.ts` **after** DB/middleware init. Guard wi
 | `POST /api/orders/:id/receipt` | 5/IP/hour |
 | `GET /api/payment/bank-details` | standard API limiter |
 
-   > **Implementation deviation (2026-09-18, TC-044/TC-045):** the draft limit ships
-   as **30/IP/hour** (not 5) with `skip` for authenticated users, and the route runs
-   `optionalAuthenticate` **before** the limiter so that skip can see `req.user`.
-   Rationale: one legitimate checkout produces several saves (3s debounce per payload
-   change + `beforeunload`/`visibilitychange` beacon), so 5/hour blocked normal
-   abandoned-checkout recovery; the spam vector this guard exists for is the
-   *anonymous* draft → recovery email, which the auth exemption leaves fully capped.
-   The 5/hour figure stands for guests.
+   > **Implementation note (spec 040 §5, supersedes the 2026-09-18 deviation):** the
+   > draft limiter is now **guest-only — 5/IP/hour** (unchanged from this table for
+   > guests) with `skip: (req) => !!req.user`, so authenticated saves are never
+   > counted; the route runs `optionalAuthenticate` **before** the limiter so that skip
+   > can see `req.user`. Rationale: the spam vector is the anonymous
+   > draft → recovery-email path, and counting customers against the cap is what broke
+   > abandoned-checkout recovery with a 429 (spec 039 · TC-044/TC-045). Two related
+   > corrections ship with it:
+   > - the abandoned-cart job's 6h window now measures from **`updatedAt`** (last save)
+   >   rather than `createdAt`, so a customer who resumes an old cart and leaves again
+   >   is emailed on the correct clock;
+   > - `createOrder` **deletes the identity's active draft inside its transaction**, so
+   >   a customer who completes checkout is never emailed about a cart they already
+   >   bought (previously the only removals were expiry and replacement).
+   >
+   > Net policy: **one email per draft, 6h after the last save, and never after a
+   > completed order.**
 
 9. **Admin audit**: `verifiedBy` + `verifiedAt` persisted; approve/reject/re-upload actions logged with admin ID and reason.
 

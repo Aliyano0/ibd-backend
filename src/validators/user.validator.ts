@@ -55,3 +55,22 @@ export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export type UpdatePasswordInput = z.infer<typeof updatePasswordSchema>;
 export type CreateAddressInput = z.infer<typeof createAddressSchema>;
 export type UpdateAddressInput = z.infer<typeof updateAddressSchema>;
+
+// ============================================
+// WISHLIST SCHEMAS (Spec 040 §4)
+// ============================================
+
+export const addWishlistItemSchema = z.object({
+  productId: z.string().min(1, 'Product ID is required'),
+});
+
+/** Guest local wishlist → account merge on login (frontend spec 040 §7) */
+export const mergeWishlistSchema = z.object({
+  productIds: z
+    .array(z.string().min(1))
+    .max(200, 'Too many items to merge at once')
+    .default([]),
+});
+
+export type AddWishlistItemInput = z.infer<typeof addWishlistItemSchema>;
+export type MergeWishlistInput = z.infer<typeof mergeWishlistSchema>;

@@ -33,7 +33,11 @@ export const abandonedCartEmailJob = async (): Promise<void> => {
     const drafts = await prisma.draftOrder.findMany({
       where: {
         abandonedCartEmailSent: false,
-        createdAt: { lte: cutoff },
+        // "6h after they last touched it", not 6h after the draft was first
+        // created: every save resets the email flag, so measuring from
+        // `createdAt` could email a customer who resumed an old cart and then
+        // left again — on a stale clock (spec 040 §5).
+        updatedAt: { lte: cutoff },
         expiresAt: { gt: now }, // not expired — expired drafts are cleaned up instead
         OR: [
           { lastAbandonedEmailAt: null },

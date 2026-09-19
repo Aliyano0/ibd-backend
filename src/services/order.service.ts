@@ -557,6 +557,29 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
       });
     }
 
+    // Clear the identity's draft — it has just become an order.
+    //
+    // Without this the draft survives order placement, and the abandoned-cart job
+    // emails the customer 6h later about a checkout they already completed (the
+    // only other removal paths are expiry and replacement by a newer draft).
+    // Spec 040 §5. Runs inside the same transaction so a rolled-back order leaves
+    // the draft intact.
+    const draftIdentities: Prisma.DraftOrderWhereInput[] = [];
+    if (newUserId) draftIdentities.push({ userId: newUserId });
+    if (data.guestEmail) draftIdentities.push({ guestEmail: data.guestEmail });
+
+    if (draftIdentities.length > 0) {
+      const cleared = await tx.draftOrder.deleteMany({
+        where: { OR: draftIdentities },
+      });
+      if (cleared.count > 0) {
+        logger.info('[DraftOrder] Draft cleared after order placement', {
+          orderId: newOrder.id,
+          draftsCleared: cleared.count,
+        });
+      }
+    }
+
     return newOrder;
   });
 
