@@ -28,7 +28,7 @@ This spec activates that feature and extends it:
    surface (frontend spec 040 §3).
 3. **Server-side wishlist** — today the wishlist is client-only
    (`useCartStore.wishlist`) and is lost with the browser.
-4. **Abandoned-cart email corrections** — two verified gaps break the "one email,
+4. **Abandoned-cart email corrections** — three verified gaps break the "one email,
    only when they truly abandoned" requirement:
    - the draft is **never deleted when an order is placed** (the only
      `draftOrder.delete` in the codebase is the cleanup job), so a customer who
@@ -36,7 +36,10 @@ This spec activates that feature and extends it:
      later;
    - the job's 6h window is measured from `createdAt` (first save) instead of the
      last save, so a customer who resumed an old cart and left again hours later can
-     be emailed on a stale clock.
+     be emailed on a stale clock;
+   - every draft save nulled `lastAbandonedEmailAt`, so the 24h anti-spam window
+     only held across *different* draft rows — a customer who returned, edited their
+     cart and left again could be reminded a second time inside 24h.
 
 **Non-goals**: avatar upload · billing-address picker · adopting a guest draft into an
 account on login · deleting `PUT /users/password` (explicitly kept, dormant).
@@ -168,10 +171,11 @@ Guests are out of scope here — the guest wishlist stays client-side (frontend 
 | `draftOrderLimiter` becomes **guest-only**: `skip: (req) => !!req.user`, 1h window, max 5 | `middleware/rateLimiter.ts` | The route stays `optionalAuthenticate` — guests must still save drafts for the recovery email. Capping *guests only* is what bounds the bot-abuse vector (an anonymous write that triggers email), while customers are never counted. Amends the 2026-09-18 deviation note in 023 (30/hour, auth-exempt). |
 | Job eligibility on **`updatedAt`** | `jobs/abandoned-cart-email.job.ts` | Every save resets the email window, but the job currently measures from `createdAt`. Switching to `updatedAt` makes it literally "6h after they last touched the checkout". |
 | `createOrder` **deletes the identity's active draft** | `services/order.service.ts`, inside the existing order transaction | The draft is currently never removed on placement, so a customer who completes checkout is emailed about a cart they already bought. Delete by `userId`, else by `guestEmail`; log the count. |
+| A draft save **preserves `lastAbandonedEmailAt`** (only `abandonedCartEmailSent` is reset) | `services/draft-order.service.ts` (`createOrUpdateDraft`) | Previously every save nulled `lastAbandonedEmailAt` too, so the job's per-recipient 24h window only applied across *different* draft rows. A customer who got the reminder, returned, edited their cart and left again could be emailed a **second** time inside 24h. Preserving the timestamp lets the window govern the same row: suppressed for 24h, then eligible again as a genuinely new episode. Same effect for the guest send-link path, which sets both fields. |
 
-**Unchanged**: one email per draft (`abandonedCartEmailSent`), one per recipient per
-24h (cross-draft check), 72h expiry + daily 2 AM cleanup, fresh token minted at email
-time, `List-Unsubscribe` honoured.
+**Unchanged**: one email per draft (`abandonedCartEmailSent`), **one per recipient per
+24h enforced on the same draft row as well as across rows**, 72h expiry + daily 2 AM
+cleanup, fresh token minted at email time, `List-Unsubscribe` honoured.
 
 ---
 
@@ -235,9 +239,9 @@ conflict · `400` validation. No new error codes. All `/users/me/*` require
 | TC-040-B-010 | Wishlist validation | unknown product → `404` (`NotFoundError`); inactive product → `400` |
 | TC-040-B-011 | **Gap A** | placing an order deletes the active draft → no recovery email afterwards |
 | TC-040-B-012 | **Gap B** | the email fires ~6h after the **last** save, once |
-| TC-040-B-013 | Never twice | saving again after the email does **not** re-send for that draft |
+| TC-040-B-013 | Never twice | the per-recipient **24h window holds even after a re-save** (`lastAbandonedEmailAt` is preserved, only the sent-flag resets) — and after the window elapses a genuinely new episode emails once |
 | TC-040-B-014 | Guest-only limiter | 6th guest save within 1h → `429`; authenticated saves are never counted |
-| TC-040-B-015 | Anti-spam | a second draft for the same recipient inside 24h sends no email |
+| TC-040-B-015 | Wishlist merge | merge returns `{ added, skipped }`, is idempotent, and skips unknown/inactive products rather than failing |
 | TC-040-B-016 | (P2) send-link | identical generic response with and without an active draft |
 
 ---

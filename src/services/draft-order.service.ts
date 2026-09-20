@@ -75,37 +75,43 @@ export const createOrUpdateDraft = async (
     promoCodeId: data.promoCode ?? null, // stored as code string; re-resolved on resume
     shippingMethodId: data.shippingMethodId ?? null,
     resumeTokenHash,
-    abandonedCartEmailSent: false, // reset — new abandonment window begins
-    lastAbandonedEmailAt: null,
+    // A save starts a fresh abandonment window, so the "already emailed" flag is
+    // cleared — but `lastAbandonedEmailAt` is NOT reset (see the update below).
+    // Clearing it let a customer who returned, edited their cart and left again
+    // receive a second reminder inside the 24h anti-spam window; preserving it
+    // lets the job's per-recipient window govern, so at most one email lands per
+    // 24h and a genuinely new episode can still be reminded after the window.
+    abandonedCartEmailSent: false,
     expiresAt,
   };
 
   // Upsert per identity: identity isn't a unique column, so select-then-write
   // inside a transaction (replaces the caller's existing non-expired draft)
   const result = await prisma.$transaction(async (tx) => {
-    let existing: { id: string } | null = null;
+    let existing: { id: string; lastAbandonedEmailAt: Date | null } | null = null;
 
     if (userId) {
       existing = await tx.draftOrder.findFirst({
         where: { userId, expiresAt: { gt: new Date() } },
-        select: { id: true },
+        select: { id: true, lastAbandonedEmailAt: true },
       });
     } else if (resolvedEmail) {
       existing = await tx.draftOrder.findFirst({
         where: { guestEmail: resolvedEmail, expiresAt: { gt: new Date() } },
-        select: { id: true },
+        select: { id: true, lastAbandonedEmailAt: true },
       });
     }
 
     if (existing) {
       return tx.draftOrder.update({
         where: { id: existing.id },
-        data: draftData,
+        data: { ...draftData, lastAbandonedEmailAt: existing.lastAbandonedEmailAt },
         select: { id: true, expiresAt: true },
       });
     }
 
     return tx.draftOrder.create({
+      // A brand-new draft has no prior reminder, so the column keeps its null default.
       data: draftData,
       select: { id: true, expiresAt: true },
     });

@@ -636,6 +636,15 @@ const drafts = await prisma.draftOrder.findMany({
 });
 ```
 
+> **Amended 2026-09-20/21 (spec 040 §5).** Two changes landed after this was written:
+> 1. eligibility measures from **`updatedAt`** (the last save), not `createdAt` — a
+>    customer who resumed an old cart must not be emailed on a stale clock;
+> 2. `createOrUpdateDraft` **preserves `lastAbandonedEmailAt`** on re-save (only
+>    `abandonedCartEmailSent` resets). Previously a re-save nulled the timestamp, so
+>    the 24h window applied only across *different* draft rows and a customer who
+>    returned, edited their cart and left again could be reminded a second time
+>    inside 24h.
+
 For each: skip if recipient (user email or guestEmail) received any abandoned email in the last 24h (cross-draft check), send, mark sent.
 
 ### `src/jobs/cleanup.job.ts` — daily 2 AM (`0 2 * * *`)

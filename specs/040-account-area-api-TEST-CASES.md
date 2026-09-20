@@ -39,7 +39,7 @@
 - ✅ Step 1 → `200`, envelope `success: true`, data contains the session email
 - ✅ Step 2 → `200`; step 3 shows the new values (updated in the DB, not just echoed)
 
-**Status**: [ ] Pass [ ] Fail  — **[smoke ✅]**
+**Status**: [X] Pass [ ] Fail  — **[verified 2026-09-21]** `PUT` reached the DB (re-fetch showed the new value); the original values were restored after the run
 
 ---
 
@@ -54,9 +54,12 @@
 - ✅ Create → `200`; list contains it
 - ✅ Default switching works; only one address is `isDefault: true` at a time
 - ✅ Delete → `200`; the address no longer appears
-- ✅ Invalid phone (`03001234567` without `+`) → `400` with a field message
+- ✅ Invalid phone (`03001234567` without `+`) → **`422`** with a field-level message
+  (`VALIDATION_ERROR`, `details: [{ field: "phoneNumber" }]`). `ValidationError` maps to
+  `UNPROCESSABLE_ENTITY` in `errors.ts:70`, so **422 is the project-wide convention** for
+  every `validateBody` route — this case previously said `400`, which was wrong.
 
-**Status**: [ ] Pass [ ] Fail  — **[smoke ✅ create/list/default/delete; validation error untested]**
+**Status**: [X] Pass [ ] Fail  — **[verified 2026-09-21]** create / list / default-switch / delete all pass; invalid phone → `422`
 
 ---
 
@@ -68,7 +71,7 @@
 - ✅ The route still responds (kept reserved/dormant by decision — not deleted)
 - ✅ Correct current password → `200`; wrong current password → `400`/`401` — it must not be a bypass
 
-**Status**: [ ] Pass [ ] Fail
+**Status**: [X] Pass [ ] Fail **(negative case only)** — **[verified 2026-09-21]** wrong current password → `400` with a proper JSON envelope (not a `500`, not a bypass). The positive case was **not** run: it needs the account's real current password, and changing it would lock out the account owner.
 
 ---
 
@@ -84,7 +87,7 @@
 **Expected**:
 - ✅ → `200` with `data: null` (NOT `204` — the frontend's `apiClient` throws `INVALID_RESPONSE` on an empty body)
 
-**Status**: [ ] Pass [ ] Fail  — **[smoke ✅]**
+**Status**: [X] Pass [ ] Fail  — **[verified 2026-09-21]** `200` + `data: null` confirmed
 
 ---
 
@@ -100,7 +103,7 @@
 - ✅ Summary shows correct `itemCount`, `total`, item names/images
 - ✅ Step 4 → still `200` — the recovery-email link must survive merely *viewing* the account area (GET never rotates)
 
-**Status**: [ ] Pass [ ] Fail  — **[smoke ✅]**
+**Status**: [X] Pass [ ] Fail  — **[verified 2026-09-21]** summary `itemCount=1 total=940` with the real product name; the `t1` link still resumed after two summary fetches
 
 ---
 
@@ -115,7 +118,7 @@
 - ✅ Step 2 → `200`
 - ✅ Step 3 → `404` — rotation invalidates the old link by design
 
-**Status**: [ ] Pass [ ] Fail  — **[smoke ✅]**
+**Status**: [X] Pass [ ] Fail  — **[verified 2026-09-21]** rotate `200` → new token resumes `200`, previous token `404`
 
 ---
 
@@ -130,7 +133,7 @@
 - ✅ Step 2 → `200`, `data: null`
 - ✅ Step 3 → `404` — a discarded draft cannot be resumed
 
-**Status**: [ ] Pass [ ] Fail  — **[smoke ✅]**
+**Status**: [X] Pass [ ] Fail  — **[verified 2026-09-21]** `{ deleted: 1 }` → summary `null` → token `404`
 
 ---
 
@@ -142,7 +145,7 @@
 - ✅ Every one → `401`
 - ✅ An unknown `/users/…` path → `404` (proves the router is mounted, not swallowing everything)
 
-**Status**: [ ] Pass [ ] Fail  — **[smoke ✅]**
+**Status**: [X] Pass [ ] Fail  — **[verified 2026-09-21]** all four → `401`; unknown path → `404`
 
 ---
 
@@ -163,7 +166,7 @@
 - ✅ Step 2 → exactly one row for that product, joined with `name`/`slug`/`price`/`image`/`available`
 - ✅ Step 3 → `200`; step 4 → `404` ("already gone" is distinguishable from a silent no-op)
 
-**Status**: [ ] Pass [ ] Fail  — **[smoke ✅]**
+**Status**: [X] Pass [ ] Fail  — **[verified 2026-09-21]** both adds `200` (idempotent), one joined row (`name` + `price`), remove `200` then `404`
 
 ---
 
@@ -176,7 +179,7 @@
 - ✅ Unknown → `404` (`NotFoundError`)
 - ✅ Inactive → `400` ("no longer available")
 
-**Status**: [ ] Pass [ ] Fail
+**Status**: [X] Pass [ ] Fail  — **[verified 2026-09-21]** unknown → `404`; inactive → `400` `INVALID_INPUT` ("This product is no longer available"). The product was briefly deactivated via the DB and **restored** afterwards (verified `isActive: true`).
 
 ---
 
@@ -191,7 +194,7 @@
 - ✅ Idempotent: re-running adds nothing new
 - ✅ No duplicate rows
 
-**Status**: [ ] Pass [ ] Fail  — **[smoke ✅]**
+**Status**: [X] Pass [ ] Fail  — **[verified 2026-09-21]** `{ added: 1, skipped: 1 }` (stale ID does not fail the merge); re-run `added: 0`; still one row
 
 
 ---
@@ -212,7 +215,7 @@
 - ✅ The draft row is deleted inside the order transaction
 - ✅ NO recovery email is sent — this was the "email about a cart they already bought" bug
 
-**Status**: [ ] Pass [ ] Fail
+**Status**: [X] Pass [ ] Fail  — **[verified 2026-09-21]** guest draft seeded → guest COD order `201` → draft row **gone**; job then logged "No drafts to email" (`considered: 0`), so nothing was emailed about the completed checkout
 
 ---
 
@@ -226,7 +229,7 @@
 - ✅ No email yet — the window is measured from `updatedAt` (last save), not `createdAt`
 - ✅ ~6h after the *last* save, exactly one email arrives
 
-**Status**: [ ] Pass [ ] Fail
+**Status**: [X] Pass [ ] Fail  — **[verified 2026-09-21]** with the real job: `createdAt` 25h old but saved 1h ago → **not** emailed; after the last save passed 6h → emailed **exactly once** (`sent: 1`, flag set). The test row was seeded directly, then the compiled job was invoked for real.
 
 ---
 
@@ -235,12 +238,20 @@
 1. Let one email fire for a draft
 2. Save the draft again (payload change)
 3. Trigger the job again within 24h
+4. After the 24h window has elapsed, trigger the job again
 
 **Expected**:
-- ✅ No second email for the same recipient inside 24h (per-recipient anti-spam window)
-- ✅ A brand-new draft episode after the 72h expiry is a *new* episode and may email once — that is correct behaviour, not a violation
+- ✅ Steps 2–3: no second email — the per-recipient 24h window must hold **even for the same draft row**
+- ✅ Step 4: a brand-new episode may email once — that is correct behaviour, not a violation
 
-**Status**: [ ] Pass [ ] Fail
+> **Gap found and fixed (2026-09-21).** The first run exposed that every draft save
+> reset `lastAbandonedEmailAt` to `null` as well as `abandonedCartEmailSent`, so the
+> 24h window only applied across *different* draft rows: a customer who got the
+> reminder, returned, edited their cart and left again could be emailed a **second**
+> time inside 24h. `createOrUpdateDraft` now preserves `lastAbandonedEmailAt`
+> (spec 040 §5), letting the job's window govern the same row.
+
+**Status**: [X] Pass [ ] Fail  — **[verified 2026-09-21]** re-save via the real service → `lastAbandonedEmailAt` preserved, flag reset; job re-run inside 24h → `sent: 0`; after the window elapsed → `sent: 1` (the new episode emails once)
 
 ---
 
@@ -256,7 +267,7 @@
 - ✅ Guest save 6 → `429` with the JSON envelope: `success:false`, `error.code = 'RATE_LIMIT_EXCEEDED'`, `error.details.retryAfter` numeric — never `text/html`
 - ✅ The authenticated save → `201` (customers are never counted against the guest cap)
 
-**Status**: [ ] Pass [ ] Fail  — **[smoke ✅]**
+**Status**: [X] Pass [ ] Fail  — **[verified 2026-09-20]** guest saves 1–5 → `201`; 6th → `429` `application/json` with `error.code: RATE_LIMIT_EXCEEDED` and `retryAfter: 3600`; the authenticated save immediately after → `201`
 
 ---
 
@@ -273,7 +284,7 @@
 - ✅ The real address receives the email with a working resume link
 - ✅ Step 4 → `429` (3/hour/IP)
 
-**Status**: [ ] Pass [ ] Fail  — **[smoke ✅ steps 1–3; email delivery + 429 untested]**
+**Status**: [X] Pass [ ] Fail  — **[verified 2026-09-20]** known / unknown / honeypot → three **byte-identical** `200`s with `data: null` (nothing leaks which addresses have drafts); 4th request → `429` with the JSON envelope. The "real address receives a working link" step is not observable with a reserved `example.com` recipient — but the send path itself is proven in TC-040-B-012.
 
 ---
 
@@ -287,13 +298,15 @@
 | Email Policy | 3 |
 | Guest Abuse Controls | 2 |
 
-**Pass/Fail Tracking**: [ ] / 16
+**Pass/Fail Tracking**: [X] 16/16  (TC-040-B-003 is the negative case only — see its status)
 
 ---
 
 ## Notes
 
-- Cases marked **[smoke ✅]** were verified programmatically on 2026-09-20 against the dev DB; re-run after any change to the touched services
+- Cases marked **[verified 2026-09-20/21]** were executed against the dev DB through the running dev server (API cases) and the **compiled job** (`dist/jobs/abandoned-cart-email.job.js`) for the email-policy cases; re-run after any change to the touched services
+- The email-policy rows (B-011/012/013) seed their draft rows directly in the DB and invoke the job: the guest draft API is capped at 5/hour/IP and the limiter case consumes that quota, so seeding keeps the runs independent. The job behaviour under test is unaffected.
+- Test emails went to reserved `example.com` addresses (Brevo accepted the sends; they will bounce) — 1–2 per run
 - TC-040-B-011/012/013 are the spec-023 amendment cases (one email, 6h from last save, never after completion) — they gate the production merge
 - The production migration gate lives in spec 040 §12 (see also spec 023): migrations run on production only after test cases pass, and before merging to main
 
@@ -304,5 +317,6 @@
 | Date | Tester | Passed | Failed | Notes |
 |------|--------|--------|--------|-------|
 | 2026-09-20 | Smoke harness (auto) | 12/16 | 0 | Remaining 4 need timing/email/browser conditions |
+| 2026-09-21 | API harness + real job (auto) | 16/16 | 0 | Email policy exercised with the compiled job + real service calls; B-013's gap found and fixed in the same run; B-003 negative case only |
 
 ---
