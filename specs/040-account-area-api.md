@@ -217,18 +217,22 @@ conflict · `400` validation. No new error codes. All `/users/me/*` require
 
 ## 10. Test cases
 
+> Runnable, step-by-step version with Pass/Fail tracking:
+> **`specs/040-account-area-api-TEST-CASES.md`** (statuses pre-marked with what the
+> 2026-09-20 smoke run already proved). The table below stays as the concise reference.
+
 | ID | Test | Expected |
 |---|---|---|
 | TC-040-B-001 | `/users/*` smoke | `GET /users/profile` returns the session user; `PUT` updates `fullName`/`phoneNumber` |
 | TC-040-B-002 | Address book live | list / create / update / delete + default switching (only one `isDefault`) |
 | TC-040-B-003 | Dormant route retained | `PUT /users/password` still responds (not deleted) |
-| TC-040-B-004 | Draft summary when none | `GET /users/me/draft` → `204` |
+| TC-040-B-004 | Draft summary when none | `GET /users/me/draft` → `200` with `data: null` (not `204` — `apiClient` rejects an empty body) |
 | TC-040-B-005 | Summary after save | `200` with correct count/total/items; **the recovery-email token still works afterwards** (GET must not rotate) |
 | TC-040-B-006 | Resume mint | `POST /users/me/draft/resume` returns a token that resumes; the previous token now fails |
-| TC-040-B-007 | Discard | `DELETE` → `200`; subsequent `GET` → `204` |
+| TC-040-B-007 | Discard | `DELETE` → `200` (`{ deleted: n }`); subsequent `GET` → `200` with `data: null` |
 | TC-040-B-008 | Auth required | all `/users/me/*` → `401` without a session |
-| TC-040-B-009 | Wishlist CRUD | add `201`; duplicate add `200` + single row; list; remove; remove-missing `404` |
-| TC-040-B-010 | Wishlist validation | unknown/inactive product → `400` |
+| TC-040-B-009 | Wishlist CRUD | add `200` (idempotent, `sendSuccess` not `sendCreated`); duplicate add `200` + still a single row; list; remove `200`; remove-missing `404` |
+| TC-040-B-010 | Wishlist validation | unknown product → `404` (`NotFoundError`); inactive product → `400` |
 | TC-040-B-011 | **Gap A** | placing an order deletes the active draft → no recovery email afterwards |
 | TC-040-B-012 | **Gap B** | the email fires ~6h after the **last** save, once |
 | TC-040-B-013 | Never twice | saving again after the email does **not** re-send for that draft |
