@@ -524,12 +524,30 @@ export const getProducts = async (query: ProductQuery) => {
     where.isActive = true;
   }
 
-  if (query.categoryId) {
-    where.categories = {
-      some: {
-        categoryId: query.categoryId,
-      },
-    };
+  // Category filter — selecting a parent category also matches products tagged
+  // with its subcategories (kept consistent with product.service.optimized.ts)
+  const requestedCategoryIds: string[] = [];
+  if (query.categoryId) requestedCategoryIds.push(query.categoryId);
+  if (query.categoryIds) {
+    for (const id of query.categoryIds.split(',')) {
+      const trimmed = id.trim();
+      if (trimmed) requestedCategoryIds.push(trimmed);
+    }
+  }
+
+  if (requestedCategoryIds.length > 0) {
+    const categories = await prisma.category.findMany({
+      where: { id: { in: requestedCategoryIds } },
+      select: { id: true, children: { select: { id: true } } },
+    });
+
+    const expandedCategoryIds = new Set<string>();
+    for (const cat of categories) {
+      expandedCategoryIds.add(cat.id);
+      for (const child of cat.children) expandedCategoryIds.add(child.id);
+    }
+
+    where.categories = { some: { categoryId: { in: [...expandedCategoryIds] } } };
   }
 
   if (query.search) {
@@ -1524,21 +1542,27 @@ export const getProductsByCategory = async (
 ) => {
   const skip = (page - 1) * limit;
 
-  // Verify category exists
-  const category = await prisma.category.findUnique({
+  // Verify category exists; include subcategories so a parent category also
+  // matches products tagged with its children
+  const found = await prisma.category.findUnique({
     where: { id: categoryId },
+    include: { children: { select: { id: true } } },
   });
 
-  if (!category) {
+  if (!found) {
     throw new NotFoundError('Category not found');
   }
+
+  const categoryIds = [found.id, ...found.children.map(child => child.id)];
+  // Keep the response category shape unchanged (children are internal to the filter)
+  const category = { ...found, children: undefined };
 
   const [products, total] = await Promise.all([
     prisma.product.findMany({
       where: {
         categories: {
           some: {
-            categoryId,
+            categoryId: { in: categoryIds },
           },
         },
         isActive: true,
@@ -1574,7 +1598,7 @@ export const getProductsByCategory = async (
       where: {
         categories: {
           some: {
-            categoryId,
+            categoryId: { in: categoryIds },
           },
         },
         isActive: true,
@@ -1608,21 +1632,27 @@ export const getProductsByCategorySlug = async (
 ) => {
   const skip = (page - 1) * limit;
 
-  // Verify category exists
-  const category = await prisma.category.findUnique({
+  // Verify category exists; include subcategories so a parent category also
+  // matches products tagged with its children
+  const found = await prisma.category.findUnique({
     where: { slug: categorySlug },
+    include: { children: { select: { id: true } } },
   });
 
-  if (!category) {
+  if (!found) {
     throw new NotFoundError('Category not found');
   }
+
+  const categoryIds = [found.id, ...found.children.map(child => child.id)];
+  // Keep the response category shape unchanged (children are internal to the filter)
+  const category = { ...found, children: undefined };
 
   const [products, total] = await Promise.all([
     prisma.product.findMany({
       where: {
         categories: {
           some: {
-            categoryId: category.id,
+            categoryId: { in: categoryIds },
           },
         },
         isActive: true,
@@ -1658,7 +1688,7 @@ export const getProductsByCategorySlug = async (
       where: {
         categories: {
           some: {
-            categoryId: category.id,
+            categoryId: { in: categoryIds },
           },
         },
         isActive: true,

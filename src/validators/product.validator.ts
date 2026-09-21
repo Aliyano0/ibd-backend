@@ -204,6 +204,7 @@ export const productQuerySchema = z.object({
   page: z.string().optional().default('1'),
   limit: z.string().optional().default('10'),
   categoryId: z.string().optional(),
+  categoryIds: z.string().optional(), // Comma-separated category IDs (OR semantics; each expands to its subcategories)
   search: z.string().optional(),
   isFeatured: z.string().optional(),
   isNewArrival: z.string().optional(),

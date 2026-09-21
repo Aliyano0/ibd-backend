@@ -34,6 +34,7 @@ export const getProductsOptimized = async (query: ProductQuery) => {
     page,
     limit,
     categoryId: query.categoryId,
+    categoryIds: query.categoryIds,
     search: query.search,
     isFeatured: query.isFeatured,
     isNewArrival: query.isNewArrival,
@@ -66,8 +67,33 @@ export const getProductsOptimized = async (query: ProductQuery) => {
     where.isActive = true;
   }
 
-  if (query.categoryId) {
-    where.categories = { some: { categoryId: query.categoryId } };
+  // Category filter — selecting a parent category also matches products tagged
+  // with its subcategories. Supports a single categoryId or a comma-separated
+  // categoryIds list (OR semantics across all listed categories).
+  const requestedCategoryIds: string[] = [];
+  if (query.categoryId) requestedCategoryIds.push(query.categoryId);
+  if (query.categoryIds) {
+    for (const id of query.categoryIds.split(',')) {
+      const trimmed = id.trim();
+      if (trimmed) requestedCategoryIds.push(trimmed);
+    }
+  }
+
+  if (requestedCategoryIds.length > 0) {
+    const categories = await prisma.category.findMany({
+      where: { id: { in: requestedCategoryIds } },
+      select: { id: true, children: { select: { id: true } } },
+    });
+
+    const expandedCategoryIds = new Set<string>();
+    for (const cat of categories) {
+      expandedCategoryIds.add(cat.id);
+      for (const child of cat.children) expandedCategoryIds.add(child.id);
+    }
+
+    // If none of the requested IDs exist, an empty `in` matches nothing —
+    // same result as the previous exact-match lookup with an unknown ID.
+    where.categories = { some: { categoryId: { in: [...expandedCategoryIds] } } };
   }
 
   if (query.search) {
