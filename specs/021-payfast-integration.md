@@ -1,5 +1,10 @@
 # 021 - PayFast Payment Gateway Integration (Backend)
 
+> ⛔ **SUPERSEDED — DO NOT IMPLEMENT.**
+> PayFast was never implemented. The payment gateway decision changed to **XPay (by PostEX / XStak)**, which replaces this spec entirely.
+> **→ See `041-xpay-payment-gateway.md`** (rev 2.2 — embedded XPay Element checkout, security audit findings H1–H3/M1–M4/X1–X5, A/B/C/D hardening guards, attempt ledger + ledger-as-DLQ, circuit breaker, reconciliation, state-machine/mapper modules).
+> Retained for historical context only: the OTP / transaction-token flow, temporary-token exchange and card-form requirements described below were tied to PayFast's API and are **not** part of the XPay integration. XPay is an **embedded (onsite) element** product — XPay Element renders the payment fields inside our own checkout and owns all card entry, 3DS and OTP, so we build **no card-entry UI at all**. The `PAYFAST_ONLINE` enum value reserved by this spec is renamed to `XPAY_ONLINE` in spec 041.
+
 ## Overview
 Integration of PayFast Pakistan payment gateway for online card payments. This implements a secure, API-based payment processing system supporting debit/credit cards, bank accounts, and wallets.
 
