@@ -1861,6 +1861,10 @@ Pre-work for the XPay payment gateway (spec 041). Three of these closed **pre-ex
 
 **Test infrastructure fix (prerequisite):** `jest.config.cjs` was missing the `@jobs/*` path alias that `tsconfig.json` declares and `src/app.ts` imports, so **every** suite that loaded the app failed with `Cannot find module '@jobs/index.js'`. Added the alias — 5 previously unrunnable suites now execute.
 
+**Logger credential scrub repaired (found while validating A3).** `src/utils/logger.ts` normalises a key (stripping non-alphanumerics) before matching it against the sensitive-key pattern. Previously the pattern's `api_?key` alternative accepted only an *underscore*, so **`x-api-key`** — exactly how axios stores request headers in `error.config.headers` — matched nothing and the API key was written to the log files in plaintext, while the neighbouring `x-signature` was correctly scrubbed. A test writing to a temp log directory and asserting on the real file contents now guards it (`tests/unit/logger-redaction.test.ts`).
+
+> Layering note: the logger scrub is the *backstop*, not the fix. The load-bearing protection for gateway errors is `xpaySanitizeError()`, an allow-list applied where the axios error is caught, so a raw error is never logged or stored at all. The logger layer exists so that a careless `logger.error('…', { error })` anywhere in the codebase still cannot persist a credential. Customer PII in a serialized request body is not "secret"-shaped and is covered by the boundary layers instead.
+
 **New tests:** `tests/unit/raw-body.middleware.test.ts` (H1), `tests/unit/csrf.middleware.test.ts` (H2, M3), `tests/unit/log-redaction.test.ts` (M1) — 24 cases, all passing; `npm run type-check` clean.
 
 > Note: the DB-backed suites (`tests/unit/category.test.ts`, `variant*.test.ts`) still fail locally with `401` because their `beforeAll` needs a reachable PostgreSQL instance (`DATABASE_URL`). That is an environment requirement, not a code defect — they pass it once the test database exists.

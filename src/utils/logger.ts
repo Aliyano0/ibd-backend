@@ -65,8 +65,25 @@ const pktTimestamp = winston.format((info) => {
  */
 const REDACTED = '[REDACTED]';
 
+/**
+ * Credential-shaped key names.
+ *
+ * Keys are **normalised first** (non-alphanumerics stripped) because HTTP header
+ * names are hyphenated. The previous pattern's `api_?key` alternative allowed
+ * only an underscore, so `x-api-key` — exactly how axios stores request headers
+ * in `error.config.headers` — matched nothing and the key was written to the log
+ * files in plaintext, while the neighbouring `x-signature` was scrubbed. It
+ * looked like a working scrub. Normalising makes `x-api-key`, `x_api_key`,
+ * `X-Api-Key` and `apiKey` all match one rule.
+ *
+ * The match stays deliberately broad: over-redacting costs a debugger one
+ * lookup, under-redacting persists a credential to disk.
+ */
 const SENSITIVE_KEY =
-  /(auth|secret|password|passwd|token|cookie|credential|api_?key|signature|database_url|direct_url|dsn)/i;
+  /(auth|secret|password|passwd|token|cookie|credential|apikey|signature|databaseurl|directurl|dsn)/i;
+
+/** Normalise before testing — see the note on SENSITIVE_KEY. */
+const isSensitiveKey = (key: string): boolean => SENSITIVE_KEY.test(key.replace(/[^a-z0-9]/gi, ''));
 
 /** Value shapes that are credentials even under an innocuous key */
 const SECRET_PATTERNS: RegExp[] = [
@@ -103,14 +120,14 @@ const redactValue = (value: unknown, depth = 0, seen = new WeakSet<object>()): u
     };
     for (const [key, nested] of Object.entries(extra)) {
       if (key === 'name' || key === 'message' || key === 'stack') continue;
-      out[key] = SENSITIVE_KEY.test(key) ? REDACTED : redactValue(nested, depth + 1, seen);
+      out[key] = isSensitiveKey(key) ? REDACTED : redactValue(nested, depth + 1, seen);
     }
     return out;
   }
 
   const out: Record<string, unknown> = {};
   for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
-    out[key] = SENSITIVE_KEY.test(key) ? REDACTED : redactValue(nested, depth + 1, seen);
+    out[key] = isSensitiveKey(key) ? REDACTED : redactValue(nested, depth + 1, seen);
   }
   return out;
 };
