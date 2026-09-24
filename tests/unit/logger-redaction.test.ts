@@ -105,4 +105,34 @@ describe('logger credential redaction (spec 041 A3 enforcement #2)', () => {
     expect(content).toContain('[REDACTED]');
     expect(content).not.toContain(altKey);
   }, 10_000);
+
+  it('scrubs header shapes that have no keys to match', async () => {
+    const logger = (await import('@utils/logger.js')).default;
+
+    // These two leaked before array handling was added: key-based redaction
+    // cannot see a header expressed as an array value, and `req.rawHeaders` is
+    // the most natural thing to log when debugging a webhook.
+    const pairKey = 'xpay_sk_test_PAIRKEY789';
+    const rawKey = 'xpay_sk_test_RAWKEY789';
+
+    logger.error('pairs', { headers: [{ name: 'x-api-key', value: pairKey }] });
+    logger.error('rawHeaders', { rawHeaders: ['x-api-key', rawKey, 'host', 'example.test'] });
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+
+    const content = readAllLogs();
+    expect(content).toContain('example.test'); // the harmless pair is still readable
+    expect(content).not.toContain(pairKey);
+    expect(content).not.toContain(rawKey);
+  }, 10_000);
+
+  it('scrubs the key when it is interpolated into a bare message string', async () => {
+    const logger = (await import('@utils/logger.js')).default;
+
+    // No key name is involved at all here, so only a value-shape rule can help.
+    const interpolated = 'xpay_sk_test_INTERPOLATED321';
+    logger.error(`XPay rejected the request, using key ${interpolated}`);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+
+    expect(readAllLogs()).not.toContain(interpolated);
+  }, 10_000);
 });

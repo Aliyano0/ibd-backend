@@ -85,12 +85,35 @@ const SENSITIVE_KEY =
 /** Normalise before testing — see the note on SENSITIVE_KEY. */
 const isSensitiveKey = (key: string): boolean => SENSITIVE_KEY.test(key.replace(/[^a-z0-9]/gi, ''));
 
+/**
+ * Node's `req.rawHeaders` shape: `['x-api-key', '…', 'host', '…']` — a flat,
+ * even-length array of strings. The heuristic only ever *adds* redaction (it
+ * triggers solely when an even-indexed element looks like a sensitive key), so a
+ * false positive on ordinary string arrays is harmless.
+ */
+const isAlternatingPairs = (value: unknown[]): boolean =>
+  value.length >= 2 &&
+  value.length % 2 === 0 &&
+  value.every((item) => typeof item === 'string' && (item as string).length > 0);
+
+/** `{ name: string, value: … }` — the shape `Headers.entries()` produces. */
+const isNameValuePair = (item: unknown): boolean =>
+  !!item &&
+  typeof item === 'object' &&
+  typeof (item as { name?: unknown }).name === 'string' &&
+  Object.prototype.hasOwnProperty.call(item, 'value');
+
 /** Value shapes that are credentials even under an innocuous key */
 const SECRET_PATTERNS: RegExp[] = [
   /\b\d{9,}:[A-Za-z0-9_-]{16,}\b/g, // provider key:secret (Cloudinary, S3, …)
   /\bBearer\s+[A-Za-z0-9._~+/-]{10,}=*/gi, // bearer tokens
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, // JWTs
   /\b(?:postgres|postgresql|mysql|mongodb(?:\+srv)?):\/\/[^\s"']+/gi, // connection strings
+  // XPay secret API key (spec 041). The `sk` prefix is documented, and this
+  // catches the shapes key-matching cannot see: a key interpolated into a bare
+  // message string, or logged as an array element. Ids (`xpay_pi_…`) are left
+  // alone — they are needed for debugging and are not credentials.
+  /\bxpay_sk_[A-Za-z0-9_-]{4,}/gi,
 ];
 
 const redactString = (value: string): string => {
@@ -107,7 +130,32 @@ const redactValue = (value: unknown, depth = 0, seen = new WeakSet<object>()): u
   if (seen.has(value)) return '[Circular]';
   seen.add(value);
 
-  if (Array.isArray(value)) return value.map((item) => redactValue(item, depth + 1, seen));
+  if (Array.isArray(value)) {
+    // Header-like arrays have no *keys* to match, so key-based redaction cannot
+    // see them — and `req.rawHeaders` (a flat alternating name/value array) is
+    // exactly that shape, i.e. the natural thing to log when debugging headers.
+    // Verified leaking before this handling existed.
+    if (isAlternatingPairs(value)) {
+      return value.map((item, index) =>
+        index % 2 === 1 && typeof value[index - 1] === 'string' && isSensitiveKey(value[index - 1] as string)
+          ? REDACTED
+          : redactValue(item, depth + 1, seen),
+      );
+    }
+
+    // `[{ name: 'x-api-key', value: '…' }]` — the shape `Headers.entries()` and
+    // many SDK request dumps use.
+    if (value.every(isNameValuePair)) {
+      return value.map((item) => {
+        const pair = item as { name: string; value: unknown };
+        return isSensitiveKey(pair.name)
+          ? { name: pair.name, value: REDACTED }
+          : redactValue(item, depth + 1, seen);
+      });
+    }
+
+    return value.map((item) => redactValue(item, depth + 1, seen));
+  }
 
   // Errors: keep the diagnostic parts (name/message/stack + own extras such as
   // Cloudinary's `http_code`) while dropping the request context that leaks.
