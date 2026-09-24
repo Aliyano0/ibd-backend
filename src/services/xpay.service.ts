@@ -12,7 +12,8 @@
  * these same primitives.
  */
 
-import type { Prisma } from '@prisma/client';
+import { createHash } from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@config/database.js';
 import { XPAY_CONFIG } from '@config/xpay.js';
 import { getSigned, postSigned, xpayBreaker } from '@services/xpay.client.js';
@@ -25,7 +26,7 @@ import {
   toXPayAmount,
   type XPayPaymentMethodConfig,
 } from '@services/xpay.constants.js';
-import { mapPiStatus } from '@services/xpay.mapper.js';
+import { mapPiStatus, mapWebhookStatus } from '@services/xpay.mapper.js';
 import { ERROR_CODES, HTTP_STATUS } from '@utils/constants.js';
 import { ForbiddenError, InternalServerError, NotFoundError } from '@utils/errors.js';
 import logger from '@utils/logger.js';
@@ -410,6 +411,93 @@ export const buildCustomerDetails = (order: OrderForPayment): XPayCustomerDetail
   };
 };
 
+// ── §5.3/§6.5 — webhook payload + shared guards ──────────────────────────────
+
+/**
+ * The fields we act on in a `PAYMENT_INTENT_NOTIFICATION`.
+ *
+ * Everything else in the payload is **ignored, never persisted and never
+ * echoed** (§5.3) — a public unauthenticated endpoint must not let a sender
+ * choose what lands in our database.
+ *
+ * `transaction_details.activity` and `token` are documented as conditional, so
+ * nothing here may *require* them before the core notification is accepted.
+ */
+export interface XPayWebhookPayload {
+  type?: string;
+  payment_intent_id?: string;
+  refund_id?: string | null;
+  amount?: number;
+  currency?: string;
+  status?: string;
+  mode?: string;
+  metadata?: { order_reference?: string; order_id?: string; attempt?: string } | null;
+  transaction_details?: { _id?: string; status?: string; activity?: unknown } | null;
+  customer?: { id?: string } | null;
+  /** Provider event id — name is unconfirmed (Q6), so the common spellings are accepted */
+  event_id?: string;
+  eventId?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * The A1 terminal guard, used by **every** mutating path.
+ *
+ * XPay guarantees no event ordering, so a `failed` notification can arrive after
+ * a `succeeded` one. Without this check a late failure would re-mark a paid,
+ * fulfilled order as rejected — money-critical, and very hard to diagnose.
+ */
+export const isPaymentAlreadyPaid = (paymentStatus: string | null | undefined): boolean =>
+  paymentStatus === 'PAID' || paymentStatus === 'REFUNDED';
+
+/** Prisma's unique-constraint violation — here, "this event was already recorded". */
+export const isUniqueViolation = (error: unknown): boolean =>
+  error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+
+/**
+ * Builds the dedupe key (§4.4).
+ *
+ * XPay may omit an event id, so when none is present we compose one from the
+ * fields that identify *this* notification. `status` is deliberately part of the
+ * input: a genuine transition (`requires_action` → `succeeded`) must produce a
+ * **different** key so it is still applied, while a byte-identical replay
+ * collapses onto the same key. Deduping on the PI id alone would silently drop
+ * the success notification that follows a `requires_action` one.
+ */
+export const buildEventKey = (payload: XPayWebhookPayload): string => {
+  const providerEventId =
+    typeof payload.event_id === 'string' && payload.event_id.trim() !== ''
+      ? payload.event_id.trim()
+      : typeof payload.eventId === 'string' && payload.eventId.trim() !== ''
+        ? payload.eventId.trim()
+        : null;
+
+  if (providerEventId) return `xpay:event:${providerEventId}`;
+
+  const identifying = [
+    'xpay',
+    String(payload.type ?? ''),
+    String(payload.payment_intent_id ?? ''),
+    String(payload.status ?? ''),
+    String(payload.refund_id ?? ''),
+    String(payload.transaction_details?._id ?? ''),
+    String(payload.amount ?? ''),
+    String(payload.currency ?? ''),
+  ].join('|');
+
+  const digest = createHash('sha256').update(identifying).digest('hex');
+  return `xpay:composed:${digest}`;
+};
+
+/** Reads the provider event id, if one was supplied under any accepted spelling. */
+export const extractProviderEventId = (payload: XPayWebhookPayload): string | null => {
+  const candidates = [payload.event_id, payload.eventId];
+  for (const value of candidates) {
+    if (typeof value === 'string' && value.trim() !== '') return value.trim();
+  }
+  return null;
+};
+
 // ── §5.1 — create a PaymentIntent ────────────────────────────────────────────
 
 /** The fields we need out of XPay's `data` envelope. */
@@ -746,3 +834,643 @@ export const getXPayPublicConfig = () => ({
 });
 
 export type XPayPublicConfig = ReturnType<typeof getXPayPublicConfig>;
+
+// ── §6.5 — correlation, fulfilment and failure ───────────────────────────────
+
+interface CorrelatedOrder {
+  id: string;
+  orderNumber: string;
+  status: string;
+  paymentStatus: string;
+  total: Prisma.Decimal;
+  items: Array<{ productId: string; variantId: string | null; quantity: number }>;
+}
+
+interface CorrelatedPayment {
+  id: string;
+  paymentStatus: string;
+  xpayAmountSent: number | null;
+  xpayReviewFlag: string | null;
+}
+
+interface CorrelatedAttempt {
+  id: string;
+  xpayPaymentIntentId: string;
+  amountSent: number;
+  currency: string;
+  piStatus: string;
+}
+
+export interface CorrelatedXPayEvent {
+  order: CorrelatedOrder;
+  payment: CorrelatedPayment | null;
+  attempt: CorrelatedAttempt | null;
+  /** How we found it — recorded so an unexpected path is visible in logs */
+  correlation: 'attempt' | 'order_reference';
+}
+
+const mapCorrelatedOrder = (order: {
+  id: string;
+  orderNumber: string;
+  status: string;
+  paymentStatus: string;
+  total: Prisma.Decimal;
+  items: Array<{ productId: string; variantId: string | null; quantity: number }>;
+}): CorrelatedOrder => ({
+  id: order.id,
+  orderNumber: order.orderNumber,
+  status: order.status,
+  paymentStatus: order.paymentStatus,
+  total: order.total,
+  items: order.items.map((item) => ({
+    productId: item.productId,
+    variantId: item.variantId,
+    quantity: item.quantity,
+  })),
+});
+
+/**
+ * Resolves which order/payment/attempt a notification refers to (§6.5).
+ *
+ * 1. `payment_intent_id` → the attempt ledger (the precise link)
+ * 2. else `metadata.order_reference` → the order, then its latest attempt
+ * 3. else `null` → the caller **accepts and stores** it rather than 5xx-ing
+ *    something we can never apply (§12.3)
+ */
+export const correlateXPayEvent = async (
+  payload: XPayWebhookPayload,
+): Promise<CorrelatedXPayEvent | null> => {
+  const paymentIntentId =
+    typeof payload.payment_intent_id === 'string' ? payload.payment_intent_id.trim() : '';
+
+  if (paymentIntentId) {
+    const attempt = await prisma.xPayPaymentAttempt.findUnique({
+      where: { xpayPaymentIntentId: paymentIntentId },
+      include: { payment: true, order: { include: { items: true } } },
+    });
+
+    if (attempt) {
+      return {
+        order: mapCorrelatedOrder(attempt.order),
+        payment: {
+          id: attempt.payment.id,
+          paymentStatus: attempt.payment.paymentStatus,
+          xpayAmountSent: attempt.payment.xpayAmountSent,
+          xpayReviewFlag: attempt.payment.xpayReviewFlag,
+        },
+        attempt: {
+          id: attempt.id,
+          xpayPaymentIntentId: attempt.xpayPaymentIntentId,
+          amountSent: attempt.amountSent,
+          currency: attempt.currency,
+          piStatus: attempt.piStatus,
+        },
+        correlation: 'attempt',
+      };
+    }
+  }
+
+  const reference =
+    typeof payload.metadata?.order_reference === 'string'
+      ? payload.metadata.order_reference.trim()
+      : '';
+
+  if (reference) {
+    const order = await prisma.order.findUnique({
+      where: { orderNumber: reference },
+      include: {
+        payment: true,
+        items: true,
+        xpayAttempts: { orderBy: { createdAt: 'desc' }, take: 1 },
+      },
+    });
+
+    if (order) {
+      const latest = order.xpayAttempts[0];
+      return {
+        order: mapCorrelatedOrder(order),
+        payment: order.payment
+          ? {
+              id: order.payment.id,
+              paymentStatus: order.payment.paymentStatus,
+              xpayAmountSent: order.payment.xpayAmountSent,
+              xpayReviewFlag: order.payment.xpayReviewFlag,
+            }
+          : null,
+        attempt: latest
+          ? {
+              id: latest.id,
+              xpayPaymentIntentId: latest.xpayPaymentIntentId,
+              amountSent: latest.amountSent,
+              currency: latest.currency,
+              piStatus: latest.piStatus,
+            }
+          : null,
+        correlation: 'order_reference',
+      };
+    }
+  }
+
+  return null;
+};
+
+/**
+ * Records the verified payload + transaction details on the attempt.
+ *
+ * Called on every dispatch path, including the ones that deliberately change no
+ * payment state — the attempt ledger is the audit trail, and "we saw this event
+ * and chose not to act" must be visible afterwards.
+ */
+export const recordAttemptPayload = async (
+  attemptId: string,
+  payload: XPayWebhookPayload,
+  extra: { piStatus?: string; failureCode?: string | null; failureMessage?: string | null } = {},
+): Promise<void> => {
+  await prisma.xPayPaymentAttempt.update({
+    where: { id: attemptId },
+    data: {
+      lastWebhookPayload: payload as unknown as Prisma.InputJsonValue,
+      lastWebhookAt: new Date(),
+      // Conditional spreads, not `?? undefined`: Prisma's update input rejects an
+      // explicit `undefined` under `exactOptionalPropertyTypes`, and *omitting* a
+      // conditional field must leave any previously recorded value intact.
+      ...(payload.transaction_details?._id !== undefined
+        ? { transactionId: payload.transaction_details._id }
+        : {}),
+      ...(payload.transaction_details?.status !== undefined
+        ? { transactionStatus: payload.transaction_details.status }
+        : {}),
+      ...(extra.piStatus ? { piStatus: extra.piStatus } : {}),
+      ...(extra.failureCode !== undefined ? { failureCode: extra.failureCode } : {}),
+      ...(extra.failureMessage !== undefined ? { failureMessage: extra.failureMessage } : {}),
+    },
+  });
+};
+
+// ── applySucceededIntent — the only fulfilment path ──────────────────────────
+
+export type FulfilmentReason =
+  | 'already_paid'
+  | 'paid_after_cancel'
+  | 'amount_mismatch'
+  | 'race_lost'
+  | 'no_payment_row'
+  | 'flagged_total_changed';
+
+export interface FulfilmentResult {
+  applied: boolean;
+  reason?: FulfilmentReason | undefined;
+}
+
+/**
+ * The **only** path that marks an order paid (§6.3 single-writer rule).
+ *
+ * Shared by the webhook, the `?refresh=1` status path and the reconciliation job,
+ * so there is exactly one place where "money has moved" is decided. The guard
+ * order is deliberate — terminal guard (A1), amount check (X2), order-state guard
+ * (A7), review flag (C4) — because each one, done wrong, means either fulfilling
+ * something we cannot ship or refunding something we could have shipped.
+ *
+ * The environment (`payload.mode`) is verified by the caller before dispatch, so a
+ * test-mode notification can never reach this function.
+ */
+export const applySucceededIntent = async (
+  event: CorrelatedXPayEvent,
+  payload: XPayWebhookPayload,
+): Promise<FulfilmentResult> => {
+  const { order, payment, attempt } = event;
+  const piStatus = 'succeeded';
+  const transactionId = payload.transaction_details?._id ?? null;
+  const transactionStatus = payload.transaction_details?.status ?? null;
+  const customerId = payload.customer?.id ?? null;
+
+  if (!payment) {
+    logger.error('XPay success event has no Payment row — accepting without state change', {
+      orderId: order.id,
+      paymentIntentId: attempt?.xpayPaymentIntentId,
+    });
+    return { applied: false, reason: 'no_payment_row' };
+  }
+
+  // ── A1 — terminal guard: already paid is an idempotent no-op ───────────────
+  if (isPaymentAlreadyPaid(payment.paymentStatus)) {
+    if (attempt) await recordAttemptPayload(attempt.id, payload, { piStatus });
+    logger.info('XPay success event for an already-paid order — no-op', {
+      orderId: order.id,
+      paymentIntentId: attempt?.xpayPaymentIntentId,
+      paymentStatus: payment.paymentStatus,
+    });
+    return { applied: false, reason: 'already_paid' };
+  }
+
+  // ── X2 — amount + currency, compared against what we ACTUALLY sent ─────────
+  const expectedAmount = attempt?.amountSent ?? payment.xpayAmountSent;
+  const amountMatches =
+    typeof payload.amount === 'number' &&
+    expectedAmount !== null &&
+    payload.amount === expectedAmount;
+  const currencyMatches = (payload.currency ?? '') === XPAY_CONFIG.currency;
+
+  if (!amountMatches || !currencyMatches) {
+    // Money has moved but we cannot verify it against our own record. Hold for a
+    // human and **never restock** (A2): restocking would oversell a unit we no
+    // longer have *and* we would still owe the money back.
+    await prisma.$transaction([
+      prisma.payment.updateMany({
+        where: { id: payment.id, paymentStatus: 'PENDING' },
+        data: {
+          paymentStatus: 'FAILED',
+          xpayPiStatus: piStatus,
+          xpayReviewFlag: 'AMOUNT_MISMATCH',
+          xpayFailureCode: 'AMOUNT_MISMATCH',
+          xpayFailureMessage: currencyMatches
+            ? `Amount mismatch: gateway reported ${String(payload.amount)}, we sent ${String(expectedAmount)}`
+            : `Unexpected currency: ${String(payload.currency)}`,
+          xpayTransactionId: transactionId,
+          xpayTransactionStatus: transactionStatus,
+        },
+      }),
+      ...(attempt
+        ? [
+            prisma.xPayPaymentAttempt.update({
+              where: { id: attempt.id },
+              data: {
+                piStatus,
+                failureCode: 'AMOUNT_MISMATCH',
+                failureMessage: `gateway=${String(payload.amount)} sent=${String(expectedAmount)} currency=${String(payload.currency)}`,
+                lastWebhookPayload: payload as unknown as Prisma.InputJsonValue,
+                lastWebhookAt: new Date(),
+              },
+            }),
+          ]
+        : []),
+    ]);
+
+    logger.error('XPay AMOUNT MISMATCH — order held for review, NO restock (money moved)', {
+      orderId: order.id,
+      paymentIntentId: attempt?.xpayPaymentIntentId,
+      reportedAmount: payload.amount,
+      expectedAmount,
+      reportedCurrency: payload.currency,
+    });
+    return { applied: false, reason: 'amount_mismatch' };
+  }
+
+  // ── A7 — paid AFTER the order was cancelled / stock released ───────────────
+  // The money is real and must stay visible, but we no longer hold stock, so we
+  // must not fulfil. A human decides refund vs. re-fulfil.
+  if (order.status === 'CANCELLED' || order.status === 'REFUNDED') {
+    await prisma.$transaction([
+      prisma.payment.updateMany({
+        where: { id: payment.id, paymentStatus: 'PENDING' },
+        data: {
+          paymentStatus: 'PAID',
+          paidAt: new Date(),
+          xpayPiStatus: piStatus,
+          xpayReviewFlag: 'PAID_AFTER_CANCEL',
+          xpayTransactionId: transactionId,
+          xpayTransactionStatus: transactionStatus,
+          xpayCustomerId: customerId,
+          xpayFailureCode: null,
+          xpayFailureMessage: null,
+        },
+      }),
+      ...(attempt
+        ? [
+            prisma.xPayPaymentAttempt.update({
+              where: { id: attempt.id },
+              data: {
+                piStatus,
+                lastWebhookPayload: payload as unknown as Prisma.InputJsonValue,
+                lastWebhookAt: new Date(),
+              },
+            }),
+          ]
+        : []),
+    ]);
+
+    logger.error('XPay PAID_AFTER_CANCEL — money received for a cancelled order', {
+      orderId: order.id,
+      paymentIntentId: attempt?.xpayPaymentIntentId,
+      orderStatus: order.status,
+      amount: payload.amount,
+    });
+    return { applied: false, reason: 'paid_after_cancel' };
+  }
+
+  // ── C4 — the order total changed while the customer was paying ─────────────
+  // We still mark it paid (the customer paid what they agreed to), but flag it so
+  // nobody ships an order whose total no longer matches the money received.
+  let reviewFlag: string | null = null;
+  if (attempt) {
+    let currentRoundedAmount: number | null = null;
+    try {
+      currentRoundedAmount = toXPayAmount(order.total).amount;
+    } catch {
+      currentRoundedAmount = null; // the total is unpayable now — definitely review
+    }
+    if (currentRoundedAmount === null || currentRoundedAmount !== attempt.amountSent) {
+      reviewFlag = 'ORDER_TOTAL_CHANGED';
+    }
+  }
+
+  // ── Conditional transition — the concurrency guard ─────────────────────────
+  const applied = await prisma.$transaction(async (tx) => {
+    const updated = await tx.payment.updateMany({
+      where: { id: payment.id, paymentStatus: 'PENDING' },
+      data: {
+        paymentStatus: 'PAID',
+        paidAt: new Date(),
+        xpayPiStatus: piStatus,
+        xpayReviewFlag: reviewFlag,
+        xpayTransactionId: transactionId,
+        xpayTransactionStatus: transactionStatus,
+        xpayCustomerId: customerId,
+        xpayFailureCode: null,
+        xpayFailureMessage: null,
+      },
+    });
+
+    // count === 0 → another worker already applied this transition. Not an error:
+    // that is precisely what makes a duplicate notification harmless.
+    if (updated.count === 0) return false;
+
+    await tx.order.updateMany({
+      where: { id: order.id, status: 'PENDING' },
+      data: { status: 'CONFIRMED', paymentStatus: 'PAID' },
+    });
+
+    if (attempt) {
+      await tx.xPayPaymentAttempt.update({
+        where: { id: attempt.id },
+        data: {
+          piStatus,
+          transactionId,
+          transactionStatus,
+          lastWebhookPayload: payload as unknown as Prisma.InputJsonValue,
+          lastWebhookAt: new Date(),
+        },
+      });
+    }
+
+    return true;
+  });
+
+  if (!applied) {
+    logger.warn('XPay success event lost the race — already applied elsewhere', {
+      orderId: order.id,
+      paymentIntentId: attempt?.xpayPaymentIntentId,
+    });
+    return { applied: false, reason: 'race_lost' };
+  }
+
+  logger.info('XPay payment confirmed and order fulfilled', {
+    orderId: order.id,
+    orderNumber: order.orderNumber,
+    paymentIntentId: attempt?.xpayPaymentIntentId,
+    amount: payload.amount,
+    reviewFlag,
+  });
+
+  return {
+    applied: true,
+    reason: reviewFlag === 'ORDER_TOTAL_CHANGED' ? 'flagged_total_changed' : undefined,
+  };
+};
+
+/**
+ * A non-succeeded notification (§6.5).
+ *
+ * Two deliberate decisions worth understanding:
+ *
+ * 1. **The terminal guard runs first.** XPay guarantees no ordering, so a `failed`
+ *    event can arrive after a `succeeded` one. Applying it would re-mark a paid,
+ *    fulfilled order — so an out-of-order failure is recorded on the attempt,
+ *    logged as an anomaly, and nothing else changes (A1).
+ * 2. **The order is left `PENDING` and stock is untouched.** A failed *attempt* is
+ *    not a failed order (§9.1): the customer can retry, often with a different
+ *    card or method. Because a failed attempt does not restock, that retry needs
+ *    no re-reservation (§9.3). Restocking is the abandoned sweep's job (§9.2) —
+ *    doing it here would release stock while the customer is still on the page
+ *    trying again.
+ */
+export const markIntentFailed = async (
+  event: CorrelatedXPayEvent,
+  payload: XPayWebhookPayload,
+): Promise<FulfilmentResult> => {
+  const { order, payment, attempt } = event;
+  const providerStatus = String(payload.status ?? '');
+  const failureCode = providerStatus || 'PAYMENT_FAILED';
+  const failureMessage = [
+    providerStatus,
+    payload.transaction_details?.status ? `txn=${payload.transaction_details.status}` : null,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  // ── A1 — terminal guard FIRST ──────────────────────────────────────────────
+  if (isPaymentAlreadyPaid(payment?.paymentStatus)) {
+    if (attempt) await recordAttemptPayload(attempt.id, payload, { piStatus: providerStatus });
+
+    logger.warn('XPay out-of-order failure event for a PAID order — NOT applied', {
+      orderId: order.id,
+      paymentIntentId: attempt?.xpayPaymentIntentId,
+      providerStatus,
+      paymentStatus: payment?.paymentStatus,
+      metric: 'xpay.webhook.out_of_order',
+    });
+    return { applied: false, reason: 'already_paid' };
+  }
+
+  if (!payment) {
+    logger.error('XPay failure event has no Payment row — accepting without state change', {
+      orderId: order.id,
+      paymentIntentId: attempt?.xpayPaymentIntentId,
+    });
+    return { applied: false, reason: 'no_payment_row' };
+  }
+
+  const applied = await prisma.$transaction(async (tx) => {
+    // Conditional on PENDING: a concurrent duplicate — or a late success — cannot
+    // be overwritten by this failure.
+    const updated = await tx.payment.updateMany({
+      where: { id: payment.id, paymentStatus: 'PENDING' },
+      data: {
+        paymentStatus: 'FAILED',
+        xpayPiStatus: providerStatus,
+        xpayFailureCode: failureCode,
+        xpayFailureMessage: failureMessage,
+        // A failure ends the in-flight window; a stale lock would otherwise block
+        // the customer's retry until its TTL expired.
+        xpayIntentLockedAt: null,
+      },
+    });
+
+    if (updated.count === 0) return false;
+
+    if (attempt) {
+      await tx.xPayPaymentAttempt.update({
+        where: { id: attempt.id },
+        data: {
+          piStatus: providerStatus,
+          failureCode,
+          failureMessage,
+          lastWebhookPayload: payload as unknown as Prisma.InputJsonValue,
+          lastWebhookAt: new Date(),
+          ...(payload.transaction_details?._id !== undefined
+            ? { transactionId: payload.transaction_details._id }
+            : {}),
+          ...(payload.transaction_details?.status !== undefined
+            ? { transactionStatus: payload.transaction_details.status }
+            : {}),
+        },
+      });
+    }
+
+    return true;
+  });
+
+  logger.info('XPay attempt failed — order left PENDING for retry, no restock', {
+    orderId: order.id,
+    paymentIntentId: attempt?.xpayPaymentIntentId,
+    providerStatus,
+    applied,
+  });
+
+  return { applied };
+};
+
+// ── §5.3/§6.5 — ingest & dispatch ────────────────────────────────────────────
+
+/** Routes an already-correlated event to the right handler. */
+export const dispatchXPayEvent = async (
+  payload: XPayWebhookPayload,
+  correlation: CorrelatedXPayEvent | null,
+): Promise<FulfilmentResult> => {
+  if (!correlation) {
+    // Accept-and-store: we can never apply this, so 5xx-ing would only invite
+    // endless retries for a request that will never succeed (§12.3).
+    logger.warn('XPay event could not be correlated — accepted and stored only', {
+      paymentIntentId: payload.payment_intent_id,
+      orderReference: payload.metadata?.order_reference,
+      status: payload.status,
+    });
+    return { applied: false };
+  }
+
+  const mapping = mapWebhookStatus(payload.status);
+
+  if (mapping.unrecognised) {
+    // Never guess: an unknown status must not move money or change an order.
+    logger.error('Unrecognised XPay webhook status — no state change applied', {
+      orderId: correlation.order.id,
+      paymentIntentId: payload.payment_intent_id,
+      status: payload.status,
+    });
+    if (correlation.attempt) await recordAttemptPayload(correlation.attempt.id, payload);
+    return { applied: false };
+  }
+
+  if (mapping.internalStatus === 'PAID') {
+    return applySucceededIntent(correlation, payload);
+  }
+
+  if (mapping.internalStatus === 'FAILED') {
+    return markIntentFailed(correlation, payload);
+  }
+
+  // `requires_action` / `requires_payment_method`: the attempt is still live.
+  // Record it and mirror the raw status for diagnosis, but change no state — the
+  // customer may still complete it, so the order must stay payable.
+  if (correlation.attempt) {
+    await recordAttemptPayload(correlation.attempt.id, payload, {
+      piStatus: mapping.providerStatus,
+    });
+  }
+  if (correlation.payment) {
+    await prisma.payment.updateMany({
+      where: { id: correlation.payment.id },
+      data: { xpayPiStatus: mapping.providerStatus },
+    });
+  }
+
+  return { applied: false };
+};
+
+/**
+ * Records the event, then applies it (§5.3 steps 6–8, §7.4).
+ *
+ * Write-then-process, which is race-safe across workers:
+ *  1. INSERT the ledger row — a unique violation means "already accepted", so we
+ *     return immediately. This is the only duplicate defence that survives a
+ *     restart or a second PM2 worker.
+ *  2. Apply the event, then stamp `processedAt`.
+ *  3. On failure the row stays with `processedAt = null`, so the reconciler can
+ *     replay it later — that is our dead-letter queue (§4.4 / G2).
+ */
+export const ingestXPayWebhookEvent = async (
+  payload: XPayWebhookPayload,
+): Promise<{ duplicate: boolean; applied: boolean; eventKey: string }> => {
+  // Correlate first (read-only) so the ledger row carries the order id and the
+  // application step does not repeat the lookup.
+  const correlation = await correlateXPayEvent(payload);
+  const eventKey = buildEventKey(payload);
+
+  let ledgerId: string;
+  try {
+    const created = await prisma.processedWebhookEvent.create({
+      data: {
+        eventKey,
+        providerEventId: extractProviderEventId(payload),
+        provider: 'XPAY',
+        eventType: String(payload.type ?? 'UNKNOWN'),
+        mode: typeof payload.mode === 'string' ? payload.mode : null,
+        xpayPaymentIntentId:
+          typeof payload.payment_intent_id === 'string' ? payload.payment_intent_id : null,
+        orderId: correlation?.order.id ?? null,
+        payload: payload as unknown as Prisma.InputJsonValue,
+        // Reaching here means the signature already verified; stored so an audit
+        // can prove every ledger row passed verification.
+        signatureVerified: true,
+      },
+      select: { id: true },
+    });
+    ledgerId = created.id;
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      return { duplicate: true, applied: false, eventKey };
+    }
+    throw error;
+  }
+
+  try {
+    const result = await dispatchXPayEvent(payload, correlation);
+
+    await prisma.processedWebhookEvent.update({
+      where: { id: ledgerId },
+      data: {
+        processedAt: new Date(),
+        attempts: { increment: 1 },
+        lastAttemptAt: new Date(),
+        lastError: null,
+      },
+    });
+
+    return { duplicate: false, applied: result.applied, eventKey };
+  } catch (error) {
+    // Record why it could not be applied, then rethrow so the caller returns 5xx
+    // and XPay retries — a genuine infrastructure failure is worth a retry.
+    await prisma.processedWebhookEvent
+      .update({
+        where: { id: ledgerId },
+        data: {
+          attempts: { increment: 1 },
+          lastAttemptAt: new Date(),
+          lastError: error instanceof Error ? error.message : String(error),
+        },
+      })
+      .catch(() => undefined);
+
+    throw error;
+  }
+};

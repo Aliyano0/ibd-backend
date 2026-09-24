@@ -1,4 +1,4 @@
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 
 /**
  * Retains the raw request bytes on `req.rawBody` (Spec 041 §7.1 / H1).
@@ -29,3 +29,40 @@ import type { Request, Response } from 'express';
 export const captureRawBody = (req: Request, _res: Response, buf: Buffer): void => {
   req.rawBody = buf;
 };
+
+/**
+ * Rejects an oversized body on a specific route (Spec 041 §5.3 / B6).
+ *
+ * The global JSON parser allows 10 MB, which is fine for receipt uploads and
+ * order payloads but far too generous for a **public, unauthenticated** endpoint
+ * whose documented payload is well under 4 KB. A route-scoped `express.json({
+ * limit })` cannot be used here: the global parser is mounted first and has
+ * already consumed the stream (§7.1), so this middleware is the practical
+ * equivalent.
+ *
+ * Two checks, because each catches what the other misses:
+ *   · `Content-Length` — rejects a large declaration before we do anything else
+ *   · `req.rawBody.length` — the bytes actually received, which still bounds a
+ *     chunked request that declared no length (the global parser remains the
+ *     ultimate memory cap)
+ */
+export const enforceBodySizeLimit =
+  (maxBytes: number) =>
+  (req: Request, res: Response, next: NextFunction): void => {
+    const declared = Number(req.get('content-length') ?? '0');
+    const received = req.rawBody?.length ?? 0;
+
+    const tooLarge =
+      (Number.isFinite(declared) && declared > maxBytes) || received > maxBytes;
+
+    if (tooLarge) {
+      res.status(413).json({
+        success: false,
+        message: 'Payload too large',
+        error: { code: 'PAYLOAD_TOO_LARGE', details: { maxBytes } },
+      });
+      return;
+    }
+
+    next();
+  };
