@@ -368,19 +368,116 @@ describeDb('applySucceededIntent on real rows (spec 041 §6.3)', () => {
     expect((await readOrder(fixture.orderId)).status).toBe('CONFIRMED');
   });
 
-  it('does not resurrect a payment already marked FAILED (documented boundary)', async () => {
-    // A deliberate boundary worth pinning: the fulfilment transition is conditional on
-    // `paymentStatus = PENDING`, so a success arriving for an attempt we already
-    // recorded as failed is not applied. Retrying a payment mints a NEW
-    // PaymentIntent (hence a new attempt row), which is the supported path.
-    const fixture = await createXPayOrder({ paymentStatus: 'FAILED' });
+  it('recovers a success that arrives for an attempt we recorded as failed (FAILED → PAID)', async () => {
+    // XPay guarantees no ordering, so `failed` then `succeeded` for the same
+    // PaymentIntent is expected. The state machine permits FAILED → PAID precisely so
+    // this money is not left unaccounted for — a predicate hardcoded to PENDING meant
+    // the update matched no rows and the payment stayed failed.
+    const fixture = await createXPayOrder({ paymentStatus: 'FAILED', piStatus: 'failed' });
+
+    const result = await applySucceededIntent(await correlate(fixture), successPayload(fixture));
+
+    expect(result.applied).toBe(true);
+    expect(result.reason).toBe('recovered_after_failure');
+    expect(result.recoveredFromFailure).toBe(true);
+
+    const payment = await readPayment(fixture.paymentId);
+    expect(payment.paymentStatus).toBe('PAID');
+    expect(payment.paidAt).not.toBeNull();
+    expect(payment.xpayPiStatus).toBe('succeeded');
+    // A stale failure must not linger on a paid payment.
+    expect(payment.xpayFailureCode).toBeNull();
+    expect(payment.xpayFailureMessage).toBeNull();
+
+    expect((await readOrder(fixture.orderId)).status).toBe('CONFIRMED');
+  });
+});
+
+describe('the retry path that used to charge without fulfilling (spec 041 §9.1)', () => {
+  it('fulfils when a retry succeeds after an earlier decline', async () => {
+    // The real-world sequence, and the highest-value regression test here:
+    //   1. attempt 1 is declined  → payment FAILED, order stays PENDING (§9.1)
+    //   2. the customer retries   → new attempt and PaymentIntent, and note that
+    //                               NOTHING resets paymentStatus back to PENDING
+    //   3. attempt 2 succeeds     → must fulfil
+    // Step 3 previously matched no rows, so the customer was charged and the order was
+    // never fulfilled until a human noticed.
+    const fixture = await createXPayOrder({});
+
+    const declined = await markIntentFailed(await correlate(fixture), failurePayload(fixture));
+    expect(declined.applied).toBe(true);
+    expect((await readPayment(fixture.paymentId)).paymentStatus).toBe('FAILED');
+
+    const retried = await applySucceededIntent(await correlate(fixture), successPayload(fixture));
+
+    expect(retried.applied).toBe(true);
+    expect(retried.recoveredFromFailure).toBe(true);
+    expect((await readPayment(fixture.paymentId)).paymentStatus).toBe('PAID');
+    expect((await readOrder(fixture.orderId)).status).toBe('CONFIRMED');
+  });
+
+  it('still fulfils only once when the recovered success is delivered twice', async () => {
+    const fixture = await createXPayOrder({ paymentStatus: 'FAILED', piStatus: 'failed' });
+    const payload = successPayload(fixture);
+
+    const first = await applySucceededIntent(await correlate(fixture), payload);
+    expect(first.applied).toBe(true);
+
+    // The payment is PAID now, so the second delivery is caught by the A1 guard.
+    const second = await applySucceededIntent(await correlate(fixture), payload);
+    expect(second.applied).toBe(false);
+    expect(second.reason).toBe('already_paid');
+    expect((await readOrder(fixture.orderId)).status).toBe('CONFIRMED');
+  });
+
+  it('keeps a recovered order paid when a late failure follows (A1)', async () => {
+    const fixture = await createXPayOrder({ paymentStatus: 'FAILED', piStatus: 'failed' });
+    await applySucceededIntent(await correlate(fixture), successPayload(fixture));
+
+    const late = await markIntentFailed(await correlate(fixture), failurePayload(fixture));
+
+    expect(late.applied).toBe(false);
+    expect(late.reason).toBe('already_paid');
+    expect((await readPayment(fixture.paymentId)).paymentStatus).toBe('PAID');
+    expect((await readOrder(fixture.orderId)).status).toBe('CONFIRMED');
+  });
+});
+
+describe('review flags survive a previously-failed payment (the flag-drop fix)', () => {
+  it('records AMOUNT_MISMATCH for a failed attempt too, so the refund stays owed', async () => {
+    // Money moved and nothing was fulfilled, so the flag IS the record that we owe a
+    // refund. Gated on 'PENDING', it was silently dropped for an already-FAILED row.
+    const fixture = await createXPayOrder({ paymentStatus: 'FAILED', piStatus: 'failed' });
+
+    const result = await applySucceededIntent(
+      await correlate(fixture),
+      successPayload(fixture, { amount: 1650 }),
+    );
+
+    expect(result.applied).toBe(false);
+    expect(result.reason).toBe('amount_mismatch');
+
+    const payment = await readPayment(fixture.paymentId);
+    expect(payment.xpayReviewFlag).toBe('AMOUNT_MISMATCH');
+    expect(payment.xpayFailureCode).toBe('AMOUNT_MISMATCH');
+  });
+
+  it('records PAID_AFTER_CANCEL for a failed attempt too, so the money stays visible', async () => {
+    const fixture = await createXPayOrder({
+      orderStatus: 'CANCELLED',
+      paymentStatus: 'FAILED',
+      piStatus: 'failed',
+    });
 
     const result = await applySucceededIntent(await correlate(fixture), successPayload(fixture));
 
     expect(result.applied).toBe(false);
-    expect(result.reason).toBe('race_lost');
-    expect((await readPayment(fixture.paymentId)).paymentStatus).toBe('FAILED');
-    expect((await readOrder(fixture.orderId)).status).toBe('PENDING');
+    expect(result.reason).toBe('paid_after_cancel');
+
+    const payment = await readPayment(fixture.paymentId);
+    expect(payment.paymentStatus).toBe('PAID');
+    expect(payment.xpayReviewFlag).toBe('PAID_AFTER_CANCEL');
+    expect((await readOrder(fixture.orderId)).status).toBe('CANCELLED');
   });
 });
 

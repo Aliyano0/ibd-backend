@@ -76,3 +76,35 @@ export const assertTransition = (
 /** The legal next states — useful for diagnostics and for the admin UI. */
 export const nextStatesFor = (status: InternalPaymentStatus): readonly InternalPaymentStatus[] =>
   LEGAL_TRANSITIONS[status];
+
+/**
+ * The statuses that may legally move INTO `to`.
+ *
+ * Callers need this to build the conditional-update predicate that makes a
+ * transition concurrency-safe (`updateMany({ where: { paymentStatus: { in: … } } })`).
+ * Deriving it here means the "which predecessors are allowed" decision has one
+ * source of truth: a hardcoded `paymentStatus: 'PENDING'` at a call site is how the
+ * table and the code drift apart, which is exactly the failure this module exists
+ * to prevent.
+ *
+ * Concrete case: `predecessorsOf('PAID')` is `['PENDING', 'FAILED']`, because a
+ * failed attempt may legitimately be superseded by a verified success.
+ */
+export const predecessorsOf = (to: InternalPaymentStatus): InternalPaymentStatus[] =>
+  (Object.keys(LEGAL_TRANSITIONS) as InternalPaymentStatus[]).filter((from) =>
+    LEGAL_TRANSITIONS[from].includes(to),
+  );
+
+/**
+ * Statuses where the money is not yet accounted for.
+ *
+ * Distinct from {@link predecessorsOf}: this is for writes that annotate a payment
+ * *without* changing its state (e.g. recording an amount-mismatch flag on an
+ * already-FAILED row). Such a write is not a transition, so it must not be gated on
+ * `predecessorsOf('FAILED')` — that would exclude `FAILED` itself and silently drop
+ * the flag, losing the record that a refund is owed. It must still exclude terminal
+ * states, so a concurrent success cannot be overwritten by a stale failure.
+ */
+export const NON_TERMINAL_STATUSES: readonly InternalPaymentStatus[] = (
+  Object.keys(LEGAL_TRANSITIONS) as InternalPaymentStatus[]
+).filter((status) => !isTerminalStatus(status));

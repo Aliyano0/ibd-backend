@@ -27,6 +27,12 @@ import {
   type XPayPaymentMethodConfig,
 } from '@services/xpay.constants.js';
 import { mapPiStatus, mapWebhookStatus } from '@services/xpay.mapper.js';
+import {
+  NON_TERMINAL_STATUSES,
+  assertTransition,
+  predecessorsOf,
+  type InternalPaymentStatus,
+} from '@services/payment.state-machine.js';
 import { ERROR_CODES, HTTP_STATUS } from '@utils/constants.js';
 import { ForbiddenError, InternalServerError, NotFoundError } from '@utils/errors.js';
 import logger from '@utils/logger.js';
@@ -1027,11 +1033,27 @@ export type FulfilmentReason =
   | 'amount_mismatch'
   | 'race_lost'
   | 'no_payment_row'
-  | 'flagged_total_changed';
+  | 'flagged_total_changed'
+  /**
+   * A verified success superseded an attempt we had recorded as failed.
+   *
+   * XPay guarantees no event ordering, so `failed` then `succeeded` for the *same*
+   * PaymentIntent is expected rather than exotic. The state machine allows
+   * `FAILED → PAID` precisely so this money is not left unaccounted for.
+   */
+  | 'recovered_after_failure';
 
 export interface FulfilmentResult {
   applied: boolean;
   reason?: FulfilmentReason | undefined;
+  /**
+   * True when this call marked an already-FAILED payment as paid.
+   *
+   * Orthogonal to `reason`: a recovery can also carry the C4 total-changed flag, and
+   * an operator wants both facts. Reported so an unexpected rate of recoveries is
+   * visible (it means failures and successes are arriving out of order often).
+   */
+  recoveredFromFailure?: boolean | undefined;
 }
 
 /**
@@ -1075,6 +1097,19 @@ export const applySucceededIntent = async (
     return { applied: false, reason: 'already_paid' };
   }
 
+  // A success for a payment we recorded as FAILED is a **recovery**, not a conflict:
+  // XPay guarantees no ordering, so `failed` then `succeeded` for the same
+  // PaymentIntent is expected. The state machine permits FAILED → PAID for exactly
+  // this reason, so ask it rather than restating the rule here (spec §6.6: the table
+  // is the single enforcement point for A1). What must stay unrepresentable is a
+  // terminal payment being moved, which the guard above already returned on.
+  const wasFailed = payment.paymentStatus === 'FAILED';
+  assertTransition(
+    payment.paymentStatus as InternalPaymentStatus,
+    'PAID',
+    'applySucceededIntent: verified provider success',
+  );
+
   // ── X2 — amount + currency, compared against what we ACTUALLY sent ─────────
   const expectedAmount = attempt?.amountSent ?? payment.xpayAmountSent;
   const amountMatches =
@@ -1089,7 +1124,13 @@ export const applySucceededIntent = async (
     // longer have *and* we would still owe the money back.
     await prisma.$transaction([
       prisma.payment.updateMany({
-        where: { id: payment.id, paymentStatus: 'PENDING' },
+        // Annotation-only write: the target state is already `FAILED`, so this is not
+        // a transition and must not be gated on `predecessorsOf('FAILED')` — that
+        // would exclude a payment already marked FAILED and silently drop the flag,
+        // erasing the record that a refund is owed. Non-terminal is the correct
+        // predicate: it still excludes PAID/REFUNDED, so a concurrent success cannot
+        // be overwritten by this stale failure.
+        where: { id: payment.id, paymentStatus: { in: [...NON_TERMINAL_STATUSES] } },
         data: {
           paymentStatus: 'FAILED',
           xpayPiStatus: piStatus,
@@ -1134,7 +1175,12 @@ export const applySucceededIntent = async (
   if (order.status === 'CANCELLED' || order.status === 'REFUNDED') {
     await prisma.$transaction([
       prisma.payment.updateMany({
-        where: { id: payment.id, paymentStatus: 'PENDING' },
+        // A7 IS a real transition into PAID, so the legal predecessors come from the
+        // state machine: PENDING, or FAILED when an earlier attempt was declined and
+        // the customer paid afterwards. Gating on PENDING alone would drop the money
+        // entirely for the FAILED case — the customer would have been charged with no
+        // record of it anywhere.
+        where: { id: payment.id, paymentStatus: { in: [...predecessorsOf('PAID')] } },
         data: {
           paymentStatus: 'PAID',
           paidAt: new Date(),
@@ -1189,7 +1235,11 @@ export const applySucceededIntent = async (
   // ── Conditional transition — the concurrency guard ─────────────────────────
   const applied = await prisma.$transaction(async (tx) => {
     const updated = await tx.payment.updateMany({
-      where: { id: payment.id, paymentStatus: 'PENDING' },
+      // The predicate IS the concurrency guard: two workers applying the same success
+      // both read the pre-state, and only the first update matches. Deriving the
+      // allowed predecessors from the state machine keeps this in step with the
+      // FAILED → PAID recovery path, which a hardcoded 'PENDING' silently excluded.
+      where: { id: payment.id, paymentStatus: { in: [...predecessorsOf('PAID')] } },
       data: {
         paymentStatus: 'PAID',
         paidAt: new Date(),
@@ -1229,11 +1279,36 @@ export const applySucceededIntent = async (
   });
 
   if (!applied) {
-    logger.warn('XPay success event lost the race — already applied elsewhere', {
+    // Someone else moved it between correlation and this update — a duplicate worker,
+    // or the payment reached a terminal state (e.g. refunded) in the same window.
+    // Report the state we actually observe rather than assuming, because the previous
+    // wording ("already applied elsewhere") was also printed when nothing had been
+    // applied at all, which made a genuine gap look like a harmless race.
+    const observed = await prisma.payment
+      .findUnique({ where: { id: payment.id }, select: { paymentStatus: true } })
+      .catch(() => null);
+
+    logger.warn('XPay success event was not applied — payment moved concurrently', {
       orderId: order.id,
       paymentIntentId: attempt?.xpayPaymentIntentId,
+      paymentStatusAtRead: payment.paymentStatus,
+      paymentStatusNow: observed?.paymentStatus ?? 'unreadable',
     });
     return { applied: false, reason: 'race_lost' };
+  }
+
+  if (wasFailed) {
+    // Loud on purpose: this is money we had written off coming back. One recovery is
+    // normal (XPay guarantees no ordering); a pattern means failures and successes are
+    // routinely arriving out of order and the ordering assumptions need revisiting.
+    logger.warn('XPay success superseded a failed attempt — payment recovered and order fulfilled', {
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      paymentIntentId: attempt?.xpayPaymentIntentId,
+      amount: payload.amount,
+      reviewFlag,
+      metric: 'xpay.fulfilment.recovered_after_failure',
+    });
   }
 
   logger.info('XPay payment confirmed and order fulfilled', {
@@ -1242,11 +1317,20 @@ export const applySucceededIntent = async (
     paymentIntentId: attempt?.xpayPaymentIntentId,
     amount: payload.amount,
     reviewFlag,
+    recoveredFromFailure: wasFailed,
   });
 
+  // `flagged_total_changed` wins the single-valued `reason` because it is the
+  // actionable one; the recovery is reported separately so both facts survive.
   return {
     applied: true,
-    reason: reviewFlag === 'ORDER_TOTAL_CHANGED' ? 'flagged_total_changed' : undefined,
+    reason:
+      reviewFlag === 'ORDER_TOTAL_CHANGED'
+        ? 'flagged_total_changed'
+        : wasFailed
+          ? 'recovered_after_failure'
+          : undefined,
+    recoveredFromFailure: wasFailed,
   };
 };
 
@@ -1303,10 +1387,12 @@ export const markIntentFailed = async (
   }
 
   const applied = await prisma.$transaction(async (tx) => {
-    // Conditional on PENDING: a concurrent duplicate — or a late success — cannot
-    // be overwritten by this failure.
+    // Conditional on the legal predecessors of FAILED, per the state machine: PENDING
+    // only. A second failure for an already-failed payment is therefore a no-op rather
+    // than a rewrite — the state is already correct, and the original event's details
+    // are already recorded — while a concurrent success cannot be overwritten.
     const updated = await tx.payment.updateMany({
-      where: { id: payment.id, paymentStatus: 'PENDING' },
+      where: { id: payment.id, paymentStatus: { in: [...predecessorsOf('FAILED')] } },
       data: {
         paymentStatus: 'FAILED',
         xpayPiStatus: providerStatus,

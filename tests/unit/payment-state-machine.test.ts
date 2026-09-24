@@ -9,10 +9,12 @@
 
 import {
   IllegalStateTransitionError,
+  NON_TERMINAL_STATUSES,
   assertTransition,
   canTransition,
   isTerminalStatus,
   nextStatesFor,
+  predecessorsOf,
 } from '@services/payment.state-machine.js';
 import { isSucceeded, mapPiStatus, mapWebhookStatus } from '@services/xpay.mapper.js';
 
@@ -30,6 +32,58 @@ describe('payment.state-machine (spec 041 A1)', () => {
     it('allows a failed attempt to succeed later, as a new attempt', () => {
       expect(canTransition('FAILED', 'PENDING')).toBe(true);
       expect(canTransition('FAILED', 'PAID')).toBe(true);
+    });
+  });
+
+  describe('predecessorsOf — the predicate callers build their conditional UPDATE from', () => {
+    it('reports PENDING and FAILED as the legal predecessors of PAID', () => {
+      // The load-bearing entry: a success may supersede a failed attempt, so a
+      // conditional update gated on 'PENDING' alone would refuse to fulfil a
+      // successful retry — money in, no order. That is the bug this table prevents.
+      expect(predecessorsOf('PAID').sort()).toEqual(['FAILED', 'PENDING']);
+    });
+
+    it('reports only PENDING as the predecessor of FAILED', () => {
+      // PAID → FAILED must never appear here (A1).
+      expect(predecessorsOf('FAILED')).toEqual(['PENDING']);
+    });
+
+    it('reports only PAID as the predecessor of REFUNDED', () => {
+      expect(predecessorsOf('REFUNDED')).toEqual(['PAID']);
+    });
+
+    it('reports FAILED as the only predecessor of PENDING — the retry path', () => {
+      // FAILED → PENDING is what lets a declined attempt return the payment to a
+      // payable state for a retry; PENDING is not reachable from anything else.
+      expect(predecessorsOf('PENDING')).toEqual(['FAILED']);
+    });
+
+    it('stays in step with canTransition for every pair', () => {
+      const statuses = ['PENDING', 'PAID', 'FAILED', 'REFUNDED'] as const;
+      for (const to of statuses) {
+        for (const from of statuses) {
+          expect(predecessorsOf(to).includes(from)).toBe(canTransition(from, to));
+        }
+      }
+    });
+  });
+
+  describe('NON_TERMINAL_STATUSES — for writes that annotate without transitioning', () => {
+    it('is exactly the statuses where money is not yet accounted for', () => {
+      expect([...NON_TERMINAL_STATUSES].sort()).toEqual(['FAILED', 'PENDING']);
+    });
+
+    it('includes FAILED, which is what makes an annotation on a failed payment survive', () => {
+      // Gate an "AMOUNT_MISMATCH" flag on predecessorsOf('FAILED') instead and the flag
+      // is dropped for an already-failed payment, erasing the record that a refund is
+      // owed (money moved, nothing fulfilled).
+      expect(NON_TERMINAL_STATUSES.includes('FAILED')).toBe(true);
+      expect(predecessorsOf('FAILED').includes('FAILED')).toBe(false);
+    });
+
+    it('excludes terminal states, so a stale failure cannot overwrite a concurrent success', () => {
+      expect(NON_TERMINAL_STATUSES.includes('PAID')).toBe(false);
+      expect(NON_TERMINAL_STATUSES.includes('REFUNDED')).toBe(false);
     });
   });
 
