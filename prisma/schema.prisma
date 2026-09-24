@@ -411,6 +411,9 @@ model Order {
   shippingMethod    ShippingMethod? @relation(fields: [shippingMethodId], references: [id])
   user              User?           @relation(fields: [userId], references: [id])
   payment           Payment?
+  /// XPay PaymentIntent history for this order (spec 041). One row per attempt,
+  /// because the embedded flow creates a NEW PaymentIntent on every retry.
+  xpayAttempts      XPayPaymentAttempt[]
 
   @@index([userId])
   @@index([guestEmail])
@@ -449,19 +452,141 @@ model Payment {
   paymentMethod   PaymentMethod
   paymentStatus   PaymentStatus @default(PENDING)
   amount          Decimal       @db.Decimal(10, 2)
-  transactionId   String?       // Reserved for future PAYFAST_ONLINE integration (spec 021)
+  transactionId   String?       // Reserved/unused: online payments store their own ids in the xpay* columns below
   accountUsed     String?       // 'bank' | 'easypaisa' | 'jazzcash' | 'nayapay'
   receiptPublicId String?       // Cloudinary public ID (authenticated asset)
   verifiedAt      DateTime?
   verifiedBy      String?       // Admin user ID (audit trail)
   rejectedReason  String?       @db.Text
   paidAt          DateTime?
+  // ── XPay (spec 041 §4.2). Null for COD / bank-transfer orders. ───────────────
+  /// XPay PaymentIntent id (xpay_pi_...). Holds the CURRENT (latest) attempt.
+  /// Deliberately NOT @unique: the embedded flow mints a new PaymentIntent on
+  /// every retry, so uniqueness lives on XPayPaymentAttempt.xpayPaymentIntentId
+  /// and this column is a pointer to the newest one.
+  xpayPaymentIntentId    String?
+  /// pi_status exactly as XPay returns it — requires_payment_method |
+  /// requires_action | requires_capture | succeeded. Stored raw (never
+  /// translated) so a provider status change is diagnosable from our own data.
+  xpayPiStatus           String?
+  /// The payment_method_types value we sent ('card' | 'jazzcash-wallet' | ...)
+  xpayPaymentMethod      String?
+  /// The `amount` we actually transmitted (PKR, §2.3). The webhook amount check
+  /// compares against THIS rather than recomputing from the order, which removes
+  /// any race with order edits and makes unit/rounding mistakes visible.
+  xpayAmountSent         Int?
+  /// Retained when a fractional order total was rounded up (§2.3). Null when the
+  /// total was already a whole number of rupees.
+  xpayRoundingAdjustment Decimal?  @db.Decimal(10, 2)
+  /// transaction_details._id from the verified webhook
+  xpayTransactionId      String?
+  /// transaction_details.status from the webhook (e.g. CAPTURED)
+  xpayTransactionStatus  String?
+  xpayFailureCode        String?
+  xpayFailureMessage     String?   @db.Text
+  /// XPay customer id when the response/webhook provides one
+  xpayCustomerId         String?
+  /// Number of PaymentIntents created for this order (B1 carding-defence cap)
+  xpayAttemptCount       Int       @default(0)
+  /// B2 — short-TTL in-flight lock so a double-click, a retried request or a
+  /// second tab cannot create a second PaymentIntent (server-side mutex; no Redis)
+  xpayIntentLockedAt     DateTime?
+  /// Set by the fulfilment guards for human review:
+  /// 'AMOUNT_MISMATCH' | 'PAID_AFTER_CANCEL' | 'ORDER_TOTAL_CHANGED'
+  xpayReviewFlag         String?
+
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
   order           Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  xpayAttempts    XPayPaymentAttempt[]
 
   @@index([orderId])
+  @@index([paymentStatus])
+  @@index([xpayPaymentIntentId])
   @@map("payments")
+}
+
+/// One row per XPay PaymentIntent created for an order (spec 041 §4.3).
+/// Gives us attempt history for retries, the amount sent per attempt, and the
+/// last raw webhook payload for audit/replay when notifications arrive out of
+/// order — XPay's retry timing and event ordering are explicitly undefined.
+model XPayPaymentAttempt {
+  id                  String   @id @default(cuid())
+  orderId             String
+  paymentId           String
+  /// xpay_pi_... — unique per attempt; the key the webhook correlates on
+  xpayPaymentIntentId String   @unique
+  /// payment_method_types sent for this attempt
+  paymentMethod       String
+  /// Amount sent (PKR per §2.3) and the currency used
+  amountSent          Int
+  currency            String   @default("PKR")
+  /// pi_status from the create response, updated by webhook/retrieve reconciliation
+  piStatus            String
+  /// Latest verified webhook payload for this attempt (raw, for support/audit)
+  lastWebhookPayload  Json?
+  lastWebhookAt       DateTime?
+  /// transaction_details ids/status captured from the webhook
+  transactionId       String?
+  transactionStatus   String?
+  failureCode         String?
+  failureMessage      String?  @db.Text
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([paymentId])
+  @@index([piStatus])
+  @@map("xpay_payment_attempts")
+}
+
+/// Provider-agnostic webhook idempotency ledger (spec 041 §4.4).
+/// XPay requires merchants to "prevent a repeated notification from repeating the
+/// same business action", and its retry timing/ordering are undefined — so a
+/// duplicate PAYMENT_INTENT_NOTIFICATION must never re-fulfil, re-restock or
+/// re-email an order. Durable state, not an in-memory flag.
+model ProcessedWebhookEvent {
+  id                  String   @id @default(cuid())
+  /// Dedupe key. XPay may omit an event id, so the key is composed when absent:
+  /// the provider's event id when present, otherwise a deterministic hash of
+  /// (type + payment_intent_id + status + refund_id + transaction id). A status
+  /// TRANSITION therefore produces a different key and is still applied.
+  eventKey            String   @unique
+  /// The provider-supplied event id, when one is provided
+  providerEventId     String?
+  provider            String   @default("XPAY")
+  /// e.g. 'PAYMENT_INTENT_NOTIFICATION'
+  eventType           String
+  /// test | live (from payload.mode) — must match our configured environment
+  mode                String?
+  xpayPaymentIntentId String?
+  orderId             String?
+  /// Raw payload for audit/replay. Retained 90 days (cleanup job, §8.3).
+  payload             Json?
+  receivedAt          DateTime @default(now())
+  /// Set when handling completed successfully; null = accepted but not yet applied
+  processedAt         DateTime?
+  /// Always true in practice (an unverified event is rejected before insert).
+  /// Stored so an audit can prove every ledger row passed verification.
+  signatureVerified   Boolean  @default(true)
+  /// How many times the reconciler has attempted to apply this event.
+  /// attempts > 0 with processedAt = null IS our dead-letter queue (§8.3).
+  attempts            Int      @default(0)
+  lastAttemptAt       DateTime?
+  /// Why the last application attempt failed — makes a stuck row diagnosable and
+  /// alertable instead of silently lost.
+  lastError           String?  @db.Text
+
+  @@index([provider, receivedAt])
+  @@index([eventType])
+  @@index([orderId])
+  @@index([xpayPaymentIntentId])
+  /// Powers the "stuck events" alert and the dead-letter view in the daily report
+  @@index([processedAt, attempts])
+  @@map("processed_webhook_events")
 }
 
 model Invoice {
@@ -568,7 +693,9 @@ enum OrderStatus {
 enum PaymentMethod {
   COD
   BANK_TRANSFER
-  PAYFAST_ONLINE
+  /// Renamed from PAYFAST_ONLINE (spec 041 §4.1). PayFast was never implemented,
+  /// so the reserved value was renamed in place rather than left dead.
+  XPAY_ONLINE
 }
 
 enum PaymentStatus {
@@ -595,6 +722,13 @@ enum EmailType {
   PAYMENT_APPROVED
   PAYMENT_REJECTED
   ABANDONED_CART
+  /// Spec 041 — XPay: the attempt failed (declined, timed out, or the gateway
+  /// could not be reached). Sent only when the outcome is known, never while a
+  /// payment is still being confirmed.
+  PAYMENT_FAILED
+  /// Spec 041 — XPay: the order was abandoned before payment completed and the
+  /// hold has been released. Links to "complete payment", not "start over".
+  PAYMENT_EXPIRED
 }
 
 enum EmailStatus {
