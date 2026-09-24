@@ -135,4 +135,77 @@ describe('logger credential redaction (spec 041 A3 enforcement #2)', () => {
 
     expect(readAllLogs()).not.toContain(interpolated);
   }, 10_000);
+
+  describe('customer PII (spec 041 §7.7)', () => {
+    const EMAIL = 'ayesha.khan+books@example.com';
+    const INTL_PHONE = '+923001234567';
+    const LOCAL_PHONE = '0300-1234567';
+
+    it('scrubs PII keys, covering guestEmail/guestPhone/emailAddress', async () => {
+      const logger = (await import('@utils/logger.js')).default;
+
+      logger.error('pii-keys', {
+        email: EMAIL,
+        guestEmail: EMAIL,
+        emailAddress: EMAIL,
+        phone: INTL_PHONE,
+        guestPhone: INTL_PHONE,
+        phoneNumber: LOCAL_PHONE,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+
+      const content = readAllLogs();
+      expect(content).not.toContain(EMAIL);
+      expect(content).not.toContain(INTL_PHONE);
+      expect(content).not.toContain(LOCAL_PHONE.replace('-', ''));
+    }, 10_000);
+
+    it('scrubs PII interpolated into a message, where no key exists', async () => {
+      const logger = (await import('@utils/logger.js')).default;
+
+      // Shaped like the real call site in brevo.service.ts
+      // ("Email to ${to} failed but operation will continue"), which key-matching
+      // cannot reach because the address is already inside the string.
+      logger.warn(`Email to ${EMAIL} failed but operation will continue`);
+      logger.warn(`Call the customer back on ${INTL_PHONE} about ${LOCAL_PHONE}`);
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+
+      const content = readAllLogs();
+      expect(content).not.toContain(EMAIL);
+      expect(content).not.toContain(INTL_PHONE);
+      expect(content).not.toContain('0300-1234567');
+    }, 10_000);
+
+    it('keeps the diagnostics that make a payment failure debuggable', async () => {
+      const logger = (await import('@utils/logger.js')).default;
+
+      // Negative controls. The phone patterns deliberately require a leading `+`
+      // or the local 03xx shape, so ordinary long identifiers survive. If this
+      // test starts failing, someone has broadened phone matching into a generic
+      // digit-run rule — which would redact order numbers and transaction ids.
+      const PI_ID = 'xpay_pi_9f3c1a77b2e4';
+      const ORDER_NUMBER = 'IBD-2026-1234567';
+      const CUID = 'cm5x8z9a10000abcd1234efgh';
+      const TXN_ID = '1234567890123'; // 13-digit provider transaction id
+      const AMOUNT = '1649';
+
+      logger.error('identifiers', {
+        paymentIntentId: PI_ID,
+        orderNumber: ORDER_NUMBER,
+        id: CUID,
+        transactionId: TXN_ID,
+        amountSent: AMOUNT,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+
+      const content = readAllLogs();
+      expect(content).toContain(PI_ID);
+      expect(content).toContain(ORDER_NUMBER);
+      expect(content).toContain(CUID);
+      expect(content).toContain(TXN_ID);
+      // File transports serialise with `winston.format.json()` — compact, i.e.
+      // `"amountSent":"1649"`. (The console format is the pretty-printed one.)
+      expect(content).toContain(`"amountSent":"${AMOUNT}"`);
+    }, 10_000);
+  });
 });

@@ -1863,11 +1863,22 @@ Pre-work for the XPay payment gateway (spec 041). Three of these closed **pre-ex
 
 **Logger credential scrub repaired (found while validating A3).** `src/utils/logger.ts` normalises a key (stripping non-alphanumerics) before matching it against the sensitive-key pattern. Previously the pattern's `api_?key` alternative accepted only an *underscore*, so **`x-api-key`** — exactly how axios stores request headers in `error.config.headers` — matched nothing and the API key was written to the log files in plaintext, while the neighbouring `x-signature` was correctly scrubbed. A test writing to a temp log directory and asserting on the real file contents now guards it (`tests/unit/logger-redaction.test.ts`).
 
-The scrub also covers shapes that key-matching cannot see: `req.rawHeaders` (a flat alternating name/value array) and `[{ name, value }]` pair arrays — both verified leaking before the fix — plus a **value-shape** rule for the documented `xpay_sk_…` key prefix, so a key interpolated into a bare message string is scrubbed even when no key name is involved.
+The scrub also covers shapes that key-matching cannot see: `req.rawHeaders` (a flat alternating name/value array) and `[{ name, value }]` pair arrays — both verified leaking before the fix — plus **value-shape** rules for the documented `xpay_sk_…` key prefix and for **customer email addresses and phone numbers**. The value rules matter because the real call sites interpolate the address into the message (`"Email to ${to} failed"`), leaving no key for key-matching to see.
 
-> Layering note: the logger scrub is the *backstop*, not the fix. The load-bearing protection for gateway errors is `xpaySanitizeError()`, an allow-list applied where the axios error is caught, so a raw error is never logged or stored at all. The logger layer exists so that a careless `logger.error('…', { error })` anywhere in the codebase still cannot persist a credential.
+State, and its bounds:
+
+| Data | Redacted? |
+|------|-----------|
+| Gateway credentials — `x-api-key`, `x-signature`, `clientSecret`, `encryptionKey`, bearer/JWT/connection strings | ✅ keys, headers and values |
+| Customer email — `email`, `guestEmail`, `emailAddress`, or bare in a message/array | ✅ keys and values |
+| Customer phone — `phone`, `guestPhone`, `phoneNumber`, international (`+…`) and local `03xx…` forms | ✅ keys and values |
+| Order numbers, PaymentIntent ids, transaction ids, amounts, cuids | ❌ **deliberately left readable** — these are the diagnostics that make a payment failure debuggable, so phone matching requires a leading `+` or the `03xx` shape rather than any long digit run |
+| The five `console.*` calls in `registrationTracking.middleware.ts` | ❌ bypass the logger (and therefore all redaction) entirely |
+| Anything a dependency writes to stdout or its own file | ❌ outside our logging path |
+
+> Layering note: the logger scrub is the *backstop*, not the fix. The load-bearing protection for gateway errors is `xpaySanitizeError()`, an allow-list applied where the axios error is caught, so a raw error is never logged or stored at all. The logger layer exists so that a careless `logger.error('…', { error })` anywhere in the codebase still cannot persist a credential or a customer's contact details.
 >
-> **Known limits of this layer (not covered):** customer PII is not "secret"-shaped, so the logger does not redact it — several pre-existing call sites log recipient email addresses (`brevo.service.ts`, `webhook.controller.ts`). The five `console.*` calls in `registrationTracking.middleware.ts` bypass the logger (and therefore all redaction) entirely. And `http.log`/`warn.log` are level *thresholds*, so an error-level message is written to four files rather than one.
+> `http.log` and `warn.log` are level *thresholds*, not level-exact, so an error-level message is written to four files rather than one — which multiplies both retention and the impact of any future leak.
 
 **New tests:** `tests/unit/raw-body.middleware.test.ts` (H1), `tests/unit/csrf.middleware.test.ts` (H2, M3), `tests/unit/log-redaction.test.ts` (M1) — 24 cases, all passing; `npm run type-check` clean.
 

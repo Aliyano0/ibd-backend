@@ -66,7 +66,7 @@ const pktTimestamp = winston.format((info) => {
 const REDACTED = '[REDACTED]';
 
 /**
- * Credential-shaped key names.
+ * Credential-shaped **and personal-data** key names.
  *
  * Keys are **normalised first** (non-alphanumerics stripped) because HTTP header
  * names are hyphenated. The previous pattern's `api_?key` alternative allowed
@@ -76,11 +76,19 @@ const REDACTED = '[REDACTED]';
  * looked like a working scrub. Normalising makes `x-api-key`, `x_api_key`,
  * `X-Api-Key` and `apiKey` all match one rule.
  *
+ * `email` and `phone` are here for a different reason: they are not secrets, they
+ * are **personal data**. Customer names, emails and phone numbers travel through
+ * this system by design (guest checkout, and the PaymentIntent payload requires
+ * all three), so any container of that data passing through a log call must be
+ * masked. Substring matching also covers `guestEmail`, `emailAddress`,
+ * `phoneNumber` and `guestPhone` without extra entries.
+ *
  * The match stays deliberately broad: over-redacting costs a debugger one
- * lookup, under-redacting persists a credential to disk.
+ * lookup, under-redacting persists a credential or a customer's contact details
+ * to disk — and log files are the least-guarded artefact in most stacks.
  */
 const SENSITIVE_KEY =
-  /(auth|secret|password|passwd|token|cookie|credential|apikey|signature|databaseurl|directurl|dsn)/i;
+  /(auth|secret|password|passwd|token|cookie|credential|apikey|signature|databaseurl|directurl|dsn|email|phone)/i;
 
 /** Normalise before testing — see the note on SENSITIVE_KEY. */
 const isSensitiveKey = (key: string): boolean => SENSITIVE_KEY.test(key.replace(/[^a-z0-9]/gi, ''));
@@ -103,7 +111,14 @@ const isNameValuePair = (item: unknown): boolean =>
   typeof (item as { name?: unknown }).name === 'string' &&
   Object.prototype.hasOwnProperty.call(item, 'value');
 
-/** Value shapes that are credentials even under an innocuous key */
+/**
+ * Value shapes that are credentials **or personal data** even under an
+ * innocuous key — or inside a bare message string, where there is no key at all.
+ *
+ * The email/phone entries exist because the key rule cannot reach
+ * `` logger.warn(`Email to ${to} failed`) `` (the address is already part of the
+ * message by the time we see it) or a bare `['x@y.com']` array element.
+ */
 const SECRET_PATTERNS: RegExp[] = [
   /\b\d{9,}:[A-Za-z0-9_-]{16,}\b/g, // provider key:secret (Cloudinary, S3, …)
   /\bBearer\s+[A-Za-z0-9._~+/-]{10,}=*/gi, // bearer tokens
@@ -114,6 +129,16 @@ const SECRET_PATTERNS: RegExp[] = [
   // message string, or logged as an array element. Ids (`xpay_pi_…`) are left
   // alone — they are needed for debugging and are not credentials.
   /\bxpay_sk_[A-Za-z0-9_-]{4,}/gi,
+  // Customer email addresses (personal data — spec 041 §7.7).
+  /[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g,
+  // Phone numbers, matched in the two unambiguous directions only:
+  //   · international form, which requires an explicit leading +
+  //   · the local Pakistani mobile form, 03xx followed by 7 digits
+  // Deliberately NOT a generic "long digit run": that would redact order
+  // numbers, transaction ids and timestamps, destroying the diagnostics that
+  // make payment failures debuggable.
+  /\+\d[\d\s()-]{7,}\d/g,
+  /\b03\d{2}[\s-]?\d{7}\b/g,
 ];
 
 const redactString = (value: string): string => {
