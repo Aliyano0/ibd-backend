@@ -1366,11 +1366,14 @@ All features are documented in the `specs/` directory:
     - Enum alignment: existing `BANK_TRANSFER` activated; dormant `ONLINE` renamed `PAYFAST_ONLINE` for future PayFast (spec 021); new `PAYMENT_REJECTED` order status; `Payment` model extended (accountUsed, receiptPublicId, verifiedAt/By, rejectedReason), `bankTransferProof` dropped
     - **Migration note**: migration history was baselined (`0_baseline`) — production deploy requires `migrate resolve --applied 0_baseline` + stale `_prisma_migrations` cleanup before `migrate deploy` (details in specs/023-progress.md)
 
-18. 🚧 **XPay Payment Gateway** — `specs/041-xpay-payment-gateway.md` *(in progress — Phase 0 complete)*
+18. 🚧 **XPay Payment Gateway** — `specs/041-xpay-payment-gateway.md` *(in progress — Phases 0–2 complete)*
     - **Embedded (onsite) checkout**: XPay Element (by PostEX / XStak) renders the payment fields inside our own checkout. There is **no redirect and no return page**; supersedes the PayFast plans (specs 021 / frontend 037, never implemented)
     - Server-side PaymentIntent creation with `x-api-key` / `x-account-id` / `x-signature` (HMAC-SHA256 over the serialized body); webhook `PAYMENT_INTENT_NOTIFICATION` verified against its own HMAC secret
     - MVP payment methods: **Card + JazzCash** (easypaisa, wallets, BNPL and Raast are additive later)
-    - **Phase 0 (prerequisites & security hardening) is complete** — see *Security → Security Hardening (Spec 041 Phase 0)* below. Data layer, client, API, webhook and reconciliation phases remain
+    - **Phase 0 (prerequisites & security hardening)** — see *Security → Security Hardening (Spec 041 Phase 0)*
+    - **Phase 1 (data layer)** — `XPAY_ONLINE` replaces the unused `PAYFAST_ONLINE`; `Payment` gains 13 additive `xpay*` columns; new `XPayPaymentAttempt` (one row per PaymentIntent — the webhook correlation key) and `ProcessedWebhookEvent` (idempotency ledger, which also serves as the dead-letter queue). Hand-edited migration avoids a Postgres type-recreation lock
+    - **Phase 2 (client & cryptography)** — `src/config/xpay.ts` (mode-selected credentials, fail-fast boot validation, test/live pairing check), `xpay.constants.ts` (method registry with `integrationMode`, PI statuses, ceiling-rounding `toXPayAmount`), `xpay-signature.service.ts` (sign + verify, timing-safe, hex-case normalised), `xpay.client.ts` (serialize-once-sign-once POST, retrying GET, breaker, granular provider-error mapping, credential-leak guard), `utils/circuit-breaker.ts`, `utils/payment-errors.ts`
+    - Remaining: intent/status endpoints, webhook receiver + fulfilment guards, reconciliation jobs, frontend, sandbox E2E
 
 ---
 

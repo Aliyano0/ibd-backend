@@ -41,7 +41,19 @@ module.exports = {
     // failed with "Cannot find module '@jobs/index.js' from 'src/app.ts'".
     '^@jobs/(.*)\\.js$': '<rootDir>/src/jobs/$1',
     '^@jobs/(.*)$': '<rootDir>/src/jobs/$1',
-    '^@/(.*)$': '<rootDir>/src/$1',
+    // tsconfig.json declares `"@/*": ["./*"]` — repo-root relative — and the code
+    // reflects that: four test files import `@/src/app.js` and four src files
+    // import `@/src/types/...`. This entry previously mapped `@/(.*)` to
+    // `<rootDir>/src/$1`, so `@/src/app.js` resolved to `src/src/app.js` and
+    // those suites could not even load ("Configuration error: Could not locate
+    // module @/src/app.js"). Anchoring on the repo root matches tsconfig.
+    //
+    // The `.js`-suffixed variant must come FIRST, exactly as every other alias
+    // here does: consuming the extension leaves an extension-less path, which
+    // jest then resolves to the real `.ts` file. Without it the mapped path ends
+    // in a literal `.js` that does not exist on disk.
+    '^@/(.*)\\.js$': '<rootDir>/$1',
+    '^@/(.*)$': '<rootDir>/$1',
   },
   setupFilesAfterEnv: ['<rootDir>/tests/setup.ts'],
   verbose: true,
