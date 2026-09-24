@@ -7,7 +7,32 @@ import { ForbiddenError } from '@utils/errors.js';
 // ============================================
 
 const CSRF_TOKEN_LENGTH = 32;
-const CSRF_SECRET = process.env.CSRF_SECRET || 'your-csrf-secret-change-in-production';
+const MIN_CSRF_SECRET_LENGTH = 32;
+
+/**
+ * H2 (Spec 041 §7.2) — fail fast; never fall back to a shared literal.
+ *
+ * This previously read `process.env.CSRF_SECRET || 'your-csrf-secret-change-in-
+ * production'`. That literal is public (it lives in this repository), so any
+ * deploy where `CSRF_SECRET` was missing would sign every guest-checkout token
+ * with a known value — making CSRF universally forgeable. The blast radius is
+ * not theoretical: forged guest orders, forged receipt uploads, and (once XPay
+ * lands) forged PaymentIntent creation against our merchant account.
+ *
+ * A crash at boot is the safe failure mode: the secret is configured in local
+ * and production, so this can only fire on a genuine misconfiguration — exactly
+ * when we want the deploy to fail loudly instead of quietly serving a checkout
+ * that any attacker can forge.
+ */
+const CSRF_SECRET = process.env.CSRF_SECRET;
+
+if (!CSRF_SECRET || CSRF_SECRET.length < MIN_CSRF_SECRET_LENGTH) {
+  throw new Error(
+    'CRITICAL SECURITY ERROR: CSRF_SECRET must be set and at least ' +
+      `${MIN_CSRF_SECRET_LENGTH} characters long. ` +
+      'Application cannot start without a secure CSRF secret.',
+  );
+}
 
 /**
  * Generate a CSRF token
@@ -30,6 +55,16 @@ const signToken = (token: string): string => {
  */
 const verifyToken = (token: string, signature: string): boolean => {
   const expectedSignature = signToken(token);
+
+  // M3 (Spec 041 §7.2): `timingSafeEqual` throws RangeError when the buffers
+  // differ in length, so a truncated/garbage signature produced a 500 instead
+  // of a clean 403 — and the thrown-vs-returned difference acted as a length
+  // oracle for the expected signature. Reject mismatched lengths first; the
+  // comparison itself stays constant-time for equal lengths.
+  if (signature.length !== expectedSignature.length) {
+    return false;
+  }
+
   return crypto.timingSafeEqual(
     Buffer.from(signature),
     Buffer.from(expectedSignature)

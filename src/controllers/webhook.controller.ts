@@ -14,11 +14,21 @@ const BREVO_WEBHOOK_SECRET = process.env.BREVO_WEBHOOK_SECRET || '';
 /**
  * Verify Brevo webhook token authentication
  * Brevo sends token as: Authorization: Bearer <token>
+ *
+ * H3 (Spec 041 §7.3) — this fails **closed** when the secret is absent. It
+ * previously logged a warning and `return true`, i.e. accepted unauthenticated
+ * webhooks. That is degrading for email open/click tracking and unacceptable the
+ * moment the same shape is copied for a *payment* webhook, where anyone who
+ * discovers the URL could mark orders as paid. The secret is configured in local
+ * and production, so this branch only fires on a genuine misconfiguration —
+ * which should be loud, not swallowed.
  */
 const verifyBrevoToken = (authHeader: string | undefined): boolean => {
   if (!BREVO_WEBHOOK_SECRET) {
-    logger.warn('BREVO_WEBHOOK_SECRET not configured, skipping token verification');
-    return true; // Allow in development if not configured
+    logger.error(
+      'BREVO_WEBHOOK_SECRET is not configured — rejecting Brevo webhook (fail-closed)',
+    );
+    return false;
   }
 
   if (!authHeader) {
@@ -100,7 +110,13 @@ export const handleBrevoWebhook = async (req: Request, res: Response) => {
     const { event, email, 'message-id': messageId, ts, reason } = req.body;
 
     if (!event || !messageId) {
-      logger.warn('Invalid Brevo webhook payload', { body: req.body });
+      // Log the shape, not the payload: an invalid webhook body is
+      // attacker-controlled and may carry arbitrary content (M1 / §7.7).
+      logger.warn('Invalid Brevo webhook payload', {
+        bodyKeys: Object.keys(req.body ?? {}),
+        hasEvent: !!event,
+        hasMessageId: !!messageId,
+      });
       return res.status(400).json({
         success: false,
         message: 'Invalid payload',

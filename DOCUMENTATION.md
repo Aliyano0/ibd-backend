@@ -1,7 +1,7 @@
 # Iqbal Book Depot - Backend Documentation
 
-**Version:** 1.1.0
-**Last Updated:** September 14, 2026
+**Version:** 1.2.0
+**Last Updated:** September 24, 2026
 **Status:** Production Ready
 
 ---
@@ -219,6 +219,14 @@ ibd-backend/
    NODE_ENV="development"
    FRONTEND_URL="http://localhost:3000"
    LOG_LEVEL="info"
+
+   # CSRF — REQUIRED at boot (min 32 chars). Signs guest-checkout tokens.
+   # The app refuses to start without it; there is no fallback secret.
+   CSRF_SECRET="your-csrf-secret-min-32-characters"
+
+   # Scheduled jobs (abandoned-cart emails, cleanup, payment reconciliation)
+   # Set to "false" to run the API without in-process cron jobs
+   JOBS_ENABLED="true"
    ```
 
 4. **Run database migrations**
@@ -1358,6 +1366,12 @@ All features are documented in the `specs/` directory:
     - Enum alignment: existing `BANK_TRANSFER` activated; dormant `ONLINE` renamed `PAYFAST_ONLINE` for future PayFast (spec 021); new `PAYMENT_REJECTED` order status; `Payment` model extended (accountUsed, receiptPublicId, verifiedAt/By, rejectedReason), `bankTransferProof` dropped
     - **Migration note**: migration history was baselined (`0_baseline`) — production deploy requires `migrate resolve --applied 0_baseline` + stale `_prisma_migrations` cleanup before `migrate deploy` (details in specs/023-progress.md)
 
+18. 🚧 **XPay Payment Gateway** — `specs/041-xpay-payment-gateway.md` *(in progress — Phase 0 complete)*
+    - **Embedded (onsite) checkout**: XPay Element (by PostEX / XStak) renders the payment fields inside our own checkout. There is **no redirect and no return page**; supersedes the PayFast plans (specs 021 / frontend 037, never implemented)
+    - Server-side PaymentIntent creation with `x-api-key` / `x-account-id` / `x-signature` (HMAC-SHA256 over the serialized body); webhook `PAYMENT_INTENT_NOTIFICATION` verified against its own HMAC secret
+    - MVP payment methods: **Card + JazzCash** (easypaisa, wallets, BNPL and Raast are additive later)
+    - **Phase 0 (prerequisites & security hardening) is complete** — see *Security → Security Hardening (Spec 041 Phase 0)* below. Data layer, client, API, webhook and reconciliation phases remain
+
 ---
 
 ## Performance & Optimization
@@ -1829,6 +1843,24 @@ curl http://localhost:5000/api/v1/cart \
    - `LOG_FILE_PATH` - Log directory path (default: ./logs)
    
    **Configuration**: See `src/utils/logger.ts` for Winston logger setup
+
+### Security Hardening (Spec 041 Phase 0) — September 24, 2026
+
+Pre-work for the XPay payment gateway (spec 041). Three of these closed **pre-existing** issues that were latent for the current payment methods and would have become actively dangerous once an online gateway handled money — e.g. a webhook that accepts unauthenticated requests can mark orders as paid.
+
+| ID | Fix | Before | After |
+|----|-----|--------|-------|
+| **H1** | Raw request body capture (`src/middleware/raw-body.middleware.ts`, wired in `src/app.ts`) | `express.json()` consumed the stream and discarded the raw bytes, so a webhook signature could only be verified against a *re-serialization* of the parsed object — which breaks whenever key order, spacing or unicode escaping differs | `req.rawBody` holds the exact bytes received, so HMACs are checked against what was actually sent. Captured in the parser's `verify` hook (single parser, no ordering trap) |
+| **H2** | Removed the hard-coded CSRF secret fallback | `CSRF_SECRET ‖ 'your-csrf-secret-change-in-production'` — a **public** literal, so any deploy with the env var missing would sign every guest-checkout token with a known value, making CSRF universally forgeable | The app **refuses to boot** unless `CSRF_SECRET` is set and ≥ 32 chars |
+| **H3** | Webhook verification now fails **closed** | `BREVO_WEBHOOK_SECRET` unset ⇒ log a warning and `return true`, i.e. accept unauthenticated webhooks | Missing secret ⇒ `401` + error log. The same pattern is specified for the XPay webhook (missing secret ⇒ `503`, process nothing) |
+| **M1** | Log redaction at the request boundary (`src/utils/log-redaction.ts`) | `error.middleware.ts` logged `req.body` verbatim, writing guest customer names, emails, phones and receipt tokens into the log files; the Brevo handler logged whole invalid payloads | Allow-listed projection: credential keys **and PII, card-data and signature fields** are replaced with `[REDACTED]` while the payload shape stays debuggable. Depth/size caps prevent log flooding. Complements the existing credential scrub in `src/utils/logger.ts` |
+| **M3** | Length guard before `timingSafeEqual` | A truncated or malformed CSRF signature made `timingSafeEqual` throw `RangeError` ⇒ **500** instead of 403, and the thrown-vs-returned difference acted as a length oracle | Mismatched lengths return `false` ⇒ a consistent `403`; the comparison stays constant-time for equal lengths |
+
+**Test infrastructure fix (prerequisite):** `jest.config.cjs` was missing the `@jobs/*` path alias that `tsconfig.json` declares and `src/app.ts` imports, so **every** suite that loaded the app failed with `Cannot find module '@jobs/index.js'`. Added the alias — 5 previously unrunnable suites now execute.
+
+**New tests:** `tests/unit/raw-body.middleware.test.ts` (H1), `tests/unit/csrf.middleware.test.ts` (H2, M3), `tests/unit/log-redaction.test.ts` (M1) — 24 cases, all passing; `npm run type-check` clean.
+
+> Note: the DB-backed suites (`tests/unit/category.test.ts`, `variant*.test.ts`) still fail locally with `401` because their `beforeAll` needs a reachable PostgreSQL instance (`DATABASE_URL`). That is an environment requirement, not a code defect — they pass it once the test database exists.
 
 ### Security Best Practices
 

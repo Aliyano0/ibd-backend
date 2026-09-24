@@ -36,6 +36,11 @@ module.exports = {
     '^@types/(.*)$': '<rootDir>/src/types/$1',
     '^@validators/(.*)\\.js$': '<rootDir>/src/validators/$1',
     '^@validators/(.*)$': '<rootDir>/src/validators/$1',
+    // `@jobs` is declared in tsconfig.json (`@jobs/*` → `./src/jobs/*`) and used by
+    // src/app.ts, but was missing here — so every suite that imported the app
+    // failed with "Cannot find module '@jobs/index.js' from 'src/app.ts'".
+    '^@jobs/(.*)\\.js$': '<rootDir>/src/jobs/$1',
+    '^@jobs/(.*)$': '<rootDir>/src/jobs/$1',
     '^@/(.*)$': '<rootDir>/src/$1',
   },
   setupFilesAfterEnv: ['<rootDir>/tests/setup.ts'],

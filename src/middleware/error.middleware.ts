@@ -3,6 +3,7 @@ import { ApiError } from '@utils/errors.js';
 import { sendError } from '@utils/response.js';
 import { HTTP_STATUS, ERROR_CODES } from '@utils/constants.js';
 import logger from '@utils/logger.js';
+import { redactForLogs } from '@utils/log-redaction.js';
 import type { PrismaClientKnownRequestError, ZodError, ZodIssue, FormattedZodError } from '../types/common.js';
 
 /**
@@ -15,13 +16,23 @@ export const errorHandler = (
   res: Response,
   _next: NextFunction,
 ): void => {
-  // Log error
+  // Log error.
+  //
+  // M1 (Spec 041 §7.7): `req.body` used to be logged verbatim, which wrote
+  // guest-checkout details (name, email, phone, and bank-transfer receipt tokens)
+  // into the log files. The PaymentIntent payload carries the same customer PII
+  // by design, so the exposure would have grown with this feature.
+  // `redactForLogs` keeps the shape useful for debugging while masking PII and
+  // credential keys. Auth/XSRF headers are never logged by this handler at all,
+  // so they cannot leak here.
   logger.error('Error occurred:', {
+    requestId: req.id,
     error: err.message,
     stack: err.stack,
     path: req.path,
     method: req.method,
-    body: req.body,
+    body: redactForLogs(req.body),
+    query: redactForLogs(req.query),
   });
 
   // Handle known ApiError

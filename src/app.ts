@@ -12,6 +12,7 @@ import {
   errorRequestLogger,
 } from '@middleware/logging.middleware.js';
 import { apiRateLimiter } from '@middleware/rateLimit.middleware.js';
+import { captureRawBody } from '@middleware/raw-body.middleware.js';
 import { APP_CONFIG } from '@utils/constants.js';
 import healthRoutes from '@routes/health.routes.js';
 import authRoutes from '@routes/auth.routes.js';
@@ -70,8 +71,13 @@ export const createApp = (): Express => {
   };
   app.use(cors(corsOptions));
 
-  // Body parsing middleware
-  app.use(express.json({ limit: '10mb' }));
+  // Body parsing middleware.
+  //
+  // H1 (Spec 041 §7.1): `captureRawBody` retains the raw bytes so webhook HMACs
+  // are checked against exactly what XPay sent, rather than a re-serialization of
+  // the parsed object. It is the global parser on purpose — an `express.raw()`
+  // mounted on the webhook route later would receive an empty stream.
+  app.use(express.json({ limit: '10mb', verify: captureRawBody }));
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
   // Cookie parser middleware (for Google OAuth cookies)
