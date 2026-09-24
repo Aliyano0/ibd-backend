@@ -5,6 +5,7 @@
 
 import type { Request, Response, NextFunction } from 'express';
 import { BadRequestError } from '@utils/errors.js';
+import logger from '@utils/logger.js';
 
 // Configuration
 const MAX_REGISTRATIONS_PER_IP_HOUR = 5;
@@ -106,9 +107,13 @@ export async function trackRegistration(
     const recentHour = tracking.timestamps.filter(ts => ts > oneHourAgo).length;
     const recentDay = tracking.timestamps.length;
 
-    // Log suspicious activity
+    // Log suspicious activity.
+    // These used `console.*`, which bypasses Winston entirely — and therefore
+    // bypassed every redaction rule too, writing attempted registration emails
+    // (and IPs) to stdout unscrubbed. The logger's `email` rule masks the address
+    // now, so an operator sees the shape of the abuse without the data.
     if (recentHour >= MAX_REGISTRATIONS_PER_IP_HOUR - 1) {
-      console.warn('[Registration Tracking] High frequency detected:', {
+      logger.warn('[Registration Tracking] High frequency detected', {
         ip,
         recentHour: recentHour + 1,
         recentDay: recentDay + 1,
@@ -119,7 +124,7 @@ export async function trackRegistration(
 
     // Check for rate limit violations
     if (recentHour >= MAX_REGISTRATIONS_PER_IP_HOUR) {
-      console.error('[Registration Tracking] Hourly limit exceeded:', {
+      logger.error('[Registration Tracking] Hourly limit exceeded', {
         ip,
         count: recentHour + 1,
         limit: MAX_REGISTRATIONS_PER_IP_HOUR,
@@ -131,7 +136,7 @@ export async function trackRegistration(
     }
 
     if (recentDay >= MAX_REGISTRATIONS_PER_IP_DAY) {
-      console.error('[Registration Tracking] Daily limit exceeded:', {
+      logger.error('[Registration Tracking] Daily limit exceeded', {
         ip,
         count: recentDay + 1,
         limit: MAX_REGISTRATIONS_PER_IP_DAY,
@@ -149,7 +154,7 @@ export async function trackRegistration(
     }
 
     if (hasSuspiciousEmailPattern(tracking.emails)) {
-      console.error('[Registration Tracking] Suspicious email pattern detected:', {
+      logger.error('[Registration Tracking] Suspicious email pattern detected', {
         ip,
         emails: tracking.emails,
         pattern: 'sequential or similar emails',
@@ -164,7 +169,7 @@ export async function trackRegistration(
     tracking.count++;
 
     // Log legitimate registration attempt
-    console.log('[Registration Tracking] Attempt logged:', {
+    logger.info('[Registration Tracking] Attempt logged', {
       ip,
       email,
       hourlyCount: recentHour + 1,
@@ -192,7 +197,7 @@ export function cleanupTrackingCache(): void {
     }
   }
 
-  console.log('[Registration Tracking] Cache cleaned, active IPs:', registrationCache.size);
+  logger.debug('[Registration Tracking] Cache cleaned', { activeIps: registrationCache.size });
 }
 
 // Run cleanup every hour

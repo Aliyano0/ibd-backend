@@ -17,8 +17,9 @@
  *     alongside a *stage* account. Catch it at boot, not at 3am.
  */
 
-export type XPayMode = 'test' | 'live';
+import logger from '@utils/logger.js';
 
+export type XPayMode = 'test' | 'live';
 // ── Env parsing helpers ──────────────────────────────────────────────────────
 
 const toBool = (raw: string | undefined, fallback: boolean): boolean => {
@@ -199,8 +200,7 @@ if (enabled) {
     if (process.env.NODE_ENV === 'production') {
       throw new Error(`CRITICAL CONFIGURATION ERROR: ${mismatch}`);
     }
-    // eslint-disable-next-line no-console
-    console.warn(`[xpay] WARNING: ${mismatch}`);
+    logger.warn(`[xpay] ${mismatch}`);
   }
 }
 
