@@ -101,6 +101,59 @@ export const draftLinkLimiter = rateLimit({
 });
 
 /**
+ * Rate limiter for XPay PaymentIntent creation (Spec 041 §5.6)
+ *
+ * 20/hour per IP, **skipped for authenticated users**: every call triggers an
+ * outbound XPay API request, and anonymous callers are the abuse vector. The
+ * per-order attempt cap (B1) is the second, independent guard — this one bounds
+ * an attacker spreading across many orders, that one bounds one order.
+ *
+ * The route must run `optionalAuthenticate` **before** this middleware so `skip`
+ * can see `req.user` (same ordering rule as draftOrderLimiter).
+ */
+export const xpayIntentLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: 20,
+  message: rateLimitBody(
+    'Too many payment attempts. Please wait a while and try again, or use Cash on Delivery.',
+    60 * 60 * 1000
+  ),
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => !!req.user, // Guests only
+});
+
+/**
+ * Rate limiter for the XPay status endpoints (Spec 041 §5.6)
+ *
+ * 40/min: comfortably above what UI polling needs (~24 polls per payment over
+ * 60s), while still bounding enumeration of payment intent ids.
+ */
+export const xpayStatusLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 40,
+  message: rateLimitBody('Too many status checks. Please slow down.', 60 * 1000),
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+/**
+ * Rate limiter for the XPay webhook receiver (Spec 041 §5.6)
+ *
+ * **Deliberately generous — 300/min.** A limiter must never be the reason a
+ * payment notification is dropped: the HMAC signature is the real gate, and
+ * rejecting a legitimate notification would strand a paid order. This only
+ * bounds a flood.
+ */
+export const xpayWebhookLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 300,
+  message: rateLimitBody('Webhook rate limit exceeded.', 60 * 1000),
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+/**
  * Rate limiter for draft order creation (Spec 023 · amended by Spec 040 §5)
  *
  * **Guest-only (5/hour per IP).** The spam vector this guard exists for is the

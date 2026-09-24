@@ -65,8 +65,8 @@ export const createOrderSchema = z.object({
       country: z.string().default('Pakistan'),
     })
     .optional(),
-  paymentMethod: z.enum(['COD', 'BANK_TRANSFER'], {
-    message: 'Payment method must be COD or BANK_TRANSFER',
+  paymentMethod: z.enum(['COD', 'BANK_TRANSFER', 'XPAY_ONLINE'], {
+    message: 'Payment method must be COD, BANK_TRANSFER or XPAY_ONLINE',
   }),
   // Bank transfer fields (required when paymentMethod is BANK_TRANSFER — enforced via superRefine)
   paymentAccountSelected: z.enum(['bank', 'easypaisa', 'jazzcash', 'nayapay']).optional(),

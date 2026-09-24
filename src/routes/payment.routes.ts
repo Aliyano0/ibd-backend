@@ -3,13 +3,15 @@ import * as paymentController from '@controllers/payment.controller.js';
 import * as draftOrderController from '@controllers/draft-order.controller.js';
 import { authenticate, requireAdmin, optionalAuthenticate } from '@middleware/auth.middleware.js';
 import { optionalCsrfProtection } from '@middleware/csrf.middleware.js';
-import { validateBody, validateQuery } from '@middleware/validate.middleware.js';
+import { validateBody, validateQuery, validateParams } from '@middleware/validate.middleware.js';
 import { uploadReceipt } from '@middleware/upload.middleware.js';
 import {
   receiptUploadLimiter,
   receiptReUploadLimiter,
   draftOrderLimiter,
   draftLinkLimiter,
+  xpayIntentLimiter,
+  xpayStatusLimiter,
 } from '@middleware/rateLimiter.js';
 import {
   reUploadReceiptSchema,
@@ -18,7 +20,12 @@ import {
   verificationHistoryQuerySchema,
   createDraftOrderSchema,
   sendDraftLinkSchema,
+  xpayCreateIntentSchema,
+  xpayIntentIdParamSchema,
+  xpayOrderIdParamSchema,
+  xpayStatusQuerySchema,
 } from '@validators/payment.validator.js';
+import * as xpayController from '@controllers/xpay.controller.js';
 
 const router = Router();
 
@@ -105,6 +112,56 @@ router.get(
   requireAdmin,
   validateQuery(verificationHistoryQuerySchema),
   paymentController.getVerificationHistoryController,
+);
+
+// ============================================
+// XPAY ONLINE PAYMENT ROUTES (Spec 041)
+// ============================================
+
+/**
+ * Public: publishable configuration for the checkout element (§5.8).
+ * Registered first — it must never be matched by a `:param` route.
+ */
+router.get('/payments/xpay/config', xpayController.getConfig);
+
+/**
+ * Order-scoped status (A5/C1). Registered before the PI-keyed route so the two
+ * can never be confused — this is the path that survives a page refresh, when the
+ * PaymentIntent id is gone.
+ */
+router.get(
+  '/payments/xpay/order/:orderId/status',
+  optionalAuthenticate,
+  xpayStatusLimiter,
+  validateParams(xpayOrderIdParamSchema),
+  validateQuery(xpayStatusQuerySchema),
+  xpayController.getOrderStatus,
+);
+
+/**
+ * Create a PaymentIntent — the only request that starts a payment.
+ *
+ * `optionalAuthenticate` must run **before** the limiter so its `skip` can see
+ * `req.user` (guests are the throttle's target). CSRF is optional for the same
+ * reason as the other guest write paths.
+ */
+router.post(
+  '/payments/xpay/intent',
+  optionalCsrfProtection,
+  optionalAuthenticate,
+  xpayIntentLimiter,
+  validateBody(xpayCreateIntentSchema),
+  xpayController.createIntent,
+);
+
+/** Status by PaymentIntent id — a DB read unless `?refresh=1` (§5.2). */
+router.get(
+  '/payments/xpay/:paymentIntentId/status',
+  optionalAuthenticate,
+  xpayStatusLimiter,
+  validateParams(xpayIntentIdParamSchema),
+  validateQuery(xpayStatusQuerySchema),
+  xpayController.getIntentStatus,
 );
 
 export default router;

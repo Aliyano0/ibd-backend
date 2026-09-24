@@ -557,6 +557,24 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
       });
     }
 
+    // Create the Payment row for online (XPay) orders (Spec 041 §5.1).
+    //
+    // This must exist *before* the customer can click Pay Now: the intent endpoint
+    // updates it (PI id, amount sent, attempt count, in-flight lock) and every
+    // XPayPaymentAttempt references it. All xpay* fields stay null here — no
+    // PaymentIntent exists yet, and creating one is a deliberate, user-triggered
+    // action, never a side-effect of placing the order.
+    if (data.paymentMethod === "XPAY_ONLINE") {
+      await tx.payment.create({
+        data: {
+          orderId: newOrder.id,
+          paymentMethod: "XPAY_ONLINE",
+          paymentStatus: "PENDING",
+          amount: calculatedTotal,
+        },
+      });
+    }
+
     // Clear the identity's draft — it has just become an order.
     //
     // Without this the draft survives order placement, and the abandoned-cart job

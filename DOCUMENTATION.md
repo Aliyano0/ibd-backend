@@ -1373,7 +1373,8 @@ All features are documented in the `specs/` directory:
     - **Phase 0 (prerequisites & security hardening)** — see *Security → Security Hardening (Spec 041 Phase 0)*
     - **Phase 1 (data layer)** — `XPAY_ONLINE` replaces the unused `PAYFAST_ONLINE`; `Payment` gains 13 additive `xpay*` columns; new `XPayPaymentAttempt` (one row per PaymentIntent — the webhook correlation key) and `ProcessedWebhookEvent` (idempotency ledger, which also serves as the dead-letter queue). Hand-edited migration avoids a Postgres type-recreation lock
     - **Phase 2 (client & cryptography)** — `src/config/xpay.ts` (mode-selected credentials, fail-fast boot validation, test/live pairing check), `xpay.constants.ts` (method registry with `integrationMode`, PI statuses, ceiling-rounding `toXPayAmount`), `xpay-signature.service.ts` (sign + verify, timing-safe, hex-case normalised), `xpay.client.ts` (serialize-once-sign-once POST, retrying GET, breaker, granular provider-error mapping, credential-leak guard), `utils/circuit-breaker.ts`, `utils/payment-errors.ts`
-    - Remaining: intent/status endpoints, webhook receiver + fulfilment guards, reconciliation jobs, frontend, sandbox E2E
+    - **Phase 3 (intent & status endpoints)** — `POST /payments/xpay/intent`, `GET /payments/xpay/:paymentIntentId/status`, `GET /payments/xpay/order/:orderId/status` (the refresh-surviving recovery path) and `GET /payments/xpay/config`. Guards: **A6/C2** pre-intent reconciliation (refuses to create while an existing attempt is unresolved, and *never* creates a second intent when the gateway cannot be reached), **B1** per-order attempt cap, **B2** in-flight lock implemented as an atomic conditional `UPDATE`, **C3** staleness rule, **A5/C1** `hasLiveAttempt`/`canRetry`/`attemptsRemaining`. New modules: `payment.state-machine.ts` (legal transitions; `PAID → FAILED` is unrepresentable, which is what enforces A1) and `xpay.mapper.ts` (the only place XPay's status vocabulary is interpreted; an unknown status changes nothing rather than being guessed)
+    - Remaining: webhook receiver + `applySucceededIntent`/`markIntentFailed` (Phase 4), reconciliation jobs (Phase 5), frontend (Phase 6), sandbox E2E (Phase 7)
 
 ---
 
@@ -1873,7 +1874,7 @@ State, and its bounds:
 | Customer email — `email`, `guestEmail`, `emailAddress`, or bare in a message/array | ✅ keys and values |
 | Customer phone — `phone`, `guestPhone`, `phoneNumber`, international (`+…`) and local `03xx…` forms | ✅ keys and values |
 | Order numbers, PaymentIntent ids, transaction ids, amounts, cuids | ❌ **deliberately left readable** — these are the diagnostics that make a payment failure debuggable, so phone matching requires a leading `+` or the `03xx` shape rather than any long digit run |
-| The five `console.*` calls in `registrationTracking.middleware.ts` | ❌ bypass the logger (and therefore all redaction) entirely |
+| The five `console.*` calls in `registrationTracking.middleware.ts` | ✅ **fixed** — routed through the logger, so registration attempts now pass through the same redaction |
 | Anything a dependency writes to stdout or its own file | ❌ outside our logging path |
 
 > Layering note: the logger scrub is the *backstop*, not the fix. The load-bearing protection for gateway errors is `xpaySanitizeError()`, an allow-list applied where the axios error is caught, so a raw error is never logged or stored at all. The logger layer exists so that a careless `logger.error('…', { error })` anywhere in the codebase still cannot persist a credential or a customer's contact details.

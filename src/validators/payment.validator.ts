@@ -134,6 +134,98 @@ export type PendingVerificationQueryData = z.infer<typeof pendingVerificationQue
 export type VerificationHistoryQueryData = z.infer<typeof verificationHistoryQuerySchema>;
 export type CreateDraftOrderData = z.infer<typeof createDraftOrderSchema>;
 
+// ═══════════════════════════════════════════════════════════════
+// XPay Online Payment Validators (Spec 041)
+// ═══════════════════════════════════════════════════════════════
+
+/**
+ * Create a PaymentIntent for an order (§5.1).
+ *
+ * `paymentMethod` is the **SDK-side** value the element uses (`card`,
+ * `jazzcash`). The API value sent to XPay is resolved server-side from the
+ * registry (`xpay.constants.ts`), so a client can never inject an arbitrary
+ * provider string — and only methods that are embedded + enabled are accepted
+ * (enforced in the service, which knows the registry).
+ *
+ * `guestEmail`/`orderNumber` are the guest ownership proof (§5.1). They are
+ * optional here because authenticated callers prove ownership with their JWT;
+ * the service enforces whichever applies, exactly as the receipt endpoints do.
+ */
+export const xpayCreateIntentSchema = z
+  .object({
+    orderId: z.string().trim().min(1, 'Order ID is required'),
+    // SDK-side method naming, mapped to the API value server-side (§2.7). The
+    // enum is the complete SDK vocabulary; which of them we *offer* is decided by
+    // the registry (embedded + enabled), not by this schema.
+    paymentMethod: z
+      .enum(['card', 'jazzcash', 'easypaisa', 'googlepay', 'bnpl', 'rtp', 'dqr'])
+      .default('card'),
+    guestEmail: z.string().trim().email('A valid email address is required').optional(),
+    orderNumber: z.string().trim().min(1, 'Order number is required').max(64).optional(),
+    _honeypot: z.string().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data._honeypot) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['_honeypot'],
+        message: 'Invalid submission',
+      });
+    }
+
+    // Guests must supply BOTH proof fields or neither — mirrors reUploadReceipt.
+    // Sending only one is a client bug, and catching it here keeps a half-proof
+    // from reaching the ownership check (where it would read as "no proof").
+    if (data.guestEmail && !data.orderNumber) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['orderNumber'],
+        message: 'Order number is required for guest payments',
+      });
+    }
+    if (data.orderNumber && !data.guestEmail) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['guestEmail'],
+        message: 'Email is required for guest payments',
+      });
+    }
+  });
+
+export const xpayIntentIdParamSchema = z.object({
+  // Rejecting malformed PI ids at the edge keeps junk out of the attempt lookup
+  // and out of the logs.
+  paymentIntentId: z
+    .string()
+    .regex(/^xpay_pi_[A-Za-z0-9_-]+$/, 'Invalid payment intent id'),
+});
+
+export const xpayOrderIdParamSchema = z.object({
+  orderId: z.string().trim().min(1, 'Order ID is required'),
+});
+
+/**
+ * `?refresh=1` opts into a live XPay retrieve (§5.2). Anything else keeps the
+ * call a pure database read, which is what makes the status endpoints cheap and
+ * immune to a gateway outage.
+ */
+const refreshFlag = z
+  .enum(['1', 'true', '0', 'false'])
+  .optional();
+
+export const xpayStatusQuerySchema = z.object({
+  refresh: refreshFlag,
+  guestEmail: z.string().trim().email('A valid email address is required').optional(),
+});
+
+/** `refresh=1` / `refresh=true` mean "ask XPay now", everything else is DB-only. */
+// (The predicate itself lives in xpay.service.ts, next to the code it gates.)
+
+export type XPayCreateIntentData = z.infer<typeof xpayCreateIntentSchema>;
+export type XPayStatusQueryData = z.infer<typeof xpayStatusQuerySchema>;
+export type XPayIntentIdParamData = z.infer<typeof xpayIntentIdParamSchema>;
+export type XPayOrderIdParamData = z.infer<typeof xpayOrderIdParamSchema>;
+
 /**
  * "Email me my saved checkout" (Spec 040 §7) — guest-initiated resume link.
  * The response is identical whether or not a draft exists, so the endpoint cannot
