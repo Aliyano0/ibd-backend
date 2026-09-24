@@ -1,4 +1,5 @@
 import { prisma } from "@config/database.js";
+import { restockOrderItems } from "@services/order-stock.service.js";
 import {
   BadRequestError,
   NotFoundError,
@@ -1264,28 +1265,10 @@ export const cancelOrder = async (
       },
     });
 
-    // Restore stock for each item
-    for (const item of order.items) {
-      if (item.variantId) {
-        await tx.productVariant.update({
-          where: { id: item.variantId },
-          data: {
-            stockQuantity: {
-              increment: item.quantity,
-            },
-          },
-        });
-      } else {
-        await tx.product.update({
-          where: { id: item.productId },
-          data: {
-            stockQuantity: {
-              increment: item.quantity,
-            },
-          },
-        });
-      }
-    }
+    // Restore stock for each item.
+    // Shared with the abandoned-payment sweep (spec 041 §9.2) so the two restock
+    // paths cannot drift. The idempotency guard is the conditional update above.
+    await restockOrderItems(tx, order.items);
 
     return updated;
   });

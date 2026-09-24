@@ -313,14 +313,26 @@ export const assertNoConflictingAttempt = async (
 export const reconcileAttemptWithXPay = async (attempt: {
   xpayPaymentIntentId: string;
   orderId: string;
-}): Promise<{ outcome: XPayReconciliationOutcome; piStatus: string }> => {
-  const details = await getSigned<{ pi_status?: string }>(
+}): Promise<{
+  outcome: XPayReconciliationOutcome;
+  piStatus: string;
+  /** Amount the provider reports — NOT our stored figure (see note below) */
+  amount?: number | undefined;
+  currency?: string | undefined;
+}> => {
+  const details = await getSigned<{ pi_status?: string; amount?: number; currency?: string }>(
     XPAY_API_PATHS.RETRIEVE_INTENT(attempt.xpayPaymentIntentId),
     { orderId: attempt.orderId, paymentIntentId: attempt.xpayPaymentIntentId },
   );
 
   const piStatus = details?.pi_status ?? '';
   const mapping = mapPiStatus(piStatus);
+
+  // The retrieved amount/currency are returned so callers can run the X2 check
+  // against what the PROVIDER says was charged. Feeding our own stored amount
+  // back in would make that check vacuous on every reconciliation path.
+  const amount = typeof details?.amount === 'number' ? details.amount : undefined;
+  const currency = typeof details?.currency === 'string' ? details.currency : undefined;
 
   if (mapping.unrecognised) {
     // Never guess. Report it as still-pending so the caller refuses to create a
@@ -330,12 +342,12 @@ export const reconcileAttemptWithXPay = async (attempt: {
       orderId: attempt.orderId,
       piStatus,
     });
-    return { outcome: 'pending', piStatus };
+    return { outcome: 'pending', piStatus, amount, currency };
   }
 
-  if (mapping.internalStatus === 'PAID') return { outcome: 'succeeded', piStatus };
-  if (mapping.internalStatus === 'FAILED') return { outcome: 'failed', piStatus };
-  return { outcome: 'pending', piStatus };
+  if (mapping.internalStatus === 'PAID') return { outcome: 'succeeded', piStatus, amount, currency };
+  if (mapping.internalStatus === 'FAILED') return { outcome: 'failed', piStatus, amount, currency };
+  return { outcome: 'pending', piStatus, amount, currency };
 };
 
 /** The most recent attempt for a payment, if any. */

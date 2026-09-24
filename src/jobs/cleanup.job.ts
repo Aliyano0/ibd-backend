@@ -1,5 +1,6 @@
 import { prisma } from '@config/database.js';
 import { cloudinary } from '@config/cloudinary.js';
+import { Prisma } from '@prisma/client';
 import logger from '@utils/logger.js';
 import { describeError } from '@utils/describe-error.js';
 
@@ -76,5 +77,40 @@ export const cleanupJob = async (): Promise<void> => {
     });
   } catch (error) {
     logger.error('[CleanupJob] Tmp receipt cleanup failed', { error: describeError(error) });
+  }
+
+  // ── 3. XPay ledger retention (Spec 041 §8.3) ─────────────────────────
+  // Raw provider payloads carry customer name/email/phone, so their retention is
+  // bounded and documented: 90 days, enough for audit and dispute windows.
+  try {
+    const retentionDays = 90;
+    const retentionCutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
+
+    // Clear the payload but keep the attempt row: it is the audit trail for what
+    // was sent and whether it succeeded.
+    const clearedPayloads = await prisma.xPayPaymentAttempt.updateMany({
+      where: { lastWebhookAt: { lt: retentionCutoff }, lastWebhookPayload: { not: Prisma.DbNull } },
+      data: { lastWebhookPayload: Prisma.DbNull },
+    });
+
+    // Only *processed* events are deleted. An unapplied row (processedAt = null) is
+    // our dead-letter record — deleting it would erase the evidence that a paid
+    // order was never fulfilled, so those are kept until a human resolves them.
+    const deletedEvents = await prisma.processedWebhookEvent.deleteMany({
+      where: { receivedAt: { lt: retentionCutoff }, processedAt: { not: null } },
+    });
+
+    const retainedUnprocessed = await prisma.processedWebhookEvent.count({
+      where: { receivedAt: { lt: retentionCutoff }, processedAt: null },
+    });
+
+    logger.info('[CleanupJob] XPay ledger retention applied', {
+      retentionDays,
+      payloadsCleared: clearedPayloads.count,
+      eventsDeleted: deletedEvents.count,
+      retainedUnprocessed,
+    });
+  } catch (error) {
+    logger.error('[CleanupJob] XPay ledger retention failed', { error: describeError(error) });
   }
 };

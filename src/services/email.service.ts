@@ -563,6 +563,27 @@ const formatCurrency = (amount: number): string => {
 /**
  * Send admin order notification email
  */
+/**
+ * Spec 041 §12.7 (D5) — daily money-reconciliation digest to ops.
+ *
+ * Goes through the internal `sendEmail` dispatch rather than a provider-specific
+ * helper so it respects `EMAIL_SERVICE` (Brevo or Nodemailer); a report that only
+ * works on one provider is a report that silently stops arriving after a config
+ * change.
+ *
+ * `emailType` is an existing coarse value: `EmailType` has no ops-report member,
+ * and the codebase already reuses these labels for adjacent admin mail. If exact
+ * email analytics ever matter, add a dedicated `XPAY_RECONCILE_REPORT` enum value
+ * alongside the next migration.
+ */
+export const sendXPayReconcileReportEmail = async (
+  recipient: string,
+  subject: string,
+  html: string,
+): Promise<void> => {
+  await sendEmail(recipient, subject, html, 'PAYMENT_PENDING_VERIFICATION');
+};
+
 export const sendAdminOrderNotification = async (
   orderData: OrderReceiptData
 ): Promise<void> => {
