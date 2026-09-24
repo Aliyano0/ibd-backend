@@ -189,6 +189,10 @@ ibd-backend/
    # This prevents SSL mode deprecation warnings and ensures certificate verification
    DATABASE_URL="postgresql://user:pass@host:5432/db?sslmode=verify-full"
    DIRECT_URL="postgresql://user:pass@host:5432/db?sslmode=verify-full"
+   # Neon: the pooled host (contains `-pooler`) is for the application, and the
+   # unpooled one is for migrations. DATABASE_URL is what the server connects with
+   # (src/config/database.ts prefers it, falling back to DIRECT_URL); the Prisma CLI
+   # always uses DIRECT_URL (prisma.config.ts). Full explanation in .env.example.
 
    # JWT
    JWT_SECRET="your-jwt-secret-min-32-characters"
@@ -1576,6 +1580,9 @@ The backend is deployed on Hugging Face Spaces using Docker.
 DATABASE_URL=postgresql://user:pass@host/db?sslmode=verify-full
 DIRECT_URL=postgresql://user:pass@host/db?sslmode=verify-full
 ```
+For Neon these are **not the same host**: `DATABASE_URL` should be the pooled host
+(contains `-pooler`), which the running app uses, and `DIRECT_URL` must be the
+unpooled host without `-pooler`, which Prisma Migrate needs.
 
 **Other Required Variables:**
 ```

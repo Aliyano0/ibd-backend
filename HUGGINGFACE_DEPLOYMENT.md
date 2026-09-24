@@ -131,13 +131,19 @@ This guide walks you through deploying the IBD Backend API to Hugging Face Space
    **Database (Required):**
    ```
    Name: DATABASE_URL
-   Value: postgresql://user:pass@host.neon.tech/db?sslmode=require
+   Value: postgresql://user:pass@ep-xxx-pooler.region.aws.neon.tech/db?sslmode=require
    ```
 
    ```
    Name: DIRECT_URL
-   Value: postgresql://user:pass@host.neon.tech/db?sslmode=require
+   Value: postgresql://user:pass@ep-xxx.region.aws.neon.tech/db?sslmode=require
    ```
+
+   > **These are two different Neon hostnames and both are required.** `DATABASE_URL`
+   > is the pooled host (its hostname contains `-pooler`) and is what the running
+   > application connects with. `DIRECT_URL` is the same host **without** `-pooler`
+   > and is what Prisma Migrate uses. Copying one string into both is the common
+   > mistake — see `.env.example` for the full explanation.
 
    **JWT Secrets (Required):**
    ```

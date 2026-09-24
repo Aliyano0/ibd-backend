@@ -34,17 +34,31 @@ class DatabaseClient {
     this.connecting = true;
 
     try {
-      // Use DIRECT_URL for standard PostgreSQL, fallback to DATABASE_URL
-      const databaseUrl = process.env.DIRECT_URL || process.env.DATABASE_URL;
+      // Prefer DATABASE_URL at RUNTIME, falling back to DIRECT_URL so a deployment
+      // that defines only one of the two still works.
+      //
+      // The split, for Neon specifically:
+      //  · DATABASE_URL — the pooled host (`-pooler`, PgBouncer). Right for a
+      //    long-lived server that opens its own pg Pool: PgBouncer multiplexes
+      //    server-side connections instead of every worker holding 20 open.
+      //  · DIRECT_URL — the unpooled host. Required by Prisma Migrate, which needs
+      //    session-level behaviour that transaction pooling does not offer.
+      //
+      // Migrations are unaffected by this preference either way: the Prisma CLI reads
+      // its URL from `prisma.config.ts`, which still resolves DIRECT_URL first.
+      const databaseUrl = process.env.DATABASE_URL || process.env.DIRECT_URL;
       if (!databaseUrl) {
-        logger.error('Neither DIRECT_URL nor DATABASE_URL environment variable is set');
+        logger.error('Neither DATABASE_URL nor DIRECT_URL environment variable is set');
         throw new Error('Database connection URL not configured');
       }
 
       logger.info('Initializing database connection...', {
         hasUrl: !!databaseUrl,
         urlPrefix: databaseUrl.substring(0, 20),
-        usingDirectUrl: !!process.env.DIRECT_URL,
+        usingDatabaseUrl: !!process.env.DATABASE_URL,
+        // Makes the pooled/direct decision visible without printing the credential.
+        // A "-pooler" host is the expected value in production.
+        pooled: /-pooler\./.test(databaseUrl),
       });
 
       // Create PostgreSQL connection pool with optimized settings

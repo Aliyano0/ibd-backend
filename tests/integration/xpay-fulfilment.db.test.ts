@@ -30,8 +30,10 @@ import {
   markIntentFailed,
   type XPayWebhookPayload,
 } from '@services/xpay.service.js';
+import { announceSkippedDbSuite, dbTestsAvailable, describeDb } from '../helpers/db-availability.js';
 
 jest.setTimeout(90_000);
+announceSkippedDbSuite('xpay-fulfilment.db');
 
 /** Unique per run, so fixtures never collide with anything already in the DB. */
 const RUN = `xpaydb${Date.now()}`;
@@ -191,6 +193,7 @@ const stockOf = async () =>
   (await prisma.product.findUniqueOrThrow({ where: { id: productId } })).stockQuantity;
 
 beforeAll(async () => {
+  if (!dbTestsAvailable()) return;
   await DatabaseClient.connect();
 
   const product = await prisma.product.create({
@@ -208,6 +211,7 @@ beforeAll(async () => {
 }, 90_000);
 
 afterAll(async () => {
+  if (!dbTestsAvailable()) return;
   // Explicit, ordered deletes: depending on FK cascade behaviour here would make a
   // failed cleanup hard to diagnose and could silently leak rows into a shared DB.
   const orders = await prisma.order.findMany({
@@ -234,7 +238,7 @@ afterAll(async () => {
   await DatabaseClient.disconnect();
 }, 90_000);
 
-describe('applySucceededIntent on real rows (spec 041 §6.3)', () => {
+describeDb('applySucceededIntent on real rows (spec 041 §6.3)', () => {
   it('fulfils a verified success: payment PAID, order CONFIRMED, txn recorded', async () => {
     const fixture = await createXPayOrder({});
     const stockBefore = await stockOf();
@@ -380,7 +384,7 @@ describe('applySucceededIntent on real rows (spec 041 §6.3)', () => {
   });
 });
 
-describe('markIntentFailed on real rows (spec 041 §9.1, §9.3)', () => {
+describeDb('markIntentFailed on real rows (spec 041 §9.1, §9.3)', () => {
   it('fails the attempt, leaves the order PENDING for retry, and never restocks', async () => {
     const fixture = await createXPayOrder({ piStatus: 'requires_action', quantity: 2 });
     const stockBefore = await stockOf();

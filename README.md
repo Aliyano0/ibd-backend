@@ -43,8 +43,8 @@ Once deployed, the API will be available at: `https://your-space-name.hf.space/a
 Configure these in your Hugging Face Space Settings → Variables:
 
 **Required:**
-- `DATABASE_URL` - Neon PostgreSQL connection string
-- `DIRECT_URL` - Neon direct connection string
+- `DATABASE_URL` - Neon PostgreSQL connection string (the **pooled** host — used at runtime)
+- `DIRECT_URL` - Neon direct/unpooled connection string, i.e. the same host **without** `-pooler` (used by Prisma Migrate)
 - `JWT_SECRET` - JWT signing secret (min 32 chars)
 - `JWT_REFRESH_SECRET` - Refresh token secret (min 32 chars)
 

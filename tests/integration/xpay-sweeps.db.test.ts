@@ -30,8 +30,10 @@ import {
   replayUnprocessedNotifications,
   sweepAbandonedOrders,
 } from '@jobs/xpay-reconciliation.job.js';
+import { announceSkippedDbSuite, dbTestsAvailable, describeDb } from '../helpers/db-availability.js';
 
 jest.setTimeout(120_000);
+announceSkippedDbSuite('xpay-sweeps.db');
 
 const RUN = `xpaydb${Date.now()}sweep`;
 const PRODUCT_SLUG = `${RUN}-widget`;
@@ -170,6 +172,7 @@ const assertOnlyTestOrdersAreCandidates = async (): Promise<void> => {
 };
 
 beforeAll(async () => {
+  if (!dbTestsAvailable()) return;
   await DatabaseClient.connect();
 
   const product = await prisma.product.create({
@@ -187,6 +190,7 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
+  if (!dbTestsAvailable()) return;
   const orders = await prisma.order.findMany({
     where: { orderNumber: { startsWith: ORDER_PREFIX } },
     select: { id: true },
@@ -219,7 +223,7 @@ afterAll(async () => {
   await DatabaseClient.disconnect();
 }, 120_000);
 
-describe('sweepAbandonedOrders on real rows (spec 041 §8.3, §9.2)', () => {
+describeDb('sweepAbandonedOrders on real rows (spec 041 §8.3, §9.2)', () => {
   it('cancels an abandoned order, releases its stock exactly once, and fails the payment', async () => {
     const fixture = await createAbandonedOrder({ quantity: 2 });
     await assertOnlyTestOrdersAreCandidates();
@@ -280,7 +284,7 @@ describe('sweepAbandonedOrders on real rows (spec 041 §8.3, §9.2)', () => {
   });
 });
 
-describe('replayUnprocessedNotifications on real rows (spec 041 §8.3, §4.4)', () => {
+describeDb('replayUnprocessedNotifications on real rows (spec 041 §8.3, §4.4)', () => {
   const unknownEvent = (eventKey: string) => ({
     eventKey,
     provider: 'XPAY',
