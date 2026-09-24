@@ -6,7 +6,7 @@
  * wrong way silently undercharges the customer relative to the order total.
  */
 
-import { Prisma } from '@prisma/client';
+import { PaymentMethod, Prisma } from '@prisma/client';
 import {
   XPAY_PI_STATUS,
   getXPayCheckoutMethods,
@@ -137,6 +137,21 @@ describe('xpay.constants (spec 041 §2.3, §2.7, §6.4)', () => {
       const sdkValues = keys.map((key) => getXPayMethodBySdkValue(key)?.sdkValue);
 
       expect(new Set(sdkValues).size).toBe(sdkValues.length);
+    });
+  });
+
+  describe('generated Prisma client matches the applied migration', () => {
+    it('exposes XPAY_ONLINE and no longer exposes PAYFAST_ONLINE', () => {
+      // Guards the §4.1 rename end-to-end: the migration renames the Postgres
+      // enum value in place, and the generated client must agree. If these ever
+      // disagree, every order created through checkout would fail at insert time.
+      expect(PaymentMethod.XPAY_ONLINE).toBe('XPAY_ONLINE');
+      expect((PaymentMethod as unknown as Record<string, unknown>).PAYFAST_ONLINE).toBeUndefined();
+    });
+
+    it('keeps the pre-existing payment methods intact', () => {
+      expect(PaymentMethod.COD).toBe('COD');
+      expect(PaymentMethod.BANK_TRANSFER).toBe('BANK_TRANSFER');
     });
   });
 
