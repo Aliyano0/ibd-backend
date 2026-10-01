@@ -14,6 +14,7 @@ import { prisma } from '@config/database.js';
 import { XPAY_CONFIG } from '@config/xpay.js';
 import { sendXPayReconcileReportEmail } from '@services/email.service.js';
 import { describeError } from '@utils/describe-error.js';
+import { xpayMetrics } from '@utils/metrics.js';
 import logger from '@utils/logger.js';
 
 export interface ReportRow {
@@ -83,8 +84,10 @@ export const buildReconcileReport = (
       title: 'Out-of-order webhook anomalies (xpay.webhook.out_of_order)',
       status: 'untracked',
       summary:
-        'not tracked — emitted to the application log only (there is no metrics backend). ' +
-        'Grep the logs for "out_of_order" to count them.',
+        'not tracked by this report (it has no queryable source) — it is counted by the ' +
+        'metrics endpoint instead: query `increase(xpay_webhook_out_of_order_total[1d])` ' +
+        'in Grafana. The log line (`metric: xpay.webhook.out_of_order`) stays the forensic ' +
+        'record.',
       rows: [],
     },
   ];
@@ -247,9 +250,17 @@ export const sendXPayReconciliationReport = async (): Promise<void> => {
       hasFindings: report.hasFindings,
       metric: 'xpay.reconcile_report.sent',
     });
+    // §13 (D5) alerts on the **absence** of an increase in this counter, so every sent
+    // report increments it — findings or not. A report with nothing to say is exactly
+    // the healthy case that must still be visible.
+    xpayMetrics.reportSent.inc();
   } catch (error) {
     logger.error('[XPayReport] Daily reconciliation report failed', {
       error: describeError(error),
     });
+
+    // §13 `xpay.reconcile.errors` — the digest is the D5 control ("the absence of the report is
+    // the alarm"), so a failed send must also be visible as a counter rather than only in logs.
+    xpayMetrics.reconcileErrors.inc();
   }
 };

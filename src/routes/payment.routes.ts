@@ -23,6 +23,7 @@ import {
   xpayCreateIntentSchema,
   xpayIntentIdParamSchema,
   xpayOrderIdParamSchema,
+  xpayOrderStatusQuerySchema,
   xpayStatusQuerySchema,
 } from '@validators/payment.validator.js';
 import * as xpayController from '@controllers/xpay.controller.js';
@@ -128,13 +129,19 @@ router.get('/payments/xpay/config', xpayController.getConfig);
  * Order-scoped status (A5/C1). Registered before the PI-keyed route so the two
  * can never be confused — this is the path that survives a page refresh, when the
  * PaymentIntent id is gone.
+ *
+ * Guests prove ownership with **both** `guestEmail` and `orderNumber` here (§5.2b,
+ * §9.4) — the stricter of the two status proofs, because the order id is the one
+ * that leaves our systems (URLs, support mail). The schema answers `422` to a
+ * half-proof so a client bug is visible rather than reading as a failed ownership
+ * check.
  */
 router.get(
   '/payments/xpay/order/:orderId/status',
   optionalAuthenticate,
   xpayStatusLimiter,
   validateParams(xpayOrderIdParamSchema),
-  validateQuery(xpayStatusQuerySchema),
+  validateQuery(xpayOrderStatusQuerySchema),
   xpayController.getOrderStatus,
 );
 
@@ -154,7 +161,12 @@ router.post(
   xpayController.createIntent,
 );
 
-/** Status by PaymentIntent id — a DB read unless `?refresh=1` (§5.2). */
+/**
+ * Status by PaymentIntent id — a DB read unless `?refresh=1` (§5.2).
+ *
+ * The email alone is the guest proof on this route (§5.2): the PI id it is addressed
+ * by never leaves the tab that created it (A5), so `guestEmail` is a second factor.
+ */
 router.get(
   '/payments/xpay/:paymentIntentId/status',
   optionalAuthenticate,

@@ -14,6 +14,43 @@ type Decimal = Prisma.Decimal;
 /** The only currency we transact in; verified against the webhook (§7.5). */
 export const XPAY_CURRENCY = 'PKR';
 
+// ── PaymentIntent method vocabulary ──────────────────────────────────────────
+
+/**
+ * The values `/public/v1/payment/intent` accepts for `payment_method_types`.
+ *
+ * **Observed from the provider, not inferred** (2026-09-29). The endpoint answers 400
+ * `"payment_method_types" must be one of [card, bank, token]` for anything else, and a
+ * value-by-value probe of the sandbox confirmed the enum exactly: `card`, `bank` and
+ * `token` are accepted; `wallet`, `jazzcash`, `jazzcash-wallet`, `easypaisa` and
+ * `easypaisa-wallet` are every one of them rejected by that same message.
+ *
+ * XPay therefore has **three** vocabularies for one concept, and §2.7 documented only two
+ * — which is how the third one broke live JazzCash:
+ *
+ *   1. `payment_method_types` (Payments API) — `card | bank | token` ← **this list**
+ *   2. `payment_methods` (hosted checkout: B2B API, payment links) —
+ *      `card | easypaisa | jazzcash | googlepay | dqr`
+ *   3. `paymentMethods` (Web SDK element) — `card | jazzcash | easypaisa | …`
+ *
+ * We sent the *hosted* spelling (`jazzcash-wallet`) as a PaymentIntent value; the provider
+ * said 400; the mapper saw "method" in the message and reported `PROVIDER_METHOD_NOT_ENABLED`;
+ * and the customer was told the method was unavailable — a sentence about *their* choice for
+ * what was in fact our own vocabulary bug.
+ *
+ * A wallet payment is an intent of type **`bank`**. Which wallet then appears is the
+ * element's decision (`paymentMethods: ['jazzcash']`), not the intent's.
+ */
+export const XPAY_INTENT_METHOD_TYPES = ['card', 'bank', 'token'] as const;
+export type XPayIntentMethodType = (typeof XPAY_INTENT_METHOD_TYPES)[number];
+
+/** The intent type that carries a wallet / bank-rail payment (JazzCash today). */
+export const XPAY_WALLET_INTENT_METHOD: XPayIntentMethodType = 'bank';
+
+/** Narrowing guard — the single place the enum is checked. */
+export const isXPayIntentMethodType = (value: unknown): value is XPayIntentMethodType =>
+  typeof value === 'string' && (XPAY_INTENT_METHOD_TYPES as readonly string[]).includes(value);
+
 // ── Payment methods (G3) ─────────────────────────────────────────────────────
 
 /**
@@ -25,8 +62,16 @@ export const XPAY_CURRENCY = 'PKR';
 export type XPayIntegrationMode = 'embedded' | 'redirect' | 'server-to-server' | 'saved-token';
 
 export interface XPayPaymentMethodConfig {
-  /** Value sent as `payment_method_types` on the PaymentIntent (API) */
-  apiValue: string;
+  /**
+   * Value sent as `payment_method_types` on the PaymentIntent (API).
+   *
+   * Must be one of `XPAY_INTENT_METHOD_TYPES` — or `null` when the correct value has **not
+   * been established with the provider**. `null` is deliberate rather than a placeholder:
+   * `resolveCheckoutMethod` refuses to send it, so a guessed value cannot reach XPay and
+   * come back as a customer-visible "method unavailable" (§6.14). A method may not be
+   * enabled until its value is confirmed against the endpoint that consumes it.
+   */
+  apiValue: XPayIntentMethodType | null;
   /** Value passed to the SDK element's `paymentMethods` option (UI) */
   sdkValue: string;
   /** How the customer completes this method */
@@ -41,8 +86,10 @@ export interface XPayPaymentMethodConfig {
 }
 
 /**
- * The method registry. `apiValue` and `sdkValue` are NOT interchangeable — the
- * docs use different spellings for the same method, which is a documented trap.
+ * The method registry. `apiValue` and `sdkValue` are NOT interchangeable — the docs use
+ * different spellings for the same method, which is a documented trap (§2.7). There is in
+ * fact a **third** vocabulary: what `payment_method_types` accepts (see
+ * `XPAY_INTENT_METHOD_TYPES`), and that is the one the probe had to establish.
  */
 export const XPAY_METHODS: Record<string, XPayPaymentMethodConfig> = {
   card: {
@@ -53,49 +100,57 @@ export const XPAY_METHODS: Record<string, XPayPaymentMethodConfig> = {
     enabled: true,
   },
   jazzcash: {
-    apiValue: 'jazzcash-wallet',
+    // `bank`, not `jazzcash-wallet` (§6.14). JazzCash is a wallet *rail* on a bank-type
+    // intent: the element is what restricts the customer to JazzCash
+    // (`paymentMethods: ['jazzcash']`). Verified against the sandbox endpoint — the probe
+    // in `scripts/_tmp-probe-xpay-methods.ts` shows `bank` accepted and every wallet
+    // spelling rejected with `must be one of [card, bank, token]`.
+    apiValue: XPAY_WALLET_INTENT_METHOD,
     sdkValue: 'jazzcash',
     integrationMode: 'embedded',
     label: 'JazzCash',
     enabled: true,
   },
   easypaisa: {
-    apiValue: 'easypaisa-wallet',
+    // Not established: EasyPaisa is untestable in stage (§2.7), so its intent type cannot be
+    // confirmed yet. `null` keeps the guard honest — enable it only together with the value
+    // the provider accepts.
+    apiValue: null,
     sdkValue: 'easypaisa',
     integrationMode: 'embedded',
     label: 'Easypaisa',
     enabled: false,
   },
   googlepay: {
-    apiValue: 'Google Pay',
+    apiValue: null,
     sdkValue: 'googlepay',
     integrationMode: 'embedded',
     label: 'Google Pay',
     enabled: false,
   },
   bnpl: {
-    apiValue: 'baadmay',
+    apiValue: null,
     sdkValue: 'bnpl',
     integrationMode: 'embedded',
     label: 'Baadmay',
     enabled: false,
   },
   raast_rtp: {
-    apiValue: 'rtp',
+    apiValue: null,
     sdkValue: 'rtp',
     integrationMode: 'embedded',
     label: 'Raast (request to pay)',
     enabled: false,
   },
   raast_dqr: {
-    apiValue: 'dqr',
+    apiValue: null,
     sdkValue: 'dqr',
     integrationMode: 'embedded',
     label: 'Raast (QR)',
     enabled: false,
   },
   jazzcash_bnpl: {
-    apiValue: 'jazzcash-bnpl',
+    apiValue: null,
     sdkValue: 'jazzcash-bnpl',
     integrationMode: 'server-to-server',
     label: 'JazzCash BNPL',

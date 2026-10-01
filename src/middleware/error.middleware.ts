@@ -33,6 +33,18 @@ export const errorHandler = (
     method: req.method,
     body: redactForLogs(req.body),
     query: redactForLogs(req.query),
+    // Spec 041 §7.7 (M1, logging & PII hygiene): the field-level cause, when there is one.
+    //
+    // M1 removed `req.body`/`req.query` from this log; it left the *reason* a typed
+    // error was raised out too, so a rejected enum member — a client sending
+    // `paymentMethod: 'XPAY'`, say — logged as a bare "Validation failed" with no hint
+    // of which field failed, and the cause had to be read out of the response body or
+    // the validator. `details` is already returned to the client by `sendError`, so
+    // including it here (redacted, like the body above) adds no exposure the caller
+    // does not already have.
+    ...(err instanceof ApiError && err.details !== undefined
+      ? { details: redactForLogs(err.details) }
+      : {}),
   });
 
   // Handle known ApiError

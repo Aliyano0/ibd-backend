@@ -13,6 +13,7 @@
 
 import {
   buildEventKey,
+  describeUnverifiedWebhookRequest,
   extractProviderEventId,
   isPaymentAlreadyPaid,
   isUniqueViolation,
@@ -136,5 +137,101 @@ describe('isUniqueViolation', () => {
     expect(isUniqueViolation(new Error('boom'))).toBe(false);
     expect(isUniqueViolation(undefined)).toBe(false);
     expect(isUniqueViolation('nope')).toBe(false);
+  });
+});
+
+/**
+ * The `xpay.webhook.invalid_signature` alert has to separate two opposite causes on
+ * sight — a real XPay event we could not verify, and a stranger probing a public URL —
+ * because the person woken by it must decide between checking a secret and doing
+ * nothing. On 2026-09-29 a `curl -d '{}'` reachability probe raised that alert about a
+ * webhook that was demonstrably working (the same endpoint had answered `200` and
+ * fulfilled an order a few minutes earlier), and the alert's own text could not say so.
+ */
+describe('describeUnverifiedWebhookRequest — a probe is not a delivery', () => {
+  it('reads a curl-style reachability probe as "not an XPay event"', () => {
+    const fingerprint = describeUnverifiedWebhookRequest({
+      headers: {
+        'user-agent': 'curl/7.81.0',
+        'content-type': 'application/json',
+        'content-length': '2',
+        'x-forwarded-for': '103.203.88.143',
+      },
+      rawBody: Buffer.from('{}'),
+      payload: {},
+    });
+
+    expect(fingerprint.looksLikeXPayEvent).toBe(false);
+    expect(fingerprint.userAgent).toBe('curl/7.81.0');
+    expect(fingerprint.contentLength).toBe(2);
+    expect(fingerprint.eventType).toBeNull();
+  });
+
+  it('reads a real envelope as an XPay event even when its signature is wrong', () => {
+    const payload = basePayload();
+    const fingerprint = describeUnverifiedWebhookRequest({
+      headers: {
+        'user-agent': 'axios/1.13.6',
+        'content-type': 'application/json',
+        'x-signature': 'f'.repeat(64),
+      },
+      rawBody: Buffer.from(JSON.stringify(payload)),
+      payload,
+    });
+
+    expect(fingerprint.looksLikeXPayEvent).toBe(true);
+    expect(fingerprint.eventType).toBe('PAYMENT_INTENT_NOTIFICATION');
+    expect(fingerprint.mode).toBe('test');
+    expect(fingerprint.contentLength).toBeGreaterThan(100);
+  });
+
+  it('needs more than the event-type word to call a body an XPay event', () => {
+    // `type` is guessable by any probe that reads our docs; the intent id or the mode
+    // is what only a real sender's envelope carries.
+    expect(
+      describeUnverifiedWebhookRequest({ payload: { type: 'PAYMENT_INTENT_NOTIFICATION' } })
+        .looksLikeXPayEvent,
+    ).toBe(false);
+    expect(describeUnverifiedWebhookRequest({ payload: { mode: 'test' } }).looksLikeXPayEvent).toBe(
+      false,
+    );
+  });
+
+  it('never returns a header VALUE — an unverifiable signature must not be persisted', () => {
+    // The whole point of this helper is §7.7/M1: the rejected request carries the very
+    // `x-signature` we could not verify (plus whatever else the sender chose to send),
+    // and that must not reach a log or an email.
+    const fingerprint = describeUnverifiedWebhookRequest({
+      headers: {
+        'x-signature': 'a'.repeat(64),
+        authorization: 'Bearer super-secret-bearer-token',
+        cookie: 'session=abc123',
+        'content-type': 'application/json',
+      },
+      rawBody: Buffer.from('{}'),
+    });
+
+    const serialized = JSON.stringify(fingerprint);
+    expect(serialized).not.toContain('aaaa');
+    expect(serialized).not.toContain('super-secret-bearer-token');
+    expect(serialized).not.toContain('session=abc123');
+    // …while the NAMES, which are what a diagnosis needs, are all there and sorted.
+    expect(fingerprint.headerNames).toEqual([
+      'authorization',
+      'content-type',
+      'cookie',
+      'x-signature',
+    ]);
+  });
+
+  it('tolerates an array-valued header, an empty one, and no bytes at all', () => {
+    const fingerprint = describeUnverifiedWebhookRequest({
+      headers: { 'user-agent': ['first', 'second'], 'x-forwarded-for': [] },
+      rawBody: undefined,
+    });
+
+    expect(fingerprint.userAgent).toBe('first');
+    expect(fingerprint.contentLength).toBe(0);
+    expect(fingerprint.looksLikeXPayEvent).toBe(false);
   });
 });

@@ -150,6 +150,9 @@ describe('buildReconcileReport (spec 041 §12.7 / D5)', () => {
 
       expect(section?.summary).toContain('not tracked');
       expect(section?.summary).toContain('out_of_order');
+      // Since the counter now exists (§13), the summary must hand the operator the exact
+      // query to run — "not tracked" alone would still leave them with nothing to click.
+      expect(section?.summary).toContain('increase(xpay_webhook_out_of_order_total[1d])');
     });
   });
 });

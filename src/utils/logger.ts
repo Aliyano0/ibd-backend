@@ -95,14 +95,25 @@ const isSensitiveKey = (key: string): boolean => SENSITIVE_KEY.test(key.replace(
 
 /**
  * Node's `req.rawHeaders` shape: `['x-api-key', '…', 'host', '…']` — a flat,
- * even-length array of strings. The heuristic only ever *adds* redaction (it
- * triggers solely when an even-indexed element looks like a sensitive key), so a
- * false positive on ordinary string arrays is harmless.
+ * even-length array of strings, alternating name and value.
+ *
+ * The name half must also *look* like a header name (an RFC 7230 token). The check
+ * started out as "even length, all non-empty strings", and that was wrong in a way
+ * that cost real diagnosis: the ops alert for a rejected XPay webhook carries
+ * `details: ['signature header present: false', '…a probe against a public endpoint']`,
+ * which is an even-length pair of human sentences — so the *second* line, the one
+ * explaining the cause, was treated as a header value next to a sensitive-looking
+ * name and replaced with `[REDACTED]`. The email arrived unable to say why the
+ * webhook had failed (spec 041 §13.1). Header names are always tokens; sentences
+ * never are, so the narrowing keeps the protection and drops the false positive.
  */
+const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/;
+
 const isAlternatingPairs = (value: unknown[]): boolean =>
   value.length >= 2 &&
   value.length % 2 === 0 &&
-  value.every((item) => typeof item === 'string' && (item as string).length > 0);
+  value.every((item) => typeof item === 'string' && (item as string).length > 0) &&
+  value.every((item, index) => index % 2 !== 0 || HEADER_NAME.test(item as string));
 
 /** `{ name: string, value: … }` — the shape `Headers.entries()` produces. */
 const isNameValuePair = (item: unknown): boolean =>
@@ -401,11 +412,31 @@ for (const level of LEVEL_NAMES) {
     );
 }
 
-// `logger.log(level, …)` bypasses the level helpers, so wrap it too
+// `logger.log(level, …)` bypasses the level helpers, so wrap it too.
+//
+// The single-object form (`logger.log(info)`) must stay **one** argument. That form is not
+// exotic: it is what winston's own `RejectionHandler`/`ExceptionHandler` use
+// (`this.logger.log(info)`), so rewriting it into `(info, undefined)` made winston take the
+// `log(level, msg)` branch with the *info object* as the level name — and every unhandled
+// rejection was then printed as
+//
+//     [winston] Unknown logger level: { error: [PrismaClientKnownRequestError], … }
+//
+// instead of as a rejection, while the real record lost its level for transport filtering.
+// A rejection is precisely the log line an outage has to be diagnosed from (2026-09-29), so
+// this preserves the caller's arity rather than normalising it away.
 const originalLog = logger.log.bind(logger);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-(logger as any).log = (level: string, message: unknown, ...meta: unknown[]) =>
-  originalLog(level, redactArg(message) as never, ...(meta.map(redactArg) as never[]));
+(logger as any).log = (level: unknown, message?: unknown, ...meta: unknown[]) => {
+  if (message === undefined && level !== null && typeof level === 'object') {
+    return originalLog(redactValue(level) as never);
+  }
+  return originalLog(
+    level as never,
+    redactArg(message) as never,
+    ...(meta.map(redactArg) as never[]),
+  );
+};
 
 // Create convenience methods for common patterns
 logger.logRequest = (method: string, path: string, meta?: Record<string, unknown>) => {

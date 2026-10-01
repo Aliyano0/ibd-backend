@@ -1,0 +1,4 @@
+# Shell scripts are executed inside WSL/Linux, so they must never be checked out with CRLF
+# endings: a stray `\r` makes bash fail with "syntax error near unexpected token" — which is
+# exactly how monitoring/scripts/test-alert.sh behaved the first time it was written.
+*.sh text eol=lf

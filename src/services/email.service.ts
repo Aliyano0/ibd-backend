@@ -508,7 +508,7 @@ export const sendWelcomeEmail = async (email: string, fullName: string, userId?:
 /**
  * Order Receipt Data Interface
  */
-interface OrderReceiptData {
+export interface OrderReceiptData {
   orderId: string;
   orderNumber: string;
   orderDate: string;
@@ -583,6 +583,18 @@ export const sendXPayReconcileReportEmail = async (
 ): Promise<void> => {
   await sendEmail(recipient, subject, html, 'PAYMENT_PENDING_VERIFICATION');
 };
+
+/**
+ * The generic **internal ops** sender (spec 041 §13 alerting).
+ *
+ * An alias, not a second implementation: `sendXPayReconcileReportEmail` is already the
+ * internal-mail entry point — it goes through the provider-agnostic `sendEmail`
+ * dispatch and uses the coarse `PAYMENT_PENDING_VERIFICATION` type whose rationale is
+ * documented above. A copy would just be a second place for that rationale to drift,
+ * and the alias keeps a breaker alert from reading as a "reconcile report" at its call
+ * site.
+ */
+export const sendOpsAlertEmail = sendXPayReconcileReportEmail;
 
 export const sendAdminOrderNotification = async (
   orderData: OrderReceiptData
@@ -1762,4 +1774,225 @@ export const sendAbandonedCartEmail = async (
   `;
 
   await sendEmail(to, 'Complete Your Order — Items Still in Your Cart!', html, 'ABANDONED_CART');
+};
+
+// ═══════════════════════════════════════════════════════════════
+// Spec 041 §10 — XPay customer + ops notifications
+// ═══════════════════════════════════════════════════════════════
+
+/**
+ * The order fields the XPay customer notifications need — deliberately **narrower
+ * than `BankTransferEmailOrder`**: these emails carry no items and no totals, so
+ * they cannot be broken by a change to that richer shape.
+ */
+export interface XPayNotifyOrder {
+  orderNumber: string;
+  userId?: string | null;
+}
+
+/**
+ * Where a customer can act on an order: the account area for a registered
+ * customer, the public tracking page for a guest. A guest has no session, so
+ * `/user/orders` would only bounce them to a login they cannot complete.
+ */
+const orderStatusUrl = (order: { orderNumber: string; userId?: string | null }): string =>
+  order.userId
+    ? `${FRONTEND_URL}/user/orders`
+    : `${FRONTEND_URL}/track-order?orderNumber=${encodeURIComponent(order.orderNumber)}`;
+
+/**
+ * Spec 041 §10 — "Payment failed — try again or choose another method".
+ *
+ * Sent only on a **terminal** decline (a verified webhook failure). That qualifier
+ * is doing real work: §12.4's D1 taxonomy says an indeterminate outcome may still
+ * be a paid order, and an email is the least retractable way to tell a customer
+ * their payment failed — the frontend refuses to show `failed` in that case for
+ * exactly the same reason (frontend §8.1).
+ *
+ * The failure reason is deliberately **not** the gateway's text: §12.3 #5 makes our
+ * curated wording the only source of customer-facing copy, and
+ * `Payment.xpayFailureMessage` holds provider strings (statuses, transaction
+ * details) that exist for support, not for the customer.
+ */
+export const sendXPayPaymentFailedEmail = async (
+  order: XPayNotifyOrder,
+  ctx: { customerEmail: string; customerName: string },
+): Promise<void> => {
+  const retryUrl = orderStatusUrl(order);
+
+  const html = `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>Payment could not be completed - Order #${order.orderNumber}</title>
+    </head>
+    <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
+      <center>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto;">
+          <tr>
+            <td style="padding: 16px;" align="center">
+              <h1 style="color: #1a3a5c; font-size: 22px; margin: 0;">Iqbal Book Depot</h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
+              <h2 style="margin-top: 0; font-size: 19px; color: #b91c1c;">Your payment didn't go through</h2>
+              <p>Hi ${ctx.customerName},</p>
+              <p>We couldn't complete the online payment for order <strong>#${order.orderNumber}</strong>, so it has not been confirmed.</p>
+              <p><strong>Your order is still saved.</strong> You can try again with the same card, or choose another method — cash on delivery and bank transfer are both available.</p>
+              ${buttonHtml(retryUrl, 'Try Payment Again', '#1a3a5c')}
+              <p style="color: #666; font-size: 13px;">If your bank shows a pending charge, it is normally released on its own within a few days; nothing further is needed from you.</p>
+              <p>Need help? Email us at ${ADMIN_EMAIL} or reply to this email.</p>
+              ${footerHtml()}
+            </td>
+          </tr>
+        </table>
+      </center>
+    </body>
+    </html>
+  `;
+
+  await sendEmail(
+    ctx.customerEmail,
+    `Payment could not be completed — Order #${order.orderNumber}`,
+    html,
+    'PAYMENT_FAILED',
+    order.userId ?? undefined,
+  );
+};
+
+/**
+ * Spec 041 §10 — the abandoned-order notification.
+ *
+ * ⚠️ **Copy deviation, deliberate — flagged for product in `041-Progress.md`.**
+ * §10 words this as *"Your order is still waiting — complete payment"*, but the
+ * sweep that triggers it (`sweepAbandonedOrders`) **cancels the order and releases
+ * its stock**, and §9.3 rejects a new intent for a `CANCELLED` order — so "still
+ * waiting" would send the customer to a retry the backend refuses. The copy below
+ * states what actually happened and points back at the catalogue, where the same
+ * items can be ordered again.
+ */
+export const sendXPayPaymentExpiredEmail = async (
+  order: XPayNotifyOrder,
+  ctx: { customerEmail: string; customerName: string },
+): Promise<void> => {
+  const shopUrl = `${FRONTEND_URL}/products`;
+
+  const html = `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>Order #${order.orderNumber} was cancelled - payment not completed</title>
+    </head>
+    <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
+      <center>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto;">
+          <tr>
+            <td style="padding: 16px;" align="center">
+              <h1 style="color: #1a3a5c; font-size: 22px; margin: 0;">Iqbal Book Depot</h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
+              <h2 style="margin-top: 0; font-size: 19px;">Your order wasn't completed</h2>
+              <p>Hi ${ctx.customerName},</p>
+              <p>The online payment for order <strong>#${order.orderNumber}</strong> was never completed, so we have cancelled it and returned the items to stock.</p>
+              <p>Nothing was charged for this order. If you still want these items, you can order them again in a couple of minutes:</p>
+              ${buttonHtml(shopUrl, 'Browse the Store', '#1a3a5c')}
+              <p style="color: #666; font-size: 13px;">Stock moves quickly, so an item may sell out before you return — we're sorry for the inconvenience.</p>
+              <p>Need help? Email us at ${ADMIN_EMAIL} or reply to this email.</p>
+              ${footerHtml()}
+            </td>
+          </tr>
+        </table>
+      </center>
+    </body>
+    </html>
+  `;
+
+  await sendEmail(
+    ctx.customerEmail,
+    `Your order #${order.orderNumber} was cancelled — payment not completed`,
+    html,
+    'PAYMENT_EXPIRED',
+    order.userId ?? undefined,
+  );
+};
+
+/**
+ * Spec 041 §10 / §12.4 (A2) — amount-mismatch alert to ops.
+ *
+ * This is the "money moved but we refuse to fulfil" case: the customer was charged
+ * an amount we cannot match against what we sent, so the order is held for review
+ * and **never restocked** — restocking would oversell a unit we no longer hold, and
+ * we would still owe the money back.
+ *
+ * Nothing else warns a human. Every other guard in this feature answers the
+ * customer, not ops, so without this email a mismatched payment waits for someone to
+ * notice a review flag — which is why §12.5 requires the alert to carry the same
+ * reference the customer is shown, so both sides are looking at one identifier.
+ *
+ * `emailType` follows the D5 precedent (`sendXPayReconcileReportEmail`): `EmailType`
+ * has no ops-alert member, and the codebase already reuses these labels for adjacent
+ * admin mail. A dedicated value belongs in the migration that adds
+ * `PAYMENT_REFUNDED` (Phase 2), alongside `XPAY_RECONCILE_REPORT`.
+ */
+export const sendXPayAmountMismatchAlertEmail = async (details: {
+  orderId: string;
+  orderNumber: string;
+  /** The request reference the customer is also shown (§12.5 / D2). */
+  reference: string;
+  paymentIntentId: string | null;
+  reportedAmount: string | number | null;
+  expectedAmount: string | number | null;
+  currency: string | null;
+}): Promise<void> => {
+  const adminOrderUrl = `${FRONTEND_URL}/admin/orders/${details.orderId}`;
+
+  const row = (label: string, value: string): string =>
+    `<tr><td style="padding: 4px 10px 4px 0; color: #666; white-space: nowrap;">${label}</td><td style="padding: 4px 0;"><strong>${value}</strong></td></tr>`;
+
+  const html = `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>Amount mismatch - order #${details.orderNumber}</title>
+    </head>
+    <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
+      <center>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto;">
+          <tr>
+            <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
+              <h2 style="margin-top: 0; font-size: 19px; color: #b91c1c;">Amount mismatch — order held for review</h2>
+              <p>A verified XPay success arrived for order <strong>#${details.orderNumber}</strong>, but the amount does not match what we sent. The money has moved and the order has <strong>not</strong> been fulfilled or restocked. This needs a human decision (refund, or fulfil after checking the amount).</p>
+              <table role="presentation" cellpadding="0" cellspacing="0" style="font-size: 14px; margin: 12px 0 4px;">
+                ${row('Order', details.orderNumber)}
+                ${row('Gateway reported', `${String(details.reportedAmount ?? 'unknown')} ${details.currency ?? ''}`.trim())}
+                ${row('We sent', String(details.expectedAmount ?? 'unknown'))}
+                ${row('PaymentIntent', details.paymentIntentId ?? 'unknown')}
+                ${row('Reference', details.reference)}
+              </table>
+              ${buttonHtml(adminOrderUrl, 'Open the Order in Admin', '#b91c1c')}
+              <p style="color: #666; font-size: 13px;">The same reference appears on the customer's failure screen, so a support conversation and this alert line up on one identifier.</p>
+              ${footerHtml()}
+            </td>
+          </tr>
+        </table>
+      </center>
+    </body>
+    </html>
+  `;
+
+  await sendEmail(
+    ADMIN_EMAIL,
+    `⚠️ Amount mismatch — order #${details.orderNumber} held for review (ref ${details.reference})`,
+    html,
+    'PAYMENT_PENDING_VERIFICATION',
+  );
 };

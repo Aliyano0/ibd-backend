@@ -367,25 +367,32 @@ Automatic-capture path (ours): `requires_payment_method` → `requires_action` (
 
 > The docs stress reading the **exact** `pi_status` value XPay returns. We store it verbatim on the Payment row rather than translating it, and derive our own `PaymentStatus`/`OrderStatus` from it per §9.1.
 
-### 2.7 Payment methods — API values ≠ SDK values
+### 2.7 Payment methods — **three** vocabularies, not two ⚠️ (corrected 2026-09-29)
 
-This is a documented trap: **`payment_method_types` (API) and `paymentMethods` (SDK) are not interchangeable.**
+A documented trap, and revision 2.2 fell into it: **`payment_method_types` (Payments API) and `paymentMethods` (Web SDK) are not interchangeable — and there is a *third* vocabulary.** The hosted-checkout list (`payment_methods` on the B2B API and payment links: `card | easypaisa | jazzcash | googlepay | dqr`) is **not** accepted by `POST /public/v1/payment/intent`. Revision 2.2 sourced the API value from that list, and that single mistake is what broke JazzCash in stage (§6.14).
+
+A value-by-value probe of the sandbox endpoint (`scripts/probe-xpay-methods.ts`, kept in the repo: re-run it before adding a method) established the Payments API enum exactly:
+
+| `payment_method_types` sent | Endpoint answer |
+|---|---|
+| `card` · `bank` · `token` | accepted |
+| `wallet` · `jazzcash` · `jazzcash-wallet` · `easypaisa` · `easypaisa-wallet` | **400** — `"payment_method_types" must be one of [card, bank, token]` |
+
+So there are exactly **three** values, and a wallet payment is an intent of type **`bank`**: *which* wallet the customer then sees is the element's decision (`paymentMethods: ['jazzcash']`), never the intent's.
 
 | Method | PaymentIntent `payment_method_types` | Web SDK `paymentMethods` value | Platform support |
 |---|---|---|---|
-| Card | `card` | `card` | Web, RN, Android, Flutter, Swift |
-| EasyPaisa | `easypaisa-wallet` | `easypaisa` | Web, RN, Android, Flutter, Swift |
-| JazzCash | `jazzcash-wallet` | `jazzcash` | Web, RN, Android, Flutter, Swift |
-| Google Pay | `Google Pay` (exact capitalisation) | `googlepay` | Web, Flutter only |
-| BaadMay | `baadmay` | `bnpl` | Web, Flutter only |
-| Raast Request to Pay | `rtp` | `rtp` | Web, Flutter only |
-| Raast Dynamic QR | `dqr` | `dqr` | Web, Flutter only |
-| Buy now, pay later | `bnpl` | `bnpl` | — |
-| JazzCash BNPL | `jazzcash-bnpl` | — | **server-to-server wallet session + redirect flow** |
-| Bank | `bank` | — | — |
-| Wallet | `wallet` | — | — |
-| Saved token | `token` | — | Tokenization |
-| Raast (generic) | `raast` | — | — |
+| Card | `card` (verified) | `card` | Web, RN, Android, Flutter, Swift |
+| JazzCash | `bank` (verified — a wallet rail on a bank-type intent) | `jazzcash` | Web, RN, Android, Flutter, Swift |
+| EasyPaisa | **not established** — untestable in stage, so the method stays `enabled: false` | `easypaisa` | Web, RN, Android, Flutter, Swift |
+| Google Pay | **not established** — method disabled | `googlepay` | Web, Flutter only |
+| BaadMay | **not established** — method disabled | `bnpl` | Web, Flutter only |
+| Raast Request to Pay | **not established** — method disabled | `rtp` | Web, Flutter only |
+| Raast Dynamic QR | **not established** — method disabled | `dqr` | Web, Flutter only |
+| JazzCash BNPL | **not established** — method disabled (not embedded) | — | **server-to-server wallet session + redirect flow** |
+| Saved token | `token` (accepted by the endpoint; flow not built) | — | Tokenization |
+
+Hosted-checkout vocabulary (`payment_methods`, B2B API / payment links **only** — never sent as `payment_method_types`): `card`, `easypaisa`, `jazzcash`, `googlepay`, `dqr`, plus `bank`, `wallet`, `raast`, `bnpl`, `jazzcash-bnpl`.
 
 **Rules:**
 - Only methods **configured for our merchant account** can be displayed and processed (configured in XAP → **Gateways**, and JazzCash requires our JazzCash credentials there).
@@ -402,8 +409,15 @@ This is a documented trap: **`payment_method_types` (API) and `paymentMethods` (
 >
 > ```ts
 > type XPayPaymentMethodConfig = {
->   /** Value sent as `payment_method_types` on the PaymentIntent (API) */
->   apiValue: string;
+>   /**
+>    * Value sent as `payment_method_types` on the PaymentIntent (API).
+>    *
+>    * Must be one of `XPAY_INTENT_METHOD_TYPES` (`card` | `bank` | `token`) — or `null` when
+>    * the correct value has NOT been established with the provider. `null` is deliberate:
+>    * `resolveCheckoutMethod` refuses to send it, so a guessed value can never reach XPay
+>    * and come back as a customer-visible "method unavailable" (§6.14).
+>    */
+>   apiValue: XPayIntentMethodType | null;
 >   /** Value passed to the SDK element's `paymentMethods` option (UI) */
 >   sdkValue: string;
 >   /**
@@ -418,18 +432,19 @@ This is a documented trap: **`payment_method_types` (API) and `paymentMethods` (
 > };
 >
 > export const XPAY_METHODS: Record<string, XPayPaymentMethodConfig> = {
->   card:          { apiValue: 'card',            sdkValue: 'card',      integrationMode: 'embedded', enabled: true  },
->   jazzcash:      { apiValue: 'jazzcash-wallet', sdkValue: 'jazzcash',  integrationMode: 'embedded', enabled: true  },
->   easypaisa:     { apiValue: 'easypaisa-wallet',sdkValue: 'easypaisa', integrationMode: 'embedded', enabled: false },
->   googlepay:     { apiValue: 'Google Pay',      sdkValue: 'googlepay', integrationMode: 'embedded', enabled: false },
->   bnpl:          { apiValue: 'baadmay',         sdkValue: 'bnpl',      integrationMode: 'embedded', enabled: false },
->   raast_rtp:     { apiValue: 'rtp',             sdkValue: 'rtp',       integrationMode: 'embedded', enabled: false },
->   raast_dqr:     { apiValue: 'dqr',             sdkValue: 'dqr',       integrationMode: 'embedded', enabled: false },
->   jazzcash_bnpl: { apiValue: 'jazzcash-bnpl',   sdkValue: 'n/a',       integrationMode: 'server-to-server', enabled: false },
+>   // `bank`, not the hosted-checkout spelling `jazzcash-wallet` — and verified, not inferred.
+>   card:          { apiValue: 'card',  sdkValue: 'card',      integrationMode: 'embedded', enabled: true  },
+>   jazzcash:      { apiValue: 'bank',  sdkValue: 'jazzcash',  integrationMode: 'embedded', enabled: true  },
+>   easypaisa:     { apiValue: null,    sdkValue: 'easypaisa', integrationMode: 'embedded', enabled: false },
+>   googlepay:     { apiValue: null,    sdkValue: 'googlepay', integrationMode: 'embedded', enabled: false },
+>   bnpl:          { apiValue: null,    sdkValue: 'bnpl',      integrationMode: 'embedded', enabled: false },
+>   raast_rtp:     { apiValue: null,    sdkValue: 'rtp',       integrationMode: 'embedded', enabled: false },
+>   raast_dqr:     { apiValue: null,    sdkValue: 'dqr',       integrationMode: 'embedded', enabled: false },
+>   jazzcash_bnpl: { apiValue: null,    sdkValue: 'n/a',       integrationMode: 'server-to-server', enabled: false },
 > };
 > ```
 >
-> **Rules:** only `enabled && integrationMode === 'embedded'` methods may be offered in the MVP checkout; `enabled` is driven by the same config the `/payments/xpay/config` endpoint exposes; and enabling a non-embedded method later is a **new integration**, not a config toggle (the registry records that explicitly).
+> **Rules:** only `enabled && integrationMode === 'embedded'` methods may be offered in the MVP checkout; an `apiValue` of `null` is a **hard block** on creating an intent for that method (never a fallback to a guess), and `enabled` is driven by the same config the `/payments/xpay/config` endpoint exposes. Enabling a non-embedded method later is a **new integration**, not a config toggle (the registry records that explicitly), and enabling a disabled one requires **first** establishing its `payment_method_types` value against the provider (§2.7).
 
 ### 2.8 Test data (official, from XPay support + the docs)
 
@@ -664,7 +679,8 @@ model Payment {
   /// pi_status exactly as XPay returns it: requires_payment_method |
   /// requires_action | requires_capture | succeeded. Never translated.
   xpayPiStatus        String?
-  /// The payment_method_types value we sent ('card' | 'jazzcash-wallet' | ...)
+  /// The payment_method_types value we sent ('card' | 'bank' | 'token' per §2.7 — 'bank'
+  /// for a wallet such as JazzCash, which is why this is never the customer-facing name)
   xpayPaymentMethod   String?
   /// Amount we sent as `amount` in the PaymentIntent request (PKR, per §2.3 rule).
   /// Stored explicitly so the webhook amount check is an exact integer comparison
@@ -1027,9 +1043,9 @@ Content-Type: application/json
 
 ### 5.2 `GET /api/v1/payments/xpay/:paymentIntentId/status` — status for the UI
 
-**Middleware:** `optionalAuthenticate → xpayStatusLimiter → validateParams(xpayIntentIdParamSchema)`
+**Middleware:** `optionalAuthenticate → xpayStatusLimiter → validateParams(xpayIntentIdParamSchema) → validateQuery(xpayStatusQuerySchema)`
 
-**Auth:** resolved through `XPayPaymentAttempt.xpayPaymentIntentId → orderId → Order`. Authenticated callers must own the order; guests pass `?guestEmail=` (the convention already used by the receipt-thumbnail endpoint).
+**Auth:** resolved through `XPayPaymentAttempt.xpayPaymentIntentId → orderId → Order`. Authenticated callers must own the order; guests pass `?guestEmail=` (the convention already used by the receipt-thumbnail endpoint) — the email is the proof **on this route only**, because the PI id it is addressed by never leaves the tab that created it (A5), which makes it a capability in its own right. §5.2b, addressed by an id that *does* travel, therefore demands the full pair.
 
 **Response**
 
@@ -1053,7 +1069,11 @@ Content-Type: application/json
 **Behaviour:**
 
 - Default: **reads our database only** — no gateway call. The webhook (or reconciliation) writes state; the UI only reads it. Cheap, rate-limit-safe, immune to gateway outages.
-- `?refresh=1`: performs a server-side `GET /public/v1/payment/intent/details/{pi_id}` and applies the **same handler** used by webhooks (§6.5). This is the sanctioned *"retrieve the current XPay resource… after an ambiguous or apparently stale notification"* path, gives the UI a way to self-heal when a notification is slow, and is **breaker-guarded**.
+  - **One write, and it is a repair rather than a decision.** If our own ledger records the latest attempt as `succeeded` while its `Payment` is still non-terminal — a *verified* success whose fulfilment never completed, which is exactly what a lost, misrouted or unregisterable notification leaves behind — the read re-applies it through the same `applySucceededIntent` handler **before** the response is built (`repairStrandedSuccess(…, 'status_read')`). Serving that shape untouched is not neutral: a terminal status is not a *live* attempt and attempts remain, so the view reports `canRetry: true` and the panel invites a customer who has **already paid** to pay again. With the repair, the next read settles the order — with or without `?refresh=1` — which is what makes this endpoint self-healing when no notification can arrive. Provider-free by design (the status being re-applied was verified by the provider when it was recorded, and a repair must not require a reachable gateway), idempotent by A1, and still subject to the currency, X2, A7 and C4 guards.
+- `?refresh=1`: performs a server-side `GET /public/v1/payment/intent/details/{pi_id}` and applies the **same handler** used by webhooks (§6.5) — **including fulfilment**: a `succeeded` answer marks the order `PAID`/`CONFIRMED` through `applySucceededIntent`, exactly as the webhook would (§14.2). This is the sanctioned *"retrieve the current XPay resource… after an ambiguous or apparently stale notification"* path, gives the UI a way to self-heal when a notification is slow **or never arrives** (a webhook URL the gateway cannot reach, a lost delivery), and is **breaker-guarded**.
+  - Because it can fulfil, the response is read back **after** applying the result, so the customer's own poll cannot be told "still confirming" about the payment it just made — and the frontend (which settles on `paymentStatus === 'PAID'`) stops polling a settled order.
+  - Idempotent by construction: the applied result is the same guarded transition the webhook uses, so the attempt is terminal afterwards and later polls become pure database reads (no further provider calls).
+  - If the retrieve itself fails (outage / breaker OPEN), the endpoint **degrades to the stored state** and still answers `200`. An outage must not hand the customer a `5xx` — which the UI can only render as a failed payment plus a support reference — for a payment that may well have succeeded.
 - Used by the frontend after `confirmPayment()` returns and by the "Check payment status" affordance.
 
 > ### ⚠️ A5 — The PI-keyed endpoint alone is insufficient
@@ -1064,9 +1084,9 @@ Content-Type: application/json
 
 ### 5.2b `GET /api/v1/payments/xpay/order/:orderId/status` — status by order (recovery path) 🆕
 
-**Middleware:** `optionalAuthenticate → xpayStatusLimiter → validateParams`
+**Middleware:** `optionalAuthenticate → xpayStatusLimiter → validateParams(xpayOrderIdParamSchema) → validateQuery(xpayOrderStatusQuerySchema)`
 
-**Auth:** identical ownership proof to §5.1 (JWT owner, or guest `guestEmail` **and** `orderNumber` — both required, matching the intent endpoint).
+**Auth:** identical ownership proof to §5.1 (JWT owner, or guest `guestEmail` **and** `orderNumber` — both required, matching the intent endpoint). The pair is enforced in two places on purpose: the query schema rejects a *half*-proof with `422` at the edge (mirroring `xpayCreateIntentSchema`, so a client bug is visible instead of reading as a failed ownership check), and the service then compares **both values** against the order and answers a single `403` for either mismatch — the guest is never told which half was wrong.
 
 **Behaviour:** resolves the order's **latest** `XPayPaymentAttempt` and returns the same shape as §5.2, plus recovery hints:
 
@@ -1092,6 +1112,7 @@ Content-Type: application/json
 ```
 
 - `?refresh=1` performs the same breaker-guarded XPay retrieve as §5.2 and re-applies the shared handler.
+- It also inherits §5.2's **recorded-success repair**: a `succeeded` attempt on a still-unpaid order is fulfilled before the view is built, so a customer who reloaded the page (and therefore no longer holds the `paymentIntentId` — A5) can settle an order whose notification never arrived.
 - **No** `clientSecret`/`encryptionKey` is ever returned here — they were only ever in memory. A resume therefore **creates a new PI** (§6.3) and re-mounts the element.
 - Drives the frontend's **Resume payment** affordance (frontend spec §2.2/C1): *"Your payment is still being confirmed"* / *"Try payment again"*.
 
@@ -1117,7 +1138,8 @@ presence check (raw body must exist)  →  xpayWebhookLimiter (generous)  →  c
       fallback  : HMAC-SHA256(webhookSecret, JSON.stringify(JSON.parse(rawBody)))
    (XPay's documented scheme is the JSON.stringify form; supporting both is one extra
     line and removes any doubt about which form their sender uses.)
-   → missing/malformed/mismatch → 400 + security log
+   → missing/malformed/mismatch → 400 + security log + ops alert **carrying a request
+     fingerprint** (below), because "failed" is not a diagnosis
 3. JSON.parse the body
 4. Validate the minimal envelope: type === 'PAYMENT_INTENT_NOTIFICATION'
    → unknown type → record + 200 (forward-compatible)
@@ -1138,6 +1160,15 @@ presence check (raw body must exist)  →  xpayWebhookLimiter (generous)  →  c
 | `400 { error: 'ENVIRONMENT_MISMATCH' }` | `payload.mode` differs from our config | Misconfiguration — alerts us loudly |
 | `500` | Unexpected internal failure | Retry is desirable |
 | `503 { error: 'GATEWAY_MISCONFIGURED' }` | `XPAY_WEBHOOK_HMAC_SECRET` missing (fail-closed, §7.3) | Retries + ops alert |
+
+**A rejection must name its cause (added 2026-09-29).** `xpay.webhook.invalid_signature` exists for two opposite situations, and whoever is woken by it has to decide between *checking a secret* and *doing nothing*:
+
+| Cause | Shape of the request | What the alert says |
+|---|---|---|
+| A real XPay event whose signature cannot be verified (rotation, wrong secret, a provider-side change) | XPay's envelope (`type: PAYMENT_INTENT_NOTIFICATION` **and** `payment_intent_id`/`mode`), a multi-KB JSON body, `axios/…`-style sender | *"an XPay event arrived unsigned or mis-signed"* + re-check the portal's Webhook HMAC secret |
+| A probe/scanner on a public URL (or a human testing reachability with `curl`) | 2 bytes, no envelope, `curl/…` | *"unsigned request carrying no XPay event"* + no action needed |
+
+Both still `400`, both still increment `xpay_webhook_invalid_signature_total`, both still alert — §13's "any → immediate alert" is unchanged. What changed is that the alert now carries a **fingerprint** of the request: sender user-agent, content type, byte count, the received header **names**, and whether the body carries the XPay envelope (`describeUnverifiedWebhookRequest`, `xpay.service.ts`). **No header value is ever included** (§7.7/M1): the rejected request carries the very `x-signature` we could not verify, and a failed verification must not persist a credential. The header-*name* list is what covers the remaining case — a genuine event signed under a name we do not read. This was added because on 2026-09-29 a `curl -d '{}'` reachability check raised that alert against a webhook that had answered `200` and fulfilled an order minutes earlier, and the alert's own two lines could not say so; diagnosing it required reading `http.log`.
 
 ### 5.4 Order-creation contract change (`POST /api/v1/orders`)
 
@@ -1514,7 +1545,8 @@ export const assertTransition = (from: InternalPaymentStatus, to: InternalPaymen
 | `pi_status: requires_capture` | `PENDING` (manual capture not used) |
 | `pi_status: succeeded` / webhook `status: succeeded` | `PAID` |
 | webhook `status: <failure>` | `FAILED` (only when the transition is legal) |
-| `transaction_details.status` (e.g. `CAPTURED`) | stored verbatim on the attempt as audit context |
+| `transaction_details.status` (e.g. `CAPTURED`) | stored verbatim on the attempt as audit context — **never** a promotion (fulfilment still requires `pi_status: succeeded`) |
+| `transaction_details.status: FAILED` beside a retryable `pi_status` | `FAILED` — the attempt's own money verdict (§6.15) |
 
 **Why this is more than tidiness:** `assertTransition` becomes the *single* place that enforces A1, instead of the guard being re-implemented (and eventually forgotten) in `applySucceededIntent`, `markIntentFailed`, the reconcile job and the admin refund path. The mapper is the *only* file that knows XPay's vocabulary, so a provider status rename is a one-file change — and the reviewed plan's rule 7 ("terminal payment states cannot regress") becomes executable rather than aspirational.
 
@@ -1536,17 +1568,72 @@ export const assertTransition = (from: InternalPaymentStatus, to: InternalPaymen
 | abandoned / expired intent | `FAILED` | `CANCELLED` | Restock after grace (§9.2) |
 | full refund (Phase 2) | `REFUNDED` | `REFUNDED` | Phase 2 |
 
-**Curated failure messages** (never render gateway text — §7.7):
+**Curated failure messages** (never render gateway text — §7.7). The `failureCode` is **derived** by `classifyProviderFailure` (§6.15) from the transaction verdict and the acquirer's code — not copied from `pi_status`, which for a failed wallet attempt says `requires_payment_method` and names nothing a customer can act on:
 
 | `failureCode` | Customer message |
 |---|---|
 | `AMOUNT_MISMATCH` | "We couldn't verify the payment amount, so the order wasn't confirmed. Our team has been notified." |
-| decline (test: expiry `05/39`) | "Your payment was declined. Please try another card or a different payment method." |
-| 2DS / authentication failure | "We couldn't verify your identity with your bank, so the payment wasn't completed." |
-| JazzCash failure | "The JazzCash payment wasn't completed. You can try again or use another method." |
+| `DECLINED` (issuer decline; also the acquirer's `05`/`51`) | "Your payment was declined. Please try another card or a different payment method." |
+| `AUTH_FAILED` (3DS / wallet OTP challenge failed) | "We couldn't verify your identity with your bank, so the payment wasn't completed." |
+| `JAZZCASH_FAILED` (any other wallet failure) | "The JazzCash payment wasn't completed. You can try again, check your payment details, or use another method." |
+| `JAZZCASH_DETAILS_MISMATCH` (**new — §6.15**) | "JazzCash couldn't match your wallet details, so the payment wasn't completed. Check that your JazzCash mobile number and CNIC are correct, then try again." |
+| `TIMED_OUT` (expired / cancelled / timed out at the provider) | "The payment timed out before it completed. You can try again." |
+| `PAYMENT_FAILED` (definitively failed, nothing actionable) | The generic copy below |
 | gateway unreachable (breaker open) | "Online payment is temporarily unavailable. Please choose Cash on Delivery or bank transfer." |
 | fractional total (rounded up) | No message — the panel shows the rounded chargeable amount (§2.3) |
-| anything unmapped | "Your payment couldn't be completed. Please try again or choose Cash on Delivery." |
+| anything unmapped (neither our enum nor a recognisable provider reason) | "Your payment couldn't be completed. Please try again or choose Cash on Delivery." |
+
+---
+
+### 6.14 PaymentIntent method vocabulary — fail fast, never guess (added 2026-09-29)
+
+`POST /public/v1/payment/intent` accepts exactly `card | bank | token` (§2.7). The registry's `apiValue` is therefore typed `XPayIntentMethodType | null`, and `resolveCheckoutMethod` — the single place where an SDK value becomes an API value — is the enforcement point:
+
+- an entry whose `apiValue` is `null` (**not established** with the provider) or is absent from `XPAY_INTENT_METHOD_TYPES` is **refused before any HTTP call**: `PaymentConfigurationError` (`PAYMENT_GATEWAY_MISCONFIGURED` → gateway-unavailable copy plus the COD / Bank-Transfer switch, never a decline), `xpay.intent.create{result="misconfigured_method"}`, and one log line naming the SDK value, the bad `apiValue` and the accepted enum.
+- the resolved type is **narrowed** by `isXPayIntentMethodType`, so `payment_method_types: method.apiValue` can only ever be built from a verified value.
+
+**Why fail fast instead of sending and inspecting the answer:** a rejected `payment_method_types` returns HTTP 400 whose text contains "method", `mapProviderFailure` maps that substring to `PROVIDER_METHOD_NOT_ENABLED` ("That payment method is not enabled for this account"), and the panel renders it as *"That payment method is not available right now"* — a sentence about **the customer's** choice describing **our** configuration bug, with nothing in it an engineer could act on. Live JazzCash failed exactly this way: the registry carried the hosted-checkout spelling `jazzcash-wallet` as an `apiValue`, XPay refused it, and the customer was told their method was unavailable. Refusing locally keeps the blame, the alert and the runbook on our side, and turns a silent misconfiguration into a loud one.
+
+---
+
+### 6.15 The transaction verdict — `pi_status` and `transaction_details` disagree by design (added 2026-09-29)
+
+**A live JazzCash wallet payment failed and nothing on our side said so.** The notification arrived as:
+
+```jsonc
+{ "status": "requires_payment_method",
+  "transaction_details": { "status": "FAILED", "gateway": "jazzcash-wallet",
+                           "status_code_from_bank": "156",
+                           "response_from_bank": "Transaction failed. The CNIC and mobile number you provided do not match or the provided mobile number does not have a JazzCash Wallet." } }
+```
+
+`requires_payment_method` is also exactly what a **genuinely in-progress** attempt reads (§6.7), so the mapper classified a dead payment as *still live*: the panel had no terminal state to settle on and stayed on *"still confirming"* for a customer whose money had not moved.
+
+**XPay's two statuses answer different questions, and on bank/wallet rails they routinely disagree:**
+
+| Signal | The question it answers |
+|---|---|
+| `status` / `pi_status` | The state of the **container** the customer may reuse — it returns to `requires_payment_method` after *any* failed attempt |
+| `transaction_details.status` | The verdict on **this attempt's money** — `CAPTURED`, `FAILED`, `DECLINED`, … |
+
+`deriveIntentVerdict` (`src/services/xpay.mapper.ts`) is the **single** authority for "did this attempt fail?", used by the webhook dispatcher, the retrieve/`?refresh=1` path and the reconciliation sweeps, so the three can no longer disagree about the same PaymentIntent. Precedence:
+
+1. **`pi_status: succeeded` wins outright.** A stale transaction failure beside a succeeded intent is exactly the out-of-order case A1 exists for; fulfilment may never be blocked by a transaction string.
+2. **A transaction failure on a retryable PI status is a failure** — eligible statuses are `requires_payment_method`, `requires_action` and *absent*. `requires_capture` is deliberately **not** eligible: the authorization already succeeded, so a contradictory `FAILED` beside it keeps the PI-only reading and leaves the amount/fulfilment paths in charge (the conservative outcome for a payload that disagrees with itself).
+3. **Otherwise the PI status decides**, exactly as before — including the two `requires_*` values that stay `PENDING` because the customer may yet complete them in the element.
+4. **A present-but-unknown PI status is never acted on, even beside a transaction failure** (`unrecognised` → nothing applied, `xpay.indeterminate` counted). An *absent* PI status does not block a transaction-declared failure: there is no PI opinion to contradict, and `unrecognised` stays false so the verdict is applied — `unrecognisedPiStatus` still carries the D1 vocabulary-moved signal for ops (§13).
+5. **A transaction verdict never promotes.** Fulfilment still requires `pi_status: succeeded`; `CAPTURED` remains audit context (§6.6).
+
+**The reason the customer is shown is curated, not mirrored** (`classifyProviderFailure`, `XPAY_FAILURE_CODE`): most actionable first — `JAZZCASH_DETAILS_MISMATCH` (bank code `156`, or CNIC/mobile wording), then `JAZZCASH_FAILED`, `TIMED_OUT`, `DECLINED` (`05`/`51`/decline wording), `AUTH_FAILED`, else `PAYMENT_FAILED`. `DECLINED`/`JAZZCASH_FAILED`/`AMOUNT_MISMATCH` remain the codes the panel already knew; `JAZZCASH_DETAILS_MISMATCH`, `AUTH_FAILED` and `PAYMENT_FAILED` are new to it (frontend change-log **2.2c**).
+
+**What is stored, and what is not.** The Payment keeps `xpayFailureCode` (our enum) and `xpayFailureMessage` — an **enum-only** detail string, `pi=<x> txn=<y> gateway=<g> bank=<n>`, because that column is served by the status API to a browser. The acquirer's own sentence is **never** stored on a row an endpoint serves and never returned (§8.3b rule 1, §7.7); it goes to the attempt's `lastWebhookPayload` and to the ops log line, where the exact wording is what explains the failure to a human.
+
+**Two consequences elsewhere, both required for the fix to hold end to end:**
+
+- **§9.1 — the retry must stay open.** `assertNoConflictingAttempt` treats a *recorded* failure as "not a live attempt" however the provider's PI string reads, so the customer is not refused with *"a payment for this order is still being completed"* — and no retrieve is spent proving it. The reconcile still runs for every attempt that carries **no** failure, so the A6/C2 double-charge window stays closed.
+- **§5.2/§9.2 — the retrieve path, and the sweeps.** A retrieve of a failed wallet attempt also answers `requires_payment_method`, so `reconcileAttemptWithXPay` classifies it the same way, returns `failureCode`/`failureMessage`/`transactionDetails`, and `?refresh=1` applies it through `markIntentFailed` — the shared handler, with A1 and the attempt ledger intact. `syntheticPayloadFromRetrieve` carries `transaction_details` so a failure discovered by a sweep or a refresh is recorded with **the same** reason a webhook-discovered one gets. A refresh on a live attempt that carries no verdict changes nothing.
+
+**Tests.** `tests/unit/xpay-failure-verdict.test.ts` (18 cases: the verdict's precedence, the classification, and that the detail never contains provider prose); `tests/integration/xpay-fulfilment.db.test.ts` (the live notification through the dispatcher, the status view offering the retry, the guard, and a retrieve-shaped payload); `tests/integration/xpay-intent-guards.db.test.ts` (the retrieve classification and `?refresh=1`, driven through the injectable transport).
 
 ---
 
@@ -1669,39 +1756,62 @@ The docs are explicit: *"Do not store sensitive card values, API secrets, webhoo
 Because the element lives on our page (§3.1), a CSP is ultimately required — but **sequencing matters more than speed here** (product-owner decision, 2026-09-22):
 
 1. **Ship the MVP with no CSP first** — exactly as the app behaves today, so nothing can block the payment iframe while we are still proving the integration.
-2. **Capture the real XPay origins** (`js.xstak.com`, the element iframe origin, and the API host) from browser **DevTools → Network/Console** during the first staging payment run (Q4). This takes minutes and does not require XPay support.
-3. **Then add the CSP to `proxy.ts`** as a follow-up commit in the **same branch**, built from named origin constants, with violation reporting in staging and **zero violations** on a full payment run before production.
+2. ✅ **Done 2026-09-30 (answers Q4 / FE-Q1):** the origins were captured from **DevTools → Elements/Network** during a staging checkout — the SDK script **and** the element iframe are both `https://js.xstak.com` (iframe document at `/v5/core-stage/index.html`), and the element's API calls are issued **from inside the iframe** (§7.9). No XPay support involvement was needed.
+3. **Now add the CSP to `proxy.ts`** as a follow-up commit in the **same branch**, built from named origin constants, **report-only first** in staging with violation reporting, and **zero violations** on a full payment run before production.
 
 That ordering de-risks the one real failure mode (an over-eager CSP silently blocking payment) while still landing the hardening before go-live.
 
 | Requirement | Detail |
 |---|---|
-| CSP | `script-src` allowing `https://js.xstak.com`; `frame-src` allowing the XPay element origin(s); `connect-src` allowing `https://xstak-pay-stg.xstak.com` (and the live host). **No wildcards.** `frame-ancestors 'self'` retained |
+| CSP | `script-src` + `frame-src` allowing `https://js.xstak.com` (the SDK **and** the element iframe — confirmed 2026-09-30, §7.9). `script-src` must also keep **`'unsafe-inline'`**: the 3DS2 challenge auto-submit is an **inline script inside the SDK's provider-generated `srcdoc` frame**, which inherits our policy and cannot carry a nonce we inject (see the §7.9 addendum). `connect-src 'self'`. **Correction to the earlier assumption:** the element's calls to `xstak-pay-stg.xstak.com` are issued *from inside the iframe* and are governed by the iframe's own policy, so that host is **not** needed in ours unless a first-party call is ever added. **No wildcards.** `frame-ancestors 'self'` retained |
+| CSP `form-action` | **Deliberately omitted — do not set it to `'self'`.** The 3DS2 challenge form posts cross-origin from a `srcdoc` frame that inherits our CSP, to an **issuer-chosen** ACS host (`mtf.gateway.mastercard.com` in the 2026-09-30 run); narrowing this directive breaks the OTP step for cards whose ACS differs. If a policy eventually requires it, allow `https:` — never a single host |
 | `X-Frame-Options` | `DENY` stays for our own pages (we are the *embedder*, not the embedded) |
 | `Permissions-Policy` | Added and reviewed; the Payment Request API not delegated unless XPay's SDK requires it |
-| Iframe attributes | Exactly as XPay documents; no `allow-same-origin` unless required |
+| Iframe attributes | Exactly as XPay documents. **Observed 2026-09-30:** the card frame is `<iframe src="https://js.xstak.com/v5/core-stage/index.html" title="Secure card payment input iframe" name="payment" id="iframe12345_#xpay-element" referrerpolicy="origin" allow="publickey-credentials-get *">` — no `sandbox` attribute, no `allow-same-origin`. **Note the delegation:** `allow="publickey-credentials-get *"` is WebAuthn/passkeys, so any `Permissions-Policy` response header we add **must** grant `publickey-credentials-get` for `https://js.xstak.com`, or the feature stays at its `self` default and passkeys break inside the payment frame (frontend §7.4) |
 | Verification | CSP violation reporting in staging with **zero violations** on a full payment run before production |
 | `dangerouslyAllowSVG` | Set `false` (frontend F1) before third-party payment JS is allowed on the page |
 | CSRF signature storage | Memory-only (frontend F3) — removes a token-harvesting surface co-resident with payment JS |
 
 > These were "Phase 2 prerequisites" in revision 1.0. They are now **in scope for this branch, but sequenced *after* the origin capture** rather than before the first staging test (§7.8).
 
-### 7.9 B7 — Verify how XPay Element actually renders (PCI scope) 🔴 **highest-value unknown**
+### 7.9 B7 — Verify how XPay Element actually renders (PCI scope) ✅ **RESOLVED 2026-09-30 — iframe-isolated, SAQ-A-EP confirmed**
 
-The docs call the element "XPay-hosted payment fields" and the OpenAPI says the card form is rendered in a **secure iframe**. But `confirmPayment()` receives `encryptionKey`, which implies **client-side encryption** of the collected values. Those two statements pull in different directions, and the answer materially changes our obligations:
+**Verified in staging (2026-09-30), from two real checkout runs — the record G-5 asked for:**
+
+| # | Observation | Result |
+|---|---|---|
+| 1 | **Elements** — where the card fields live | Inside a **cross-origin iframe**: `https://js.xstak.com/v5/core-stage/index.html` (`<iframe … title="Secure card payment input iframe" name="payment" referrerpolicy="origin" allow="publickey-credentials-get *">`, no `sandbox` attribute). Identical across both checkouts. The **3DS2 challenge** overlay is injected by the SDK **inside our `#xpay-element` container** (§7.9 addendum) |
+| 2 | **Network** — where the card data goes | `POST https://xstak-pay-stg.xstak.com/public/v1/payment/intent/confirm?pi_client_secret=…` issued **from the iframe** (`Referer: https://js.xstak.com/`). The card fields in the body (`number`, `cvc`, `exp_month`, `exp_year`, `cardholder_name`) are **ciphertext** — base64 blobs consistent with client-side encryption under the `encryptionKey` |
+| 3 | **Our origin** — what reaches us | Nothing card-shaped. The only requests to our own origin during the run are the Next.js server actions carrying `orderId` / `paymentIntentId` / `guestEmail`. No PAN, no CVC, no expiry — not in a header, not in a body |
+| 4 | **Credentials on the wire** | `x-api-key` is the **publishable** key (`xpay_pk_test_…`) plus `x-account-id`, exactly as S2 requires; `pi_client_secret` appears only inside the **iframe's own** request URL (S3 governs our side: never log or persist it — unchanged) |
+
+**Conclusion: the element is iframe-isolated.** Our scope is **SAQ-A-EP** — confirmed by observation, not assumed. The second row of the table below (fields rendered in our DOM) **does not apply**, so the escalation it triggers — re-auditing every third-party script on the checkout route as cardholder-data-environment surface — is **not** required on this evidence. The CSP is still **mandatory** (a CDE with an embedded payment page requires one under SAQ-A-EP) and remains the last security item on the frontend (§7.4 / FE-Q1 / FE-12).
+
+> **Addendum — the 3DS2 challenge frame (answered the same day).** The one thing this run could not show was the challenge step, and it matters for the CSP rather than for the scope. The sandbox **3DS2 Challenge** card produced exactly what the SDK documents: a **full-viewport overlay the SDK injects into our DOM** (`#3ds-popup-main__xpay-element`, `position: fixed; inset: 0; z-index: 2`, `data-dom-node="#xpay-element"`) containing a boxed iframe (`#3ds-iframe__xpay-element`, 40 % × 75 %) that is **`srcdoc`-based, not `src`-based**: its content is an inline `<form action="https://mtf.gateway.mastercard.com/acs/mastercard/v2/prompt" method="POST">` carrying a `creq` field, plus an **inline script** that submits it. Three consequences, all recorded in §7.8:
+> 1. **No new `frame-src` origin** — there is no third-party frame URL to allow; a `srcdoc` frame inherits the embedder's origin, which is precisely why the SDK can build it.
+> 2. **`form-action` must not be narrowed.** A `srcdoc` document inherits our CSP, so the challenge's cross-origin POST to the issuer's ACS is governed by **our** `form-action`. A typical `form-action 'self'` hardening would therefore **break every 3DS2 challenge** — and pinning one ACS host is unsafe, because the ACS is chosen per *issuer* (this run went to Mastercard MPGS, other cards go elsewhere). The CSP therefore omits `form-action` (documented as a deliberate omission), or at most allows `https:`.
+> 3. **`script-src` must keep `'unsafe-inline'`** (or accept the challenge breaking). The auto-submit is an **inline script inside the provider-generated srcdoc document** — we cannot inject a nonce into it, so a nonce/hash-only policy would silently block the OTP step.
+>
+> For the scope this changes nothing: the OTP/CREQ travels **browser → ACS directly**, never through our origin or our backend, and the frame's script is provider-generated content inside a frame we do not script into. **SAQ-A-EP stands.**
+
+> **Production host names — ✅ answered 2026-09-30** by the official **XPay Go-Live Guide** (`XPAY_GO_LIVE_GUIDE.md`, PostEx docs): the production **API base URL is `https://xstak-pay.xstak.com`** (vs `xstak-pay-stg.xstak.com` in stage) and the production **Web SDK is `https://js.xstak.com/v5/xpay.js`** (vs the stage artefact). **The origin is identical in both environments**, so this CSP needs no production variant at all — only the paths and the backend's API host differ, and the API host is not in our policy anyway (the element calls it from inside its own iframe). Our `.env.example` already documents the same pair (`XPAY_LIVE_API_BASE_URL=https://xstak-pay.xstak.com`, `XPAY_SDK_URL=https://js.xstak.com/v5/xpay.js`), which closes the G-10 ambiguity too.
+
+**The question, as it stood before this observation.** The docs call the element "XPay-hosted payment fields" and the OpenAPI says the card form is rendered in a **secure iframe**. But `confirmPayment()` receives `encryptionKey`, which implies **client-side encryption** of the collected values. Those two statements pull in different directions, and the answer materially changes our obligations:
 
 | If the fields are… | Our PCI scope | What we must guarantee |
 |---|---|---|
 | **A cross-origin iframe** (expected) | **SAQ-A-EP** | Host-side hygiene: CSP, no card-field DOM access, no keylogging our own page |
 | **Rendered in our DOM** (possible) | **Materially higher** — the cardholder-data environment touches our page | Every script on the page is in scope: CSP becomes mandatory immediately, XSS and third-party-tag posture must be tightened before launch, and the Element's own JS becomes part of our audit surface |
 
-**How we determine it (during the first staging payment, ~5 minutes):**
+**The procedure used (M27 — executed 2026-09-30):**
 
 1. DevTools → **Elements**: is the card input inside `<iframe src="…xstak…">` or a direct `<input>` in our DOM?
 2. DevTools → **Network**: does the card data POST go direct-to-XPay (iframe origin) or through our own origin?
 3. Confirm where `encryptionKey` is used — if the browser encrypts before sending, a *leaked* key would not expose card data, but our page is still handling it.
 
 **Decision rule:** if it turns out **not** to be iframe-isolated, then before go-live we must (a) ship the CSP regardless of the earlier sequencing, (b) re-audit every third-party script on the checkout route, and (c) explicitly record the revised scope. This is why the CSP is already in scope for the branch rather than indefinitely deferred (§7.8).
+
+> **Applied 2026-09-30:** the fields **are** iframe-isolated, so this branch was not triggered. The scope statement stands as **SAQ-A-EP** and the CSP ships because SAQ-A-EP requires one — not because the scope changed.
 
 ### 7.10 Findings register
 
@@ -1723,7 +1833,7 @@ The docs call the element "XPay-hosted payment fields" and the OpenAPI says the 
 | **A7** | 🟠 High | Late success after cancel/restock would fulfil an order we no longer have stock for | §6.5 | `PAID_AFTER_CANCEL` guard: keep money visible, never fulfil, human decides (§6.5 step 3) |
 | **B1** | 🔴 **Critical** | Checkout could be used as a **card-validity oracle** (carding) | Flow design | Per-order attempt cap + velocity metric + documented Turnstile/reCAPTCHA escalation (§5.1) |
 | **B3** | 🟠 High | Case-sensitive signature compare could reject **every** webhook if hex case changes | §6.2 | Lowercase-normalize before comparing (§6.2) |
-| **B7** | 🔴 **Critical** | Unknown whether the element is iframe-isolated; if not, PCI scope is materially higher | XPay docs ambiguity | Verify in staging; CSP mandatory regardless (§7.9) |
+| **B7** | ✅ **Closed 2026-09-30** | ~~Unknown whether the element is iframe-isolated; if not, PCI scope is materially higher~~ — **verified: it is iframe-isolated** (card fields inside `https://js.xstak.com/v5/core-stage/index.html`; the card payload posts **from** the iframe, encrypted; nothing card-shaped reaches our origin) | XPay docs ambiguity | ✅ **Scope = SAQ-A-EP, established by observation** (§7.9). CSP mandatory regardless — frontend **FE-Q1** |
 | X2 | 🔴 High | ~~Amount unit ambiguity~~ | XPay docs | ✅ Resolved: PKR major units, ceiling rounding (§2.3) |
 | X2 | 🔴 High | Amount-unit ambiguity could cause mis-charges | XPay docs (Q1) | Fail-closed on fractional totals + exact amount equality (§7.5) |
 | X3 | 🟡 Medium | `clientSecret`/`encryptionKey` reach the browser | Embedded model | Handling rules (§7.6) |
@@ -1821,10 +1931,12 @@ Registered in `src/jobs/index.ts` alongside the existing jobs (respects the `JOB
 |---|---|---|
 | **Stranded-intent reconciler** | every 10 min | Find attempts still non-terminal (`requires_payment_method`/`requires_action`) and older than `XPAY_RECONCILE_AFTER_MINUTES` (default 30) → `GET /payment/intent/details/{pi_id}` → apply `succeeded` (fulfil) or treat as abandoned (fail + restock after grace). This is the **primary** safety net because XPay documents no webhook ordering guarantees |
 | **Unprocessed-notification replay** | every 15 min | `ProcessedWebhookEvent { processedAt: null, receivedAt < now − 5 min }` → re-run the handler (idempotent by design) |
-| **Abandoned-order sweep** | every 15 min | Orders `XPAY_ONLINE` + `PENDING` with **no** non-terminal attempt created in `XPAY_ORDER_ABANDON_HOURS` (default 6) → `Payment FAILED`, `Order CANCELLED`, **restock**, email a retry link |
+| **Abandoned-order sweep** | every 15 min | Orders `XPAY_ONLINE` + `PENDING` created more than `XPAY_ORDER_ABANDON_HOURS` ago (default 6), with no attempt created inside the grace window. **Before cancelling it asks, once:** an attempt recorded `succeeded` is **fulfilled** (the stranded-success repair — a paid order is never cancelled), a non-terminal attempt is verified with the provider (a `succeeded` answer fulfils instead), and if the breaker is OPEN the order is **skipped entirely** (`skippedUnverifiable`) because no money-moved claim can be checked. Only then → `Payment FAILED` (`ABANDONED`), `Order CANCELLED`, **restock**, email a retry link |
 | **Ledger cleanup** | daily 2 AM | Extend the existing `cleanupJob`: delete `ProcessedWebhookEvent` and old `XPayPaymentAttempt` payloads older than 90 days (the retention window is documented for audit) |
 
-All jobs are **bounded** (≈100 rows/run) and **breaker-aware**: when the breaker is OPEN they skip XPay calls and retry next cycle, so a gateway outage never causes a retry storm — `PENDING` orders simply stay pending until XPay recovers.
+All jobs are **bounded** (≈100 rows/run) and **breaker-aware**: when the breaker is OPEN they skip XPay calls and retry next cycle, so a gateway outage never causes a retry storm — `PENDING` orders simply stay pending until XPay recovers. For the abandoned-order sweep that rule is stricter than a retry: an order it cannot verify is **not** cancelled, because the cancel is what releases stock.
+
+**Failure containment (2026-09-29).** A sweep's *opening read* — the query that produces its work list — necessarily sits outside the per-item `try` (a per-item catch cannot cover the read that yields the items). That is how a single `P1008 SocketTimeout` on `xPayPaymentAttempt.findMany` rejected out of `reconcileStrandedIntents`, arrived at the process-level handler as an **unhandled rejection**, and made `server.ts` begin a graceful shutdown *while a card payment was in flight*. Two independent mistakes met there, and both are now fixed **in the sweep rather than in the caller**: every exported sweep is wrapped by `containSweepFailure`, so a rejected pass is logged (`[XPayReconcile] <pass> aborted`), counted (`xpay.reconcile.errors`) and **resolved** — the cycle is lost, never the process — and `jobs/index.ts` registers every job through `runDetached` instead of a bare `void job()`, so no scheduled task can raise an unhandled rejection by construction. A sweep deliberately does **not** retry into the outage it just met: the next cycle is minutes away, and "skip and try later" is already the rule everywhere else in this section. `tests/unit/xpay-sweep-containment.test.ts` pins all three properties.
 
 > Note: payment **settlement** (money reaching our account) is XPay's domain with its own reporting, so this is strictly *order-state* reconciliation.
 
@@ -1878,6 +1990,8 @@ The embedded model adds one new availability dependency: **the element cannot re
 
 **Key semantic distinction:** a *failed attempt* is **not** a failed order. Because XPay returns the PI to `requires_payment_method` and the customer can try again (often with a different card or method), we keep the order `PENDING` and record the failure on the attempt. The order only becomes `PAYMENT_REJECTED` when the failure is terminal or the order is abandoned/swept.
 
+**A *recorded* failure is not a live attempt (§6.15).** The pre-intent guard reads the attempt's own `failureCode` before it reads the provider's PI string, so the `requires_payment_method` XPay leaves behind after a failed wallet attempt can no longer be mistaken for one still in flight: the customer's *"Try payment again"* is neither refused with *"a payment for this order is still being completed"* nor made to wait on a retrieve. Attempts carrying **no** recorded failure reconcile exactly as before, so the A6/C2 double-charge window is unchanged.
+
 ### 9.2 Expiry, cancellation, stock release (mandatory)
 
 Stock is decremented at order creation (`order.service.ts:473-519`), so every unpaid XPay order holds inventory.
@@ -1897,7 +2011,18 @@ Stock is decremented at order creation (`order.service.ts:473-519`), so every un
 |---|---|
 | `AMOUNT_MISMATCH` | The customer **was charged**. Restocking would oversell a unit we no longer have *and* we still owe the money back. Hold the order for manual review; a human decides refund-then-restock |
 | `PAID_AFTER_CANCEL` | Paid after the sweep released stock. Stock stays released; a human decides whether to re-fulfil (re-reserve) or refund (A7) |
+| **Stranded success** — a `succeeded` attempt whose `Payment` is still non-terminal | Money **did** move; only the fulfilment is missing, so the repair path fulfils it (`applySucceededIntent`). Cancelling and restocking a paid order is the one outcome this section forbids |
 | Any state where `Payment.paymentStatus === 'PAID'` | Fulfilment or refund, never a silent stock release |
+
+**⚠️ A recorded success is never a restock.** `XPayPaymentAttempt.piStatus = 'succeeded'` with a
+non-terminal `Payment` means money moved and only our fulfilment is missing, so **every** path that meets it
+fulfils it (`applySucceededIntent`, idempotent) instead of treating the attempt as "terminal and
+unsuccessful": the `?refresh=1` retrieve, an ordinary status read (§5.2/§5.2b — where the un-repaired shape
+would also report `canRetry: true` and invite a second payment for money already captured), and the
+abandoned-order sweep. The same applies to an attempt that *cannot be checked*: if the
+breaker is OPEN, a non-terminal attempt older than the grace window is **left alone** for the next cycle
+rather than cancelled on an unverified assumption — the sweep's only unverifiable action would be the
+restock, so it does nothing.
 
 > **Rule of thumb:** restock only when we are certain **no money moved**. If the payment state is `PAID` — or we cannot prove it is not `PAID` — do not touch stock.
 
@@ -1933,7 +2058,7 @@ A failed XPay attempt must **not** create a new order (that would double order h
 |---|---|
 | Identity | Guests are identified by `guestEmail` + `orderNumber` (never by order id alone) |
 | Intent creation | `optionalCsrfProtection` + honeypot (existing guest conventions) |
-| Status polling | Requires the same `guestEmail` proof |
+| Status polling | §5.2b (addressed by **order**) requires the same pair as intent creation — `guestEmail` **and** `orderNumber`; §5.2 (addressed by **PaymentIntent**) takes the email alone, because that PI id is a capability that never left the tab that created it (A5) |
 | Emails | Order confirmation goes to `guestEmail` (existing behaviour) |
 | Account creation during checkout | Unchanged (`createAccount`/`password` flow) — XPay works with or without it |
 | Cross-device | Because there is **no redirect**, the "paid on desktop, opened on mobile" problem from revision 1.0 disappears: payment always happens in the tab that holds the checkout session |
@@ -2062,6 +2187,7 @@ XPAY_PUBLISHABLE_KEY=xpay_pk_live_…                    # (live sibling of XPAY
 | `CSRF_SECRET` | Required by the H2 fix; was absent from `.env.example` entirely |
 | `JWT_REFRESH_SECRET` | Required at boot by `src/config/jwt.ts` but missing from `.env.example` |
 | `JOBS_ENABLED` | Already supported by `src/jobs/index.ts` but undocumented — needed for rollback procedures |
+| `METRICS_TOKEN` | Added with the §13 sink: the bearer token `GET /metrics` requires. Deliberately **not** a boot assertion — unset means the route is off (404), so a deployment that was never given one keeps working and simply publishes no metrics |
 
 ### 11.4 Frontend env (see frontend spec)
 
@@ -2169,7 +2295,7 @@ The detected `mode` is logged once at boot; the keys never are.
 2. **Never** 5xx a webhook we can never apply (unknown PI/order, unknown type): **accept-and-store**, log at `warn`, return 200 — otherwise we invite endless retries for a request that will never succeed. Genuine infrastructure failures may 5xx (retry is desirable).
 3. **Never** let an XPay exception escape as an unhandled crash: every gateway call is wrapped, and breaker errors map to `503`.
 4. **Never** log secrets, `clientSecret`, `encryptionKey`, signatures or card data (§7.7).
-5. Customer-facing messages come from our curated map (§6.7), never from gateway text.
+5. Customer-facing messages come from our curated map (§6.7), never from gateway text — and the *reason* behind them is our own code too (§6.15). Neither the provider's `pi_status` nor its prose is returned by an endpoint or stored on a row an endpoint serves.
 6. **Never** treat the frontend's `confirmPayment()` result as authoritative — the docs are explicit that the SDK result is for UI only. Only webhook/retrieve reconciliation changes payment state.
 
 ### 12.4 D1 — Definitive vs indeterminate failure taxonomy 🔴
@@ -2178,7 +2304,7 @@ Every failure in this integration must be classified as one of two things, becau
 
 | Class | Meaning | Examples | Required handling |
 |---|---|---|---|
-| **DEFINITIVE — no money moved** | We know the payment did not happen | Intent creation rejected (4xx validation, unsupported method, cap reached); SDK validation error (`error === true`, form/validation code); webhook `status` that is a hard decline; PI returned to `requires_payment_method` | Safe to show a **failure** message and offer **Try payment again** |
+| **DEFINITIVE — no money moved** | We know the payment did not happen | Intent creation rejected (4xx validation, unsupported method, cap reached); SDK validation error (`error === true`, form/validation code); webhook `status` that is a hard decline; PI returned to `requires_payment_method`; a **transaction verdict of `FAILED`** beside a retryable (or absent) PI status — the live JazzCash case (§6.15) | Safe to show a **failure** message and offer **Try payment again** |
 | **INDETERMINATE — outcome unknown** | The request may or may not have reached XPay, or XPay's answer never arrived | Network error / timeout / `ECONNRESET` on create or retrieve; frontend throw from `confirmPayment` (incl. our own client-side timeout); a 5xx from XPay; a broken connection mid-confirm | **Never** show failure. **Never** auto-retry a charge. **Never** create a second PI. Reconcile first (retrieve by PI id, or by order for A5), then show `confirming` → `pending`/`paid`/`failed` from the reconciled state |
 
 **Where the taxonomy is enforced:**
@@ -2188,6 +2314,7 @@ Every failure in this integration must be classified as one of two things, becau
 3. **The frontend (A4)** routes indeterminate results to the **`confirming`** state, never to `failed` (frontend §8.1).
 4. **The reconcile job (§8.3)** is the safety net that eventually resolves anything left indeterminate.
 5. **Metric:** `xpay.indeterminate` — a spike means XPay or our network path is flaky, and is an early warning before customers notice.
+6. **The transaction verdict (§6.15)** — on bank/wallet rails the PI status and the money verdict disagree by design, so `deriveIntentVerdict` reads **both**: a transaction `FAILED` beside a retryable (or absent) PI status is **definitive**; a `succeeded` PI is never overridden by a transaction string (A1); and a PI status we do not recognise stays **indeterminate** even when a failure rides beside it, because a status we cannot read might be new vocabulary whose semantics contradict the failure.
 
 ### 12.5 D2 — Support reference on every error (traceability)
 
@@ -2243,7 +2370,7 @@ Empty sections are reported as "0 — clean", so a silent report is meaningful a
 |---|---|---|
 | `xpay.intent.create.success` / `.failure` | Counter | Failure rate > 5% over 15 min |
 | `xpay.intent.create.duration` | Histogram | p95 > 5 s |
-| `xpay.webhook.received` / `.invalid_signature` | Counter | **Any** invalid signature → immediate alert (attack or misconfig) |
+| `xpay.webhook.received` / `.invalid_signature` | Counter | **Any** invalid signature → immediate alert (attack or misconfig). The alert itself classifies the two causes — a real event that could not be verified vs. an unsigned probe — from the request fingerprint (§5.3) |
 | `xpay.webhook.duplicate` | Counter | Spike → investigate duplicate delivery |
 | `xpay.webhook.environment_mismatch` | Counter | **Any** → immediate alert |
 | `xpay.webhook.failed` (5xx) | Counter | > 0 → alert |
@@ -2256,7 +2383,7 @@ Empty sections are reported as "0 — clean", so a silent report is meaningful a
 | `xpay.webhook.out_of_order` (**A1**) | Counter | **Any** → immediate alert: a non-succeeded event arrived for a PAID payment (XPay ordering changed, or an attack) |
 | `xpay.paid_after_cancel` (**A7**) | Counter | **Any** → immediate alert; refund/re-fulfil decision needed |
 | `xpay.order_total_changed` (**C4**) | Counter | **Any** → alert; review before shipping |
-| `xpay.indeterminate` (**D1**) | Counter | Spike → XPay or network path flaky; early warning |
+| `xpay.indeterminate` (**D1**) | Counter | Spike → XPay or network path flaky; early warning. For the **transaction verdict** (§6.15) it also counts an observation whose PI status we do not recognise — including a failure declared by `transaction_details` with no PI status at all. The verdict is still applied (it is the provider's own call on the money); what ops sees is the vocabulary gap |
 | `xpay.attempt_cap_hit` (**B1**) | Counter | Spike → possible carding; consider enabling the Turnstile challenge |
 | `xpay.intent.lock_contention` (**B2**) | Counter | Spike → double-clicking clients or a broken retry loop |
 | `xpay.reconcile_report.sent` (**D5**) | Counter | **Absence** of a daily report is itself the alarm |
@@ -2265,6 +2392,148 @@ Empty sections are reported as "0 — clean", so a silent report is meaningful a
 | `xpay.webhook.unknown_order_ref` (**G5**) | Counter | Any → an event for an order we cannot match (a real integration bug, or a foreign/other-merchant event) |
 
 Log levels: `info` for normal lifecycle (intent created, paid, failed, abandoned), `warn` for breaker transitions, unactionable/unknown notifications and unknown PIs, `error` for signature failures, misconfiguration, environment mismatch and amount mismatches. Every log line carries the existing `requestId` plus `orderId`/`paymentIntentId`/`eventKey`.
+
+### 13.1 Implementation status (2026-09-25 — **implemented**)
+
+The deviation recorded here earlier the same day (**no metrics library**, so §13 could only be met with
+`metric:` log fields; tracked as **G-4**) is now closed.
+
+**What exists:** `src/utils/metrics.ts` owns a per-process `Registry` plus `collectDefaultMetrics`
+(prefix `ibd_`), and `GET /metrics` (`src/routes/metrics.routes.ts`) serves it in the Prometheus text
+format. **Grafana Cloud** is the intended production scraper, and since 2026-09-26 the endpoint is scraped
+**locally** by the Prometheus + Grafana stack in `ibd-backend/monitoring/` — 25 rules, a 14-panel
+dashboard, verified `up{job="ibd-backend"} = 1`; `METRICS_TOKEN` is still unset in staging/prod, so the
+route is off there (by design). The thresholds in the table above are live rules in that stack, but they
+stay *authored*, not *validated*, until the first real traffic arrives. Delivery is no longer missing:
+since 2026-09-26 an **Alertmanager** container (v0.34.1, `:9093`) receives the alerts, routes `critical`
+immediately and `warning` on a 12 h cadence with quiet hours 23:00–07:00 Asia/Karachi, and supports
+silences; a daily **digest** (`src/jobs/ops-digest.job.ts`, 03:05) emails the *state* of monitoring.
+Alertmanager's mail goes out over Brevo SMTP and still needs that account's SMTP login/key pasted (the
+API key the app uses is a different secret) — so what remains is one credential, not a missing design.
+
+Two properties of that route are deliberate:
+
+* **404, never 403**, for a missing or wrong bearer token — an unauthenticated caller must not even
+  learn the route exists (the same reasoning as the rest of the API's enumeration hygiene), and with
+  `METRICS_TOKEN` unset the route is indistinguishable from a missing one (**fail closed**: no token
+  means no metrics, never an open endpoint).
+* **Bearer token, not IP allow-listing** — the token is compared in constant time, and it is the only
+  credential the scraper carries.
+
+**`@prometheus-io/client`, not `prom-client` and not Sentry.** `prom-client` is now deprecated *in
+favour of* this package (same maintainers, same API), so the self-hosted `/metrics` + PromQL route won
+on its own merits — and, unlike Sentry Application Metrics, it expresses the D5 row *"the absence of
+the report is the alarm"* natively (`absent()` / a no-data alert), which was the open question that
+kept the decision pending.
+
+**Two kinds of instrument, on purpose:**
+
+| Kind | Series | Why this kind |
+|---|---|---|
+| **Pushed** when the event happens | the counters, `xpay_intent_create_duration_seconds`, `xpay_webhook_apply_attempts` | the event happened; a scrape an hour later must still see it |
+| **Derived on scrape** (`collect()`) | `xpay_pending_older_than_2h`, `xpay_webhook_dead_letter_backlog`, `xpay_breaker_state` | these describe a **standing condition**, which a push cannot express — they are true precisely when nothing has happened for a while (an OPEN breaker that stays open is silent if transitions are all you log) |
+
+Each derived gauge swallows its own database error and logs a warning, so one failing query can never
+turn a whole scrape into a 500.
+
+**Wired at event sites** — each counter is incremented beside the `metric:` log field it mirrors, so
+the log stays the forensic record and the series is the alertable one:
+
+| §13 tag | Series | Wired at |
+|---|---|---|
+| `xpay.intent.create.success` / `.failure` | `xpay_intent_create_total{result}` | `xpay.service.ts` → `createIntentForOrder`, on the gateway **attempt** only, so B1/B2 refusals do not inflate it |
+| `xpay.intent.create.duration` | `xpay_intent_create_duration_seconds` | the same two exits (success **and** failure), so the p95 covers slow failures too |
+| `xpay.attempt_cap_hit` (**B1**) | `xpay_attempt_cap_hit_total` | the cap guard in `createIntentForOrder` |
+| `xpay.webhook.invalid_signature` | `xpay_webhook_invalid_signature_total` | `xpay.controller.ts` — missing raw body, and HMAC verification failure. The log line and the alert both carry `describeUnverifiedWebhookRequest`'s fingerprint (sender, size, header names, envelope) plus `verificationOutcome` (`missing-signature-header` \| `signature-mismatch`) — never a header value |
+| `xpay.webhook.environment_mismatch` | `xpay_webhook_environment_mismatch_total` | the mode guard in `xpay.controller.ts` |
+| `xpay.webhook.out_of_order` (**A1**) | `xpay_webhook_out_of_order_total` | `markIntentFailed`'s terminal guard |
+| `xpay.webhook.dead_letter` (**G2**) | `xpay_webhook_dead_letter_total` | `xpay-reconciliation.job.ts` dead-letter branch |
+| `xpay.reconcile.applied` | `xpay_reconcile_applied_total` | the replay sweep, once per applied row |
+| `xpay.reconcile_report.sent` (**D5**) | `xpay_reconcile_report_sent_total` | `xpay-reconcile-report.job.ts`, **every** sent report (findings or not — a quiet report is the healthy case) |
+| `xpay.payment.failed` | `xpay_payment_failed_total` | `notifyPaymentFailed` |
+| `xpay.payment.abandoned` | `xpay_payment_abandoned_total` | `notifyOrderAbandoned` |
+| `xpay.amount_mismatch` (**A2**) | `xpay_amount_mismatch_total` | `notifyAmountMismatch` |
+| `xpay.pending.older_than_2h`, `xpay.webhook.dead_letter` backlog, `xpay.breaker.state` | the three derived gauges | `utils/metrics.ts` `collect()`, on every scrape |
+
+**The three formerly log-blind thresholds are answerable now:**
+
+| Item | How it is answered |
+|---|---|
+| `xpay.intent.create.duration` (p95 > 5 s) | `histogram_quantile(0.95, rate(xpay_intent_create_duration_seconds_bucket[5m]))` — the histogram exists and is fed on **both** exits |
+| `xpay.breaker.state` (OPEN → alert) | `xpay_breaker_state` is derived on scrape (`0` CLOSED / `1` HALF_OPEN / `2` OPEN), so a breaker that *stays* OPEN keeps reading `2` — e.g. `max_over_time(xpay_breaker_state[5m]) == 2` |
+| `xpay.pending.older_than_2h` (> 0 → investigate) | also derived on scrape, so there is no "nobody ran the query" hole and no job to host it |
+
+**Wired in the follow-up pass (2026-09-26) — nothing in this table reads a flat `0` any more.** The rows
+that had been registered-but-not-incremented are now pushed at their event sites:
+
+| §13 tag | Series | Wired at |
+|---|---|---|
+| `xpay.webhook.received` / `.duplicate` / `.failed` | `xpay_webhook_received_total`, `…_duplicate_total`, `…_failed_total` | `ingestXPayWebhookEvent` — entered ingestion (signature and mode already verified), the ledger unique-violation branch, and the apply-failure catch |
+| `xpay.webhook.unknown_order_ref` (**G5**) | `xpay_webhook_unknown_order_ref_total` | `correlateXPayEvent` — a reference was supplied and no order matched it. An event carrying *neither* identifier is deliberately not counted: it is a different, equally harmless case |
+| `xpay.webhook.apply_attempts` (**G2**) | `xpay_webhook_apply_attempts` | observed both on a first-shot apply (`1`) **and** on every successful replay with the row's real `attempts` count — without the second site a p95 > 2 could never fire |
+| `xpay.payment.paid` | `xpay_payment_paid_total` | `applySucceededIntent`, on the applied PAID transition only: a duplicate delivery, a lost race, an A1 non-success and an A7 arrival all return before it |
+| `xpay.paid_after_cancel` (**A7**) / `xpay.order_total_changed` (**C4**) | `xpay_paid_after_cancel_total`, `xpay_order_total_changed_total` | the A7 branch, and the C4 branch **after** the flag was persisted — so the counter and the D5 digest's `ORDER_TOTAL_CHANGED` section count the same rows |
+| `xpay.indeterminate` (**D1**) | `xpay_indeterminate_total` | both `mapping.unrecognised` branches (retrieve + webhook). An unrecognised provider status *is* the indeterminate outcome the backend can observe — nothing is guessed, and the retrieve path reports still-pending so no second intent is created (A6/C2) |
+| `xpay.intent.lock_contention` (**B2**) | `xpay_intent_lock_contention_total` | `acquireIntentLock`'s lost-race branch |
+| `xpay.reconcile.errors` | `xpay_reconcile_errors_total` | every caught failure of a **sweep iteration**: the stranded-attempt catch, the replay per-row catch, the pre-sweep retrieve failure, the abandon per-order catch (including a failed stranded-success repair), and the report job's own catch. Deliberately **not** incremented from §5.2's read-path repair: this counter measures sweep iterations, and a read-path failure is retried by the customer's next poll *and* by the sweep, which counts it there if it persists — the symptom (a paid order left unfulfilled) is visible either way through the derived `xpay.pending.older_than_2h` gauge above |
+
+**Three rows must be read as rates, not counts** — the rule author needs this or the alert will
+mislead:
+
+| Series | Why a rate |
+|---|---|
+| `xpay_indeterminate_total` | the sweeps re-observe the same unresolved attempt every cycle, so one stuck payment increments it repeatedly |
+| `xpay_reconcile_errors_total` | a transient failure is retried next cycle **by design** (that is what makes the sweep idempotent), so a single increment is not an incident — a sustained rate is |
+| `xpay_webhook_apply_attempts` | it observes *attempts*, so a burst of replays after a provider outage legitimately raises the p95 |
+
+`xpay.sdk.load_failure` stays frontend-reported (§13). `tests/unit/metrics.test.ts` asserts the endpoint
+contract, the exact family names and their declared types — but note that **no test yet asserts the
+counter *values***: the wiring is exercised by the event-path suites (webhook, fulfilment, sweeps,
+report), and the first real validation is a staging scrape before any rule is trusted.
+
+**The consumer side is now wired up locally (2026-09-26); Sentry is still not wired up at all.** The
+producer half of §13 was already complete — the endpoint, the 22 series and the token gate — and
+`ibd-backend/monitoring/` now supplies the other half as code: a Prometheus v3.6.0 + Grafana 12.3.0
+compose stack, a scrape job that carries the bearer token from a gitignored file, **all 25 of the rules
+below** (`alert-rules.yml`) and a 14-panel dashboard, both provisioned. The path was verified end to end
+on a dev box rather than assumed: the token gate answers **404/404/200** (absent / wrong / right), the
+target reads **`up{job="ibd-backend"} = 1`**, all **29** `xpay_*` series names are present in Prometheus,
+the three derived gauges carry real values, and Grafana's datasource proxy returns live samples. Two
+limits are recorded rather than glossed: the thresholds below remain **authored, not validated** (no real
+traffic has produced them yet — the first staging scrape is what tunes them). The notification channel
+now exists (Alertmanager, severity routing, quiet hours and a daily digest, below), with its **Brevo SMTP
+credentials still to be pasted**, so the delivery half is one step from proven rather than absent.
+`monitoring/README.md` documents the stack, the runtime prerequisites and the WSL2/`file_sd` gotchas that
+had to be solved to make the scrape work.
+Separately, **Sentry error tracking is not configured at all** — neither project has a `@sentry/*`
+dependency or a `Sentry.init` call, and the `SENTRY_DSN=` placeholder in `.env.example` has no reader.
+Sentry Application Metrics was considered for this section and rejected (above; it also cannot express D5's
+*"the absence of the report is the alarm"*), so error tracking stays a separate, still-deferred item and
+the structured log lines these counters mirror remain the only error record.
+
+**Every §13 row is now backed by a real series, and those series exist in a running Prometheus**, so the
+rules below are live objects rather than a document — subject to the three rate caveats and two open items:
+Alertmanager now carries the delivery path (routing and the SMTP handoff to Brevo are verified; the
+account's SMTP login/key are the remaining paste), and no production or staging scrape has been taken,
+so every threshold should be checked against the first real traffic before it is trusted. **G-4**'s wiring is closed
+by this pass; what remains is verification (Phase 7/8), not implementation.
+
+**Caveats to know before writing the rules**
+
+* **The registry is per process**, like the circuit breaker. Under pm2 cluster mode every instance
+  exposes its own series — correct for `rate()`, `increase()` and `histogram_quantile()`, but an
+  *absolute* cluster-wide number needs aggregation (`sum by (…)`) in Grafana. A bare
+  `xpay_webhook_dead_letter_backlog` is one instance's backlog, not the cluster's.
+* **`rate()` needs two scrapes**, so the first minutes after a deploy always look quiet.
+* Series carry the `_total` suffix on counters (Prometheus convention); the §13 table's tag names stay
+  the authoritative vocabulary, and the log fields still carry them unchanged.
+* `xpay.sdk.load_failure` stays **out** of this module: §13 marks it frontend-reported, so the frontend
+  owns it. A backend series for it would always read `0` — the exact lie the warning above describes.
+
+`xpay.webhook.dead_letter` and `xpay.amount_mismatch` stay the two "any value → wake someone"
+signals: both are emailed today (`ops-alert.service.ts`) **and** exposed here as a series/gauge, so the
+email is the wake-up and the graph is the evidence. The concrete alert rules belong in
+`DOCUMENTATION.md`.
 
 ---
 
@@ -2278,10 +2547,11 @@ Log levels: `info` for normal lifecycle (intent created, paid, failed, abandoned
 | `verifyXPayWebhookSignature` | Raw-body match · **re-serialized fallback match** (the documented scheme) · tampered body fails · wrong secret fails · empty/missing header fails · length-mismatch does **not** throw |
 | `toXPayAmount` | Whole rupees → no adjustment · `x.00` → no adjustment · `x.01` → ceil + `0.99` · `x.50` → ceil + `0.50` · large values · Prisma `Decimal` input · no float drift |
 | `CircuitBreaker` | Trips after N consecutive failures · fails fast while OPEN · HALF_OPEN probe success → CLOSED · probe failure → OPEN again · 4xx not counted as failure |
-| API↔SDK method mapping | `card`→`card`, `jazzcash`→`jazzcash-wallet`, `easypaisa`→`easypaisa-wallet`, `googlepay`→`Google Pay` (exact casing), `bnpl`→`baadmay`, `rtp`/`dqr` identity |
+| API↔SDK method mapping | `card`→`card` · `jazzcash`→`bank` (wallet on a bank-type intent, §2.7) · a not-established method (`apiValue: null`) → **refused with `PAYMENT_GATEWAY_MISCONFIGURED`**, never sent (§6.14) · the endpoint's enum is exactly `card` \| `bank` \| `token` |
 | `applySucceededIntent` | Amount match → PAID · mismatch → FAILED + alert · already PAID → no-op · unknown PI → accept + no state change · `mode` mismatch → refuse |
 | Ledger `eventKey` | Provider id used when present · deterministic hash when absent · **a status transition produces a different key** than the earlier `requires_action` notification |
 | Status mapping (§9.1) | Every documented `pi_status` and webhook outcome maps to the specified enums |
+| Sweep failure containment (§8.3, 2026-09-29) | A sweep whose opening read rejects (`P1008` / `SocketTimeout`) **resolves** instead of rejecting into the process handler · the abort is logged with the error and counted in `xpay.reconcile.errors` · exactly **one** attempt per failed cycle (no retry into the outage) — `tests/unit/xpay-sweep-containment.test.ts` |
 
 ### 14.2 Integration tests (`tests/integration/`, supertest)
 
@@ -2303,6 +2573,7 @@ Log levels: `info` for normal lifecycle (intent created, paid, failed, abandoned
 | `XPAY_WEBHOOK_HMAC_SECRET` unset | 503 `GATEWAY_MISCONFIGURED` |
 | Breaker OPEN | `POST /payments/xpay/intent` → 503 with `retryAfter`; `GET .../status` still 200 (DB-only) |
 | `GET .../status?refresh=1` | Applies a `succeeded` retrieve response and fulfils the order |
+| `GET .../status` (no `refresh`) with a stranded success (`piStatus = succeeded`, `Payment PENDING`) | Repairs it **without contacting XPay**: order becomes `PAID`/`CONFIRMED`, `canRetry` flips to `false`, no stock is released, and a second poll changes nothing |
 | Order creation with `XPAY_ONLINE` | `Payment` row created; no receipt token required; stock decremented once |
 | COD + Bank Transfer regression | Unchanged behaviour (full existing suite green) |
 
@@ -2339,7 +2610,7 @@ Log levels: `info` for normal lifecycle (intent created, paid, failed, abandoned
 | # | Scenario | Input | Expected |
 |---|---|---|---|
 | M1 | Happy path, frictionless 3DS | `5123456789012346`, `01/39`, CVV `100` | No OTP screen; webhook `succeeded`; order `CONFIRMED`/`PAID`; emails sent |
-| M2 | 3DS challenge | `5123450000000008`, `01/39`, `100` | Challenge UI appears; after completing it the order is `PAID` |
+| M2 | 3DS challenge | `5123450000000008`, `01/39`, `100` | Challenge UI appears (SDK-injected overlay + `srcdoc` challenge frame → issuer ACS — structure recorded in §7.9, observed 2026-09-30); after completing it the order is `PAID` |
 | M3 | 3DS1 fallback | `4508750015741019`, `01/39`, `100` | Success via 3DS1 |
 | M4 | Visa 3DS2 challenge | `4440000009900010`, `01/39`, `100` | Success |
 | M5 | Generic success | `2223000000000007`, `01/39`, `100` | Success |
@@ -2364,7 +2635,7 @@ Log levels: `info` for normal lifecycle (intent created, paid, failed, abandoned
 | M24 | **Resume after refresh** (A5/C1) | Refresh the page mid-payment, reopen the order | Resume shows the true state (confirming / retry) — no dead end |
 | M25 | **Order total edited mid-payment** (C4) | Change the order total in the DB, then complete payment | PAID with `ORDER_TOTAL_CHANGED`; alert; no silent fulfilment |
 | M26 | **Paid after cancel** (A7) | Cancel the order, then pay the still-open PI | Not fulfilled; money kept visible; alert; stock unchanged |
-| M27 | **PCI scope check** (B7) | DevTools → Elements/Network during payment | Record whether card fields are in a cross-origin iframe or our DOM; update §7.9 and the CSP plan accordingly |
+| M27 | **PCI scope check** (B7) | DevTools → Elements/Network during payment | ✅ **DONE 2026-09-30** — card fields in a **cross-origin iframe** (`js.xstak.com/v5/core-stage/index.html`); the card POST goes from the **iframe** to `xstak-pay-stg.xstak.com` **encrypted**, and nothing card-shaped reaches our origin → **SAQ-A-EP confirmed** (§7.9). *Still worth a look during M2/M4: whether a 3DS challenge adds another frame origin* |
 | M28 | **Daily report** (D5) | Trigger the job with seeded problem records | Digest lists each section; clean run reports zeros |
 
 ### 14.4 Test-case documentation
@@ -2435,7 +2706,7 @@ Satisfy each documented expectation before requesting production access: intent 
 
 - [ ] `xpay-reconciliation.job.ts` (stranded-intent reconciler, unprocessed-notification replay, abandoned-order sweep)
 - [ ] **D5** daily money-reconciliation report job + recipients config
-- [ ] **B7** record the PCI-scope finding from M27 and adjust the CSP/scope statements if needed
+- [x] **B7** record the PCI-scope finding from M27 — ✅ **2026-09-30**: the element is **iframe-isolated**, so the scope is **SAQ-A-EP** and the CSP/scope statements stand unchanged (§7.9). The CSP itself is the frontend's remaining item (FE-Q1)
 - [ ] Register in `jobs/index.ts`; extend `cleanupJob` for ledger retention
 - [ ] Verify `JOBS_ENABLED=false` disables everything
 
@@ -2557,7 +2828,7 @@ Payments failing broadly?
 | # | Item | How it gets answered |
 |---|---|---|
 | Q3 | JSON serialization flags (PHP `JSON_UNESCAPED_*` vs JS `JSON.stringify`) | Dev test: create an intent with a name/address containing `/` and a non-ASCII character; a signature rejection proves the flags matter |
-| Q4 | Element iframe/JS origins for the CSP allow-list | Capture from browser devtools → Network on the first staging payment run |
+| Q4 | Element iframe/JS origins for the CSP allow-list | ✅ **Answered 2026-09-30** — the SDK script **and** the element iframe are both `https://js.xstak.com` (iframe document at `/v5/core-stage/index.html`). The element's API calls (`xstak-pay-stg.xstak.com/…`) are issued **from inside the iframe**, so they are governed by the iframe's own policy and our CSP needs `script-src` + `frame-src` only (§7.4 frontend). Outstanding: the production host names and any 3DS-challenge frame origin |
 | Q6 | Whether the payload carries an event identifier | Inspect the first real `PAYMENT_INTENT_NOTIFICATION`; add it to the dedupe key if present |
 | Q7 | Failure `status` values + `transaction_details.activity` contents | Capture from the `05/39` decline and the JazzCash-failure runs; finalise the curated message map (§6.7) |
 | Q8 | Whether JazzCash appears in stage for our account | Observe after registering JazzCash credentials in XAP → Gateways |
@@ -2670,6 +2941,25 @@ Payments failing broadly?
 | 2026-09-22 | **2.0a** | Decisions: `amount` = PKR major units with **ceiling rounding**; SDK v5 + support's SDK URL; real `.env` names mapped (§11.1b); MVP scope = **Card + JazzCash**; refunds Phase 2; 6 h abandon window; **BIN discounts and payment routing moved to §1.4 backlog**; Redis queues **not** used; in-memory breaker **yes**; element mounts **before** PI creation; CSP sequenced after origin capture; `js.xstak.com` CDN-outage playbook (§8.5) | System |
 | 2026-09-22 | **2.1** | **Security/flow/error hardening pass.** Added: **A1** terminal-state guard (a late failure can no longer un-pay a paid order) · **A2** never-restock list (mismatch/paid-after-cancel) · **A3** `xpaySanitizeError` (axios errors were leaking `x-api-key`/`x-signature` into logs) · **A4/D1** definitive-vs-indeterminate failure taxonomy · **A5/C1** order-scoped status endpoint + Resume payment · **A6/C2** pre-intent reconciliation (closes the double-charge window) · **A7** paid-after-cancel guard · **B1** per-order attempt cap (carding defence) with a pre-planned Turnstile/reCAPTCHA escalation · **B2/C3** server-side in-flight lock + reuse/staleness rule · **B3** signature hex-case normalisation · **B4** PI-payload PII redaction · **B5** config cache-control · **B6** route-scoped webhook body limit · **B7** PCI-scope verification task · **D2** support `reference` · **D4** `retryAfter` propagation · **D5** daily money-reconciliation report. New error codes, env vars, schema fields, metrics, tests (A/B/C/D) and manual cases M21–M28 | System |
 | 2026-09-22 | **2.2** | **Architecture-review adoption pass** against `xpay_postex_payment_architecture_v2.md`. Added §3.5 **Architectural divergences** (queue/DLQ, inventory decrement-at-creation, no persisted session secrets, composed event key) · **G1** granular provider error classes (`INVALID_AUTHENTICATION` / `INVALID_SIGNATURE` / `INVALID_REQUEST` / `PROVIDER_METHOD_NOT_ENABLED` / `INVALID_PAYMENT_INTENT` / `PROVIDER_RESPONSE_MALFORMED` / `PROVIDER_TIMEOUT` / `NETWORK_ERROR` / `INTERNAL_PAYMENT_ERROR` / `AMOUNT_REJECTED_BY_PROVIDER`) each with its own runbook · **G2** ledger `attempts` / `lastAttemptAt` / `lastError` / `signatureVerified` + index — the ledger **is** our DLQ, with `XPAY_WEBHOOK_MAX_ATTEMPTS` and a `xpay.webhook.dead_letter` alert · **G3** method registry with `integrationMode` (not every XPay method is embedded) · **G4** verification items Q15–Q18 (client-secret semantics, intent-create idempotency, full status enum, webhook retry specifics) · **G5** five new tests (malformed response, `success:false`, wrong currency, wrong order reference, worker crash) · **G7** formal `payment.state-machine.ts` + `xpay.mapper.ts` modules with `assertTransition()` as the single A1 enforcement point · **G8** consolidated go-live checklist (§15). **Corrected:** the intent-create retry is now **removed** while idempotency is unconfirmed (an ambiguous timeout is indeterminate, not retryable) · **PI reuse dropped** (it assumed an unverified reusable client secret) so `XPAY_INTENT_REUSE_WINDOW_SECONDS` is gone | System |
+| 2026-09-25 | **2.2a** | **§13.1 added — metrics implementation status recorded rather than left silently unmet.** 8 of the table's 22 tags are emitted as structured `metric:` log fields (`invalid_signature`, `environment_mismatch`, `out_of_order`, `dead_letter`, `reconcile_report.sent`, plus the three added with the §10 notification layer: `payment.failed`, `payment.abandoned`, `amount_mismatch`); 19 are not, and the stack has **no metrics library**. The log fields carry the metric names verbatim, so eight thresholds are alertable today by log match and a later migration to real counters renames nothing. Three thresholds are provably log-blind (`intent.create.duration` p95, `breaker.state`, `pending.older_than_2h`) and need a metric sink or a scheduled query. Candidate routes recorded: `prom-client` + private `/metrics`, or Sentry Application Metrics (counter/gauge/distribution, alertable via Monitors). Decision tracked as **G-4** | System |
+| 2026-09-25 | **2.2b** | **§13.1 superseded — the metrics sink is implemented.** `@prometheus-io/client` (the maintained successor of the now-deprecated `prom-client`) plus a per-process `Registry` in `src/utils/metrics.ts`, served by `GET /metrics` behind a **constant-time bearer token** (`METRICS_TOKEN`; **404** on a missing or wrong token, fail-closed when unset, so the route can never become an open endpoint) and scraped by **Grafana Cloud**. Counters/histograms are pushed at the event; the three standing-condition gauges (`pending_older_than_2h`, dead-letter backlog, breaker state) are **derived on scrape**, which answers the three thresholds §13.1 had recorded as provably log-blind (`intent.create.duration` p95, `breaker.state`, `pending.older_than_2h`). Twelve of the table's rows are wired at their event sites; the rest are **registered but not yet incremented** — recorded explicitly in §13.1, because a flat `0` from an un-incremented counter is indistinguishable from a healthy system. `xpay.sdk.load_failure` stays frontend-reported. **G-4**'s decision is closed; its wiring remainder is what the gap now tracks (closed the next day by **2.2c**) | System |
+| 2026-09-26 | **2.2c** | **§13 wiring completed — every row of §13.1 is now backed by a series.** The nine rows recorded as *registered but not incremented* are pushed at their event sites: `webhook.received`/`.duplicate`/`.failed` at `ingestXPayWebhookEvent` (entered ingestion / ledger unique violation / apply-failure catch), `webhook.unknown_order_ref` in `correlateXPayEvent` (a reference was supplied and matched nothing), `webhook.apply_attempts` on a first-shot apply **and** on every successful replay with the row's real attempt count (a first-site-only observation could never exceed the §13 p95 of 2), `payment.paid` on the applied PAID transition only, `paid_after_cancel` in the A7 branch, `order_total_changed` **after** the C4 flag is persisted (so counter and D5 digest agree), `indeterminate` at both `mapping.unrecognised` branches (the D1 case the backend can actually observe — the retrieve path reports still-pending so no second intent is created), `intent.lock_contention` in `acquireIntentLock`'s lost-race branch, and `reconcile.errors` on every caught failure of a sweep iteration (stranded, replay, pre-sweep retrieve, abandon, report). Three rows are documented as **rates, not counts** (`indeterminate`, `reconcile.errors`, `apply_attempts`), because a stuck attempt is re-observed each sweep and a transient sweep failure is retried by design. Also recorded: `IndeterminateOutcomeError` (`utils/payment-errors.ts`) is defined but **never thrown** anywhere — the D1 taxonomy in practice lives in the mapper's `unrecognised` flag, which is what the counter uses. `xpay.sdk.load_failure` stays frontend-reported. `tsc` clean; `xpay`+`metrics` suites 10/10, 141 tests | System |
+| 2026-09-26 | **2.2d** | **Doc-accuracy pass on the metrics status — the "who consumes it" half and Sentry recorded.** §13.1 and the status trackers had said **"Grafana Cloud scrapes it"** in the present tense, which was aspirational: `METRICS_TOKEN` is unset in every environment (`.env.example` ships it empty, so the route is off and returns 404 by design), and the repo contains **no** scrape job, dashboard or alert-rule provisioning and no record of a scrape ever being taken — so the §13 thresholds are *authored, not validated*. Both statements corrected to "Grafana-ready, not yet scraped", with the first staging scrape named as the next step. Also recorded explicitly: **Sentry error tracking is not integrated** (no `@sentry/*` dependency in either project, no `Sentry.init`, and the `SENTRY_DSN=` placeholder in `.env.example` has no reader) — Sentry Application Metrics was the rejected alternative for §13, so this is a deliberate separation, not an oversight, and it remains deferred (the consumer side was wired up later the same day — **2.2e**) | System |
+| 2026-09-26 | **2.2e** | **The §13 consumer side is wired up — Prometheus and Grafana now run, and the scrape is real.** `ibd-backend/monitoring/` holds the half of §13 that had only ever been described: a pinned Prometheus v3.6.0 (:9090) + Grafana 12.3.0 (:3001) compose stack, a scrape job that reads the bearer token from a **gitignored** file, **all 25 rules** (21 from §13's threshold column + 4 scrape/runtime ones) and a 14-panel dashboard, both provisioned as code. Verified end to end on a dev box rather than asserted: the token gate answers **404/404/200** (absent / wrong / right), `up{job="ibd-backend"} = 1`, all **29** `xpay_*` series names are present in Prometheus, the three derived gauges return real values (breaker CLOSED, nothing pending >2h, empty dead-letter backlog), and Grafana's datasource proxy returns live samples. Two limits recorded rather than glossed: **no notification channel exists** (a *firing* alert pages nobody — Alertmanager/contact point is the next piece), and the thresholds remain **authored, not validated** (no real traffic has produced them). Three environment facts were established by test, not assumption, and are documented in `monitoring/README.md`: Prometheus does **not** expand `${VARS}` in its config file (`promtool` rejects it as "not a valid duration string"); **WSL2's localhost forwarding binds the Windows loopback only**, so a container dialling `host.docker.internal` is refused and the target must be the distro's own address (rewritten by `scripts/point-prometheus-at-wsl.sh`, since the address changes on WSL restart); and **Docker Desktop can serve a stale bind-mount directory listing** to an already-running container, which is why the target is a marked line in `prometheus.yml` rather than the idiomatic `file_sd` file (that was tried first and the new directory was invisible to the container even across `down`/`up`, while a fresh container saw it). One rule was corrected by the run: `XPayMetricsFamiliesMissing` moved from `absent(xpay_intent_create_total)` — a **labelled** counter, which prom-client creates only on the first increment, so the rule would have gone pending on every quiet deployment — to `absent(xpay_webhook_received_total)`, which is label-less and therefore present from process start | System |
+| 2026-09-26 | **2.2f** | **§13 alerts now reach a human — Alertmanager owns the policy, and the 03:05 digest owns the quiet days.** New `monitoring/alertmanager/` (`alertmanager.yml` + `templates/ops.tmpl`, which renders each rule's `investigate:` annotation that Alertmanager's built-in template would throw away) and a pinned `prom/alertmanager:v0.34.1` service on `:9093` with `TZ=Asia/Karachi`; `prometheus.yml` gained its `alerting:` block and Prometheus now lists it as an active Alertmanager (0 dropped). Routing uses the `severity` labels the rules already carried: `critical` → immediate, 1 h repeats, **never muted**; `warning` → 12 h repeats, muted 23:00–07:00 and re-notified within ~1 h of 07:00. The window sits on the warning route only because Alertmanager does **not** catch up when a mute ends (upstream #2496 / #3367) — that caveat is what shaped the short `group_interval` and the decision never to mute money alerts. One inhibit rule turns "scrape down" into a single email (`XPayMetricsFamiliesMissing` reads `suppressed` while `IBDMetricsScrapeFailing` fires). New **daily digest** `src/jobs/ops-digest.job.ts` (cron `5 3 * * *`, five minutes after D5 so its report-count row is deterministic rather than racing it; `scripts/send-ops-digest.ts` to send on demand; 15 unit tests) emails *state* — firing **and** pending alerts, the three derived gauges, 24 h counters — and reports an unreachable Prometheus as unreachable, never as "all clear". Delivery is **Brevo SMTP** (the app's `BREVO_API_KEY` is a different secret, so its SMTP login/key are still to be pasted); moving to Resend later is a change to `global` alone, and Discord is deferred with the two-receiver seam and the gitignored secret path already in place. Verified: `amtool check-config` SUCCESS (route, 1 inhibit rule, 2 receivers, 1 template), `amtool config routes test` → `ops-email-critical` / `ops-email-warning`, Alertmanager reached `smtp-relay.brevo.com:587` and was refused `535 5.7.8 Authentication failed` (routing, template and SMTP handoff proven; the credentials are outstanding), and the digest delivered a real email through Brevo with a messageId | System |
+| 2026-09-26 | **2.2g** | **§13's consumer stack is unwired and parked, not deleted — and the digest is now opt-in.** The Prometheus + Alertmanager + Grafana stack built in 2.2e/2.2f was verified live on a dev box, but it is a **three-container compose file and the API deploys to Hugging Face Spaces as a single container** — there is no host for it there, and the Digital Ocean host that will carry it does not exist yet. Rather than leave a stack that appears deployed but is not, it is parked with all 25 rules, the notification policy, the dashboard and the secret examples intact at their canonical paths. Three changes make "parked" real instead of aspirational: **`/monitoring/` is now gitignored outright** (previously only its three secret files were, one by one — the leading slash keeps the *tracked* `specs/041-monitoring/` docs in git, which is where the re-wire procedure lives), **`.dockerignore` excludes `monitoring`** so the Docker build context and the image cannot carry it into the Space, and **`OPS_DIGEST_ENABLED` inverted to opt-in** — it must now be `true` to send anything, because a digest whose job is to report *state* would otherwise email \"monitoring unreachable\" every morning at 03:05 in a deployment that has no Prometheus. The scheduler entry is deliberately left in place, so re-wiring is one variable rather than a code change; a new unit test pins the unset-is-silent behaviour so the old default cannot creep back. `docker-compose.monitoring.yml` now opens with a PARKED banner carrying the three commands that bring it back. Nothing was deleted: the rules, the policy, `test-alert.sh`, `bundle.sh` and `ENVIRONMENT.md` are unchanged and remain the source of truth for the day the stack is hosted. Note this also removes an accidental coupling — `restart: unless-stopped` containers on a machine whose Docker Desktop starts at login would otherwise resurrect the stack silently. | System |
+| 2026-09-29 | **2.2h** | **A captured sandbox payment left the order `PENDING` — and the abandon sweep would have cancelled it six hours later.** A live 2DS payment settled at XPay (staging portal: *captured*) while our rows stayed `piStatus = succeeded` / `Payment PENDING` / `Order PENDING` with `processed_webhook_events` holding **zero rows, ever**: no webhook can reach a dev box, and the deployed Space 404s the route, so the notification the design deferred to could not arrive. Two corrections, no schema/API/frontend change. **§5.2:** the `?refresh=1` path now correlates and applies the `succeeded` retrieve through the shared `applySucceededIntent` handler and re-reads the order for its response, so a verified success becomes `PAID`/`CONFIRMED` with or without a notification and the poll reports the settled state rather than the pre-refresh snapshot (idempotent by construction — A1's terminal guard makes every later poll a no-op, so the panel still asks XPay exactly once); the retrieve is also wrapped, so a gateway failure logs and serves the **stored** state instead of a `5xx`. **§8.3:** `sweepAbandonedOrders` now repairs a stranded success *before* its cancel — a new `repairStrandedSuccess` fulfils an attempt the ledger records as `succeeded` (amount from `amountSent`, so the repair works while XPay is unreachable; A1/A7/C4 still guard it; its own per-order catch is counted by `xpay.reconcile.errors` so one failure cannot abort the batch) where the old code treated a `succeeded` attempt as terminal-and-unsuccessful and released the stock of an order the customer had paid for — and **skips** a non-terminal order it cannot verify when the breaker is OPEN (`skippedUnverifiable` in the sweep log) instead of cancelling unverified. §9.2 now states the invariant outright — *a recorded success is never a restock* — and §13.1 counts the repair's catch. `syntheticPayloadFromRetrieve` moved from the job into `xpay.service.ts` so the webhook, the refresh path and the sweeps build the retrieve-driven payload in one place. `tsc` clean; 6 xpay integration suites / 62 tests and 9 unit+db suites / 140 tests green | System |
+| 2026-09-29 | **2.2i** | **The `?refresh=1` fix of 2.2h could not settle the very order it was written for — and the same shape offered the customer a second payment.** 2.2h made the *retrieve* path fulfil, but that path is gated on the latest attempt being **non-terminal**, and a stranded success is terminal by definition: the live order `cmuli47m90006gazp72tmvg1j` sat at `piStatus = succeeded` / `Payment PENDING` / `Order PENDING` with `lastWebhookAt = null`, so `?refresh=1` skipped the retrieve, answered `PENDING`, and only the 6-hour sweep could ever have repaired it. Worse, the view built for that shape reports `canRetry: true` — a terminal status is not a *live* attempt (`hasLiveAttempt: false`) while attempts remain — so the panel's *"Try payment again"* invited a **double charge** for a capture that had already succeeded, immediately rather than in six hours. **§5.2:** the status read now repairs a recorded success *before* building its response, through the same `repairStrandedSuccess` the sweep uses — moved from `xpay-reconciliation.job.ts` into `xpay.service.ts` and given an `origin` (`'status_read'` \| `'sweep'`) so the two paths stay distinguishable in the log — provider-free (the status was verified when it was recorded), idempotent by A1, with the currency/X2/A7/C4 guards unchanged, and with the response read back so it can never report "still confirming" about a payment it has just settled. A read therefore stays a read except for this one repair, which is what makes the endpoint self-healing when no notification can arrive. **§5.2b** inherits it; **§9.2** now attributes the rule to every path that meets the shape rather than to the sweep alone; **§13.1** records why `xpay_reconcile_errors_total` is deliberately not incremented from the read path. Verified **live**: the real order moved to `PAID`/`CONFIRMED` with `paidAt` set on an ordinary status read, `canRetry` flipped to `false`, stock untouched, and a second read changed nothing. Tests: two new cases in `xpay-intent-flow.http.test.ts` (a plain read repairs without calling XPay and stops offering a retry; a non-terminal attempt is still left alone) — 6 xpay suites / **64** tests green, `tsc` clean | System |
+| 2026-09-29 | **2.2j** | **§5.2b's documented guest proof was not the one the code applied: the order-scoped status route accepted the guest email alone.** §5.2b and §9.4 have always said guests identify on this route with `guestEmail` **and** `orderNumber` — *"never by order id alone"* — and §5.1 enforces that pair for intent creation, but the status route shared the email-only `xpayStatusQuerySchema` and its ownership check read a missing order number as a half it did not have to compare, so knowing an email was enough to read an order's payment state. The order id is the identifier that **travels** (URLs, support mail), which is precisely why the pair belongs here — this was the weaker proof where the stronger one was documented. Fixed in three places, none of them a response shape: a new **`xpayOrderStatusQuerySchema`** requires both-or-neither and names the missing field (`422`, mirroring `xpayCreateIntentSchema`, so a half-proof is a visible client bug rather than a misleading `403`); **`loadOrderForStatus`** now takes one options object plus a **required** `guestProof` (`'email'` \| `'email_and_order_number'`) — deliberately *not* defaulted, so §5.2's PI-keyed route (unchanged: the PI id never left the tab, A5) cannot be silently weakened nor the order route silently left weak; and the service compares **both** values, answering a single `403` for either mismatch so the guest is never told which half was wrong. The frontend's order-status action sends the pair (frontend change-log 2.2b). Tests: the HTTP fixture now returns its `paymentIntentId`, and `xpay-endpoints.http.test.ts` gains three cases — a half-proof → `422`; a wrong order number with a **correct** email → `403` (the case the old check let through); and the PI-keyed route still answering with the email alone, pinning the deliberate difference between the two routes — with every order-keyed call in the 041 HTTP/DB suites updated to send the pair: 6 xpay suites / **67** tests green, `tsc` clean | System |
+| 2026-09-29 | **2.2k** | **The webhook was working; the alert about it was not.** A real XPay delivery verified, fulfilled its order and returned `200` (05:56 — `signatureVerified: true` in the ledger, attempt `CAPTURED`, `lastWebhookAt` set, order `PAID`/`CONFIRMED`), and then a `curl -d '{}'` reachability probe against the same public URL raised *"XPay webhook signature verification FAILED"* — which, for whoever receives it, is indistinguishable from a broken secret. Two changes, to diagnosis rather than behaviour. **(1) §5.3:** a rejected webhook now alerts with a **fingerprint** of the request — sender user-agent, content type, byte count, the received header **names** and whether the body carries the XPay envelope — plus `verificationOutcome` (`missing-signature-header` vs `signature-mismatch`); the title and the advice differ per cause, so a probe reads *no action needed* and a genuine unsigned event reads *re-check the portal secret*. Header **values** are never included: the rejected request carries the very `x-signature` we could not verify (§7.7/M1), and the header-name list covers the remaining failure mode — a real event signed under a name we do not read. **(2) §7.7, found while making (1) readable:** the logger's `req.rawHeaders` heuristic treated **any** even-length array of non-empty strings as header name/value pairs, so the alert's own `details: ['signature header present: false', '…a probe against a public endpoint']` had its second line — the sentence naming the cause — written as `[REDACTED]`; the email arrived unable to explain itself. The name half must now look like an HTTP field name (an RFC 7230 token), which keeps the `rawHeaders` protection intact (header names are always tokens) and stops sentences being mistaken for header values. The same pass renamed `hasSignatureHeader` — a key containing "signature", and therefore redacted *by its own name* — to `verificationOutcome`. No response shape, status code, metric or alert **trigger** changed: §13's *any invalid signature → immediate alert* still holds. Tests: five cases in `xpay-webhook.test.ts` (probe vs envelope; `type` alone is not enough; header values can never appear; array-valued and empty headers tolerated) and one in `logger-redaction.test.ts` pinning that a sentence array survives — 26 suites / **300** tests green, `tsc` clean | System |
+
+| 2026-09-29 | **2.2l** | **Two live defects behind one symptom report: a captured 3DS payment ended in a process shutdown, and JazzCash could not create an intent at all.** **(1) The outage (§8.3):** a `P1008` / `DriverAdapterError: SocketTimeout` on the stranded-intent sweep's *opening* `findMany` rejected outside the per-item `try`, became an **unhandled rejection**, and `server.ts` began a graceful shutdown while a card payment was in flight — the sweep whose job is to *find* stranded payments was the thing that stranded them. Both halves are fixed **in the sweep rather than in the caller**: `containSweepFailure` wraps every exported pass (logged, counted in `xpay.reconcile.errors`, **resolved**, never retried into the outage) and `jobs/index.ts` registers every job through `runDetached`, so a bare `void job()` can no longer turn a rejected background task into a process-level rejection. Pinned by the new `tests/unit/xpay-sweep-containment.test.ts`. **(2) JazzCash (§2.7, §6.14):** the registry sent `jazzcash-wallet` as `payment_method_types` — a value from the **hosted-checkout** vocabulary that `POST /payment/intent` rejects with *"payment_method_types" must be one of [card, bank, token]* — and because that 400 contains the substring "method" it mapped to `PROVIDER_METHOD_NOT_ENABLED`, so the provider's refusal of **our** value reached the customer as *"that payment method is not available right now"*. A value-by-value probe (`scripts/probe-xpay-methods.ts`, kept in the repo — it was `_tmp-`-prefixed during the incident and promoted afterwards) established the real enum; `apiValue` is now `XPayIntentMethodType or null`, JazzCash resolves to **`bank`** (a wallet rail on a bank-type intent — the element still restricts the customer to JazzCash via `paymentMethods: ['jazzcash']`), and a method whose value has never been established is `null` and refused locally as `PAYMENT_GATEWAY_MISCONFIGURED` with a COD fallback and an alert instead of a customer-facing "unavailable". Also fixed in the same pass: winston's `RejectionHandler` calls `logger.log(info)` with **one** argument, which the logger's redaction wrapper rewrote into a two-argument call — so every unhandled rejection was printed as `[winston] Unknown logger level`, losing its level and its shape in the one line an outage has to be diagnosed from. | System |
+
+| 2026-09-29 | **2.2m** | **A failed wallet payment that nothing on our side would admit to: `pi_status` said "try again" while the money verdict said `FAILED`.** Live JazzCash, 2026-09-29: the notification carried `status: requires_payment_method` **and** `transaction_details.status: FAILED` with `gateway: jazzcash-wallet`, `status_code_from_bank: '156'` and *"The CNIC and mobile number you provided do not match or the provided mobile number does not have a JazzCash Wallet."* — a definitively dead payment, reported as **still live**, because `requires_payment_method` is also exactly what a genuinely in-progress attempt reads. The customer saw *"still confirming"* forever (`hasLiveAttempt: true`, `canRetry: false`, no failure to settle on), and the recorded `failureCode` — when a path recorded one at all — was the PI status itself, a string that names nothing anyone can act on. **The two XPay statuses answer different questions:** `pi_status` is the state of the *container* the customer may reuse, `transaction_details.status` is the verdict on *this attempt's money*, and on bank/wallet rails they disagree by design. New **§6.15** makes `deriveIntentVerdict` (`xpay.mapper.ts`) the **single** authority for "did this attempt fail?", shared by the webhook dispatcher, the retrieve/`?refresh=1` path and the sweeps, so three paths can no longer disagree about one PaymentIntent. Precedence: `pi_status: succeeded` wins outright (a stale transaction failure can never block fulfilment — A1); a transaction failure is decisive **only** on `requires_payment_method`, `requires_action` or an absent status, so it can never be read out of a payload that also claims money is committed — `requires_capture` is deliberately excluded; otherwise the PI status decides exactly as before; a **present-but-unknown** PI status still acts on nothing (D1 counted), while an absent one no longer blocks a transaction-declared failure (that verdict is the provider's own; `unrecognisedPiStatus` carries the vocabulary-moved signal); and a transaction verdict **never promotes** — fulfilment still requires `pi_status: succeeded`. The reason the customer is shown is now **curated, not mirrored**: `classifyProviderFailure` returns `XPAY_FAILURE_CODE` — `JAZZCASH_DETAILS_MISMATCH` (bank `156`, or CNIC/mobile wording) first, then `JAZZCASH_FAILED`, `TIMED_OUT`, `DECLINED` (`05`/`51`/decline wording), `AUTH_FAILED`, else `PAYMENT_FAILED` — with an **enum-only** detail string `pi=<x> txn=<y> gateway=<g> bank=<n>`, because that column is served to a browser: the acquirer's sentence is classified against, logged, and kept on the attempt's `lastWebhookPayload`, never stored on a served row and never returned (§8.3b rule 1, §7.7). Three consequences make the fix hold end to end: **§5.2/§9.1** `buildStatusView` treats a terminal Payment as *not a live attempt*, so the panel gets `canRetry: true` and a failure code to render instead of an endless spinner, and `assertNoConflictingAttempt` returns on a **recorded** failure without spending a retrieve — while attempts carrying no failure still reconcile, so the A6/C2 double-charge window is unchanged; **§8.3/§5.2** `reconcileAttemptWithXPay` classifies and returns `failureCode`/`failureMessage`/`transactionDetails`, so a retrieve of the same failed wallet attempt (which also answers `requires_payment_method`) settles it through the shared `markIntentFailed` handler, and `syntheticPayloadFromRetrieve` now carries `transaction_details` so a sweep- or refresh-discovered failure is recorded with **the same** reason a webhook-reported one gets. Frontend change-log **2.2c** adds the three new codes to the panel's classifier (and `AUTHENTICATION_FAILED`) — without a case of its own `JAZZCASH_DETAILS_MISMATCH` would have been answered with the general JazzCash copy, losing the only sentence that tells the customer what to check. Tests: new `tests/unit/xpay-failure-verdict.test.ts` (**18** cases — precedence, classification, and that the detail never contains provider prose), `xpay-fulfilment.db.test.ts` **+5** (the live notification through the dispatcher, the status view offering the retry, the guard, a live attempt with no verdict, and a retrieve-shaped payload), `xpay-intent-guards.db.test.ts` **+3** (retrieve classification and `?refresh=1`, driven through the injectable transport), frontend `xpay-messages` **+2** (32 cases). **14 XPay suites / 204 tests green**, `tsc` clean; the one pre-existing DB expectation that pinned `failureCode = 'requires_payment_method'` now pins the classified code. | System |
+| 2026-09-30 | **2.2n** | **Two open security questions closed by one DevTools session: the element is iframe-isolated (PCI scope = SAQ-A-EP, observed), and the CSP allow-list is now known (`script-src`+`frame-src` = `https://js.xstak.com`).** **(1) B7 / M27 / G-5 (§7.9):** the spec had called this the *highest-value unknown* since §3.1 — the docs say "secure iframe" while `confirmPayment()` receives an `encryptionKey`, and the two statements imply materially different PCI obligations. Observed in staging across two real checkouts: the card fields live inside a **cross-origin iframe** (`https://js.xstak.com/v5/core-stage/index.html`, stable on both runs); the card POST (`…/public/v1/payment/intent/confirm`) is issued **from the iframe** (`Referer: https://js.xstak.com/`) with `number`/`cvc`/`exp_month`/`exp_year`/`cardholder_name` in **ciphertext**; and the only requests reaching our origin are Next server actions carrying `orderId`/`paymentIntentId`/`guestEmail` — no PAN, CVC or expiry in any header or body. **Conclusion: SAQ-A-EP, established by observation rather than assumed**, so §7.9's escalation branch (every third-party script becomes CDE surface) is **not** triggered; the CSP remains mandatory because SAQ-A-EP requires one, which is why §7.8's sequencing is unchanged apart from the capture step being done. **(2) Q4 / FE-Q1 (§7.4 frontend):** the SDK script and the element iframe share **one** origin, `https://js.xstak.com`, so our policy needs `script-src` + `frame-src` and nothing else for XPay. **A correction came out of the same evidence:** the element's calls to `xstak-pay-stg.xstak.com` originate *inside* the iframe and are governed by the iframe's own policy, so that host does **not** belong in our `connect-src` (§7.8's row said it did). Still open, and recorded rather than glossed: whether a **3-D Secure challenge** adds another frame origin (check during M2/M4 — **answered the same day in 2.2o**), and the **production** host names (`-stg` / `v5/core-stage/` are stage-specific). The CSP itself — named constants, report-only first, zero violations on a full staging run (FE-12) — is now the last frontend security item | System |
+| 2026-09-30 | **2.2o** | **The 3DS2 challenge read off the DOM: what it forbids us to harden, and one page-structure invariant it depends on.** The sandbox **3DS2 Challenge** card rendered the OTP step as a **full-viewport overlay the SDK injects into our DOM** (`#3ds-popup-main__xpay-element`, `position: fixed; inset: 0; z-index: 2`, `data-dom-node="#xpay-element"`) around a boxed iframe (`#3ds-iframe__xpay-element`, 40 % × 75 %) that is **`srcdoc`-based rather than `src`-based** — its document is an inline form POSTing a `creq` field to `https://mtf.gateway.mastercard.com/acs/mastercard/v2/prompt`, plus an inline script that submits it. Consequences recorded in §7.8/§7.9: **(1)** `frame-src` needs **no** extra entry — a `srcdoc` frame has no third-party URL, it inherits the embedder's origin, which is exactly what lets the SDK build the challenge; **(2)** `form-action` must stay **unset** — a `srcdoc` document **inherits our CSP**, so the challenge's cross-origin POST is governed by *our* `form-action`, which means the conventional `form-action 'self'` hardening would break every 3DS2 challenge, and pinning a single ACS host is unsafe because the ACS is chosen **per issuer** (`https:` at most); **(3)** `script-src` must keep **`'unsafe-inline'`** — the auto-submit is an inline script inside the provider-generated srcdoc document and cannot carry a nonce we inject, so a nonce/hash-only policy would silently block the OTP. For the scope nothing changes: the OTP travels **browser → ACS directly**, never through our origin or backend (G-5's SAQ-A-EP finding stands). Also recorded: the overlay stacks at `z-index: 2`, and our markup around the element carries **no `z-index`/stacking context** (verified), which is why the challenge cannot be hidden behind our own UI — do not change that without re-checking the step | System |
+| 2026-09-30 | **2.2p** | **The production environment is pinned from the vendor's own guide — and the CSP that §7.8 sequenced is implemented.** The official **XPay Go-Live Guide** (`XPAY_GO_LIVE_GUIDE.md`, PostEx docs) settles the last open item: production **API base `https://xstak-pay.xstak.com`** (stage: `xstak-pay-stg.xstak.com`) and production **Web SDK `https://js.xstak.com/v5/xpay.js`** (stage: the stage artefact) — **the same origin in both environments**, so the policy has no production variant and §7.8's `connect-src` reasoning is untouched (the API host is called from inside the element iframe, never by our document). `.env.example` already carries the matching pair (`XPAY_LIVE_API_BASE_URL`, `XPAY_SDK_URL`), which also closes the **G-10** ambiguity about the SDK URL default. The same day the frontend shipped the policy itself — `lib/csp.ts` plus one `proxy.ts` header, sent as **`Content-Security-Policy-Report-Only`** with `CSP_ENFORCE=true` to enforce (frontend change-log **2.2f**, frontend test record **Suite M** — 8 guard cases) — and with it one finding this spec's §7.8 row now records: the card iframe declares `allow="publickey-credentials-get *"`, so we deliberately send **no** `Permissions-Policy` header, because one that omits that feature would silently disable passkeys inside the payment frame. Customer-facing copy (Terms & Conditions, Privacy Policy, About) now states plainly that card data is collected by XPay and never reaches our systems. | System |
+
 
 ---
 

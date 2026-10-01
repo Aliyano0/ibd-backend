@@ -8,12 +8,16 @@
 
 import { PaymentMethod, Prisma } from '@prisma/client';
 import {
+  XPAY_INTENT_METHOD_TYPES,
+  XPAY_METHODS,
   XPAY_PI_STATUS,
+  XPAY_WALLET_INTENT_METHOD,
   getXPayCheckoutMethods,
   getXPayMethodBySdkValue,
   isFractionalTotal,
   isNonTerminalPiStatus,
   isSucceededPiStatus,
+  isXPayIntentMethodType,
   toXPayAmount,
 } from '@services/xpay.constants.js';
 
@@ -106,11 +110,39 @@ describe('xpay.constants (spec 041 §2.3, §2.7, §6.4)', () => {
       }
     });
 
-    it('keeps the documented API/SDK spelling trap explicit for JazzCash', () => {
-      // The two value sets genuinely differ; sending the SDK value as
-      // payment_method_types is a documented cause of failures.
-      expect(getXPayMethodBySdkValue('jazzcash')?.apiValue).toBe('jazzcash-wallet');
+    it('sends the API the intent type the provider accepts — `bank` for JazzCash', () => {
+      // §6.14. This assertion is the fix for a live failure, and it used to assert the
+      // opposite: `jazzcash-wallet` is the *hosted-checkout* spelling
+      // (`payment_methods`), and this test encoded it as the PaymentIntent value
+      // because §2.7's table compared the SDK against the hosted page. The endpoint
+      // rejected it with `"payment_method_types" must be one of [card, bank, token]`,
+      // and a probe of the sandbox confirmed `bank` as the accepted value.
+      expect(getXPayMethodBySdkValue('jazzcash')?.apiValue).toBe('bank');
       expect(getXPayMethodBySdkValue('card')?.apiValue).toBe('card');
+    });
+
+    it('never carries a payment_method_types value the endpoint would reject', () => {
+      // The invariant that makes §6.14 unrepeatable: whatever the registry holds, an
+      // *offered* method must have a confirmed intent type from the probed enum. A new
+      // method is added by establishing its value, not by guessing a plausible one.
+      for (const method of getXPayCheckoutMethods()) {
+        expect(XPAY_INTENT_METHOD_TYPES).toContain(method.apiValue);
+      }
+      // Non-offered methods may be unestablished (`null`), but never an unverified string.
+      for (const method of Object.values(XPAY_METHODS)) {
+        if (method.apiValue === null) continue;
+        expect(XPAY_INTENT_METHOD_TYPES).toContain(method.apiValue);
+      }
+    });
+
+    it('documents the provider enum exactly as the endpoint reported it', () => {
+      // The message is the evidence: `must be one of [card, bank, token]`.
+      expect([...XPAY_INTENT_METHOD_TYPES]).toEqual(['card', 'bank', 'token']);
+      expect(XPAY_WALLET_INTENT_METHOD).toBe('bank');
+      expect(isXPayIntentMethodType('bank')).toBe(true);
+      expect(isXPayIntentMethodType('jazzcash-wallet')).toBe(false);
+      expect(isXPayIntentMethodType(null)).toBe(false);
+      expect(isXPayIntentMethodType(undefined)).toBe(false);
     });
 
     it('records that JazzCash BNPL is NOT an embedded method', () => {

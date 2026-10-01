@@ -19,6 +19,7 @@ import {
   sendOrderDeliveredEmail,
 } from "./email.service.js";
 import { validatePromoCode } from "./promoCode.service.js";
+import { buildOrderReceiptData } from "./order-email.service.js";
 import logger from "@utils/logger.js";
 import { cloudinary } from "@config/cloudinary.js";
 import { verifyReceiptToken } from "./receipt-token.service.js";
@@ -684,66 +685,24 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
   }
 
   // Send order confirmation email (don't block order creation if email fails)
-  // NOTE: For BANK_TRANSFER orders, the checkout-time confirmation is intentionally
-  // withheld — the customer gets the "Pending Verification" email above, and the
-  // full confirmation (customer receipt + admin order notification) is sent by the
-  // admin approval flow (payment.service verifyPayment) instead.
-  if (data.paymentMethod !== "BANK_TRANSFER") {
+  // NOTE: two payment methods deliberately get NO checkout-time confirmation:
+  //
+  //  · BANK_TRANSFER — the customer gets the "Pending Verification" email above,
+  //    and the full confirmation (customer receipt + admin order notification) is
+  //    sent by the admin approval flow (payment.service verifyPayment) instead.
+  //  · XPAY_ONLINE — nothing has been paid yet at this point, and §10 makes the
+  //    receipt a consequence of "payment succeeded (verified webhook)". Sending it
+  //    here announced an unconfirmed order as confirmed. The XPay success
+  //    transition (`applySucceededIntent`) sends it instead — the backend mirror of
+  //    the frontend honesty fix, where no success surface appears before a success.
+  if (data.paymentMethod !== "BANK_TRANSFER" && data.paymentMethod !== "XPAY_ONLINE") {
     try {
-      const shippingAddr = JSON.parse(order.shippingAddress as string);
       const customerEmail = order.user?.email || data.guestEmail!;
       const customerName = order.user?.fullName || data.guestFullName!;
 
-      const orderEmailData = {
-        orderId: order.id,
-        orderNumber: order.orderNumber, // Use orderNumber, not database id
-        orderDate: order.createdAt.toLocaleDateString("en-US", {
-          year: "numeric",
-          month: "long",
-          day: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-        customerName,
-        customerEmail,
-        userId: order.user?.id ?? order.userId ?? "",
-        items: order.items.map((item) => {
-          // Parse variant attributes if present
-          let variantAttributes = null;
-          if (item.variantAttributes) {
-            try {
-              variantAttributes =
-                typeof item.variantAttributes === "string"
-                  ? JSON.parse(item.variantAttributes as string)
-                  : item.variantAttributes;
-            } catch (e) {
-              variantAttributes = item.variantAttributes;
-            }
-          }
-
-          return {
-            name: item.productName,
-            sku: item.sku,
-            quantity: item.quantity,
-            unitPrice: Number(item.unitPrice),
-            totalPrice: Number(item.totalPrice),
-            variantName: item.variantName,
-            variantAttributes,
-          };
-        }),
-        subtotal: Number(order.subtotal),
-        total: Number(order.total),
-        paymentMethod: order.paymentMethod,
-        shippingAddress: {
-          fullName: shippingAddr.fullName || "",
-          phoneNumber: shippingAddr.phoneNumber || "",
-          addressLine1: shippingAddr.addressLine1 || "",
-          addressLine2: shippingAddr.addressLine2,
-          city: shippingAddr.city || "",
-          postalCode: shippingAddr.postalCode || "",
-          country: shippingAddr.country || "Pakistan",
-        },
-      };
+      // Built by the shared mapper (order-email.service.ts) so this receipt and the
+      // one the XPay success path sends cannot drift into different shapes.
+      const orderEmailData = buildOrderReceiptData(order, { customerEmail, customerName });
 
       // Send customer confirmation email
       await sendOrderReceiptEmail(customerEmail, orderEmailData);

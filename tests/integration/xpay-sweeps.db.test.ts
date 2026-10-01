@@ -9,6 +9,9 @@
  *  · an order whose customer may still be paying is **left alone**
  *  · an order whose money already arrived is **never** selected, so it cannot be
  *    cancelled or restocked (A2)
+ *  · an attempt already recorded as `succeeded` is **fulfilled, not cancelled** —
+ *    the stranded-success repair, which is the case where the sweep itself used to
+ *    release the stock of a paid order (§9.2)
  *  · an accepted-but-unapplied ledger event is replayed and marked processed
  *  · a **dead-lettered** event is left for a human — it is the only evidence that a
  *    paid order was never fulfilled, so it must not be quietly discarded
@@ -26,11 +29,20 @@
 import { jest } from '@jest/globals';
 import DatabaseClient, { prisma } from '@config/database.js';
 import { XPAY_CONFIG } from '@config/xpay.js';
+import { XPAY_PI_STATUS } from '@services/xpay.constants.js';
 import {
   replayUnprocessedNotifications,
   sweepAbandonedOrders,
 } from '@jobs/xpay-reconciliation.job.js';
 import { announceSkippedDbSuite, dbTestsAvailable, describeDb } from '../helpers/db-availability.js';
+
+// Spec 041 §10 (gaps G-1 + G-2): the abandoned-order transition now also triggers the
+// customer notification, detached.
+//
+// It runs for real here, deliberately — see the same note in `xpay-fulfilment.db`:
+// `jest.mock` does not intercept an `@services/*` alias in this Jest ESM setup, so the
+// guard against a sweep test emailing a provider is `tests/setup.ts` (the mailer is
+// forced onto its credential-less local path), not a module mock.
 
 jest.setTimeout(120_000);
 announceSkippedDbSuite('xpay-sweeps.db');
@@ -281,6 +293,44 @@ describeDb('sweepAbandonedOrders on real rows (spec 041 §8.3, §9.2)', () => {
     expect((await readOrder(fixture.orderId)).paymentStatus).toBe('PAID');
     expect((await readPayment(fixture.paymentId)).paymentStatus).toBe('PAID');
     expect(await stockOf()).toBe(stockBefore);
+  });
+
+  it('fulfils a stranded success instead of cancelling it, and releases no stock (§9.2)', async () => {
+    // The shape that used to lose money: the provider says `succeeded` (recorded on the attempt
+    // by a webhook or a retrieve) while the Payment is still PENDING because fulfilment never
+    // completed — an unreachable webhook URL, a lost notification, a deploy mid-write. That looked
+    // *terminal* to the sweep, so a paid order was cancelled and its stock released.
+    const fixture = await createAbandonedOrder({
+      attempt: { piStatus: XPAY_PI_STATUS.SUCCEEDED, createdAt: abandonedAt() },
+    });
+    await assertOnlyTestOrdersAreCandidates();
+    const stockBefore = await stockOf();
+
+    await sweepAbandonedOrders();
+
+    const order = await readOrder(fixture.orderId);
+    expect(order.status).toBe('CONFIRMED');
+    expect(order.paymentStatus).toBe('PAID');
+    expect(order.cancelledAt).toBeNull();
+
+    const payment = await readPayment(fixture.paymentId);
+    expect(payment.paymentStatus).toBe('PAID');
+    expect(payment.paidAt).not.toBeNull();
+    // No failure was recorded: this order was never abandoned, it was mislaid.
+    expect(payment.xpayFailureCode).toBeNull();
+
+    // The invariant that matters: money moved, so nothing came back to the shelf.
+    expect(await stockOf()).toBe(stockBefore);
+
+    // Idempotent — a second cycle must not fulfil (or release) anything twice, which is what makes
+    // the repair safe to run on every sweep until it applies.
+    await sweepAbandonedOrders();
+    expect(await stockOf()).toBe(stockBefore);
+    const afterSecondCycle = await readOrder(fixture.orderId);
+    expect(afterSecondCycle.status).toBe('CONFIRMED');
+    expect((await readPayment(fixture.paymentId)).paidAt?.getTime()).toBe(
+      payment.paidAt?.getTime(),
+    );
   });
 });
 

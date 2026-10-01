@@ -469,7 +469,9 @@ model Payment {
   /// requires_action | requires_capture | succeeded. Stored raw (never
   /// translated) so a provider status change is diagnosable from our own data.
   xpayPiStatus           String?
-  /// The payment_method_types value we sent ('card' | 'jazzcash-wallet' | ...)
+  /// The `payment_method_types` value we sent — one of `card | bank | token` (spec 041
+  /// §2.7). A wallet payment (JazzCash) is a `bank`-type intent, so this column records
+  /// the *API* vocabulary and not the method the customer picked.
   xpayPaymentMethod      String?
   /// The `amount` we actually transmitted (PKR, §2.3). The webhook amount check
   /// compares against THIS rather than recomputing from the order, which removes

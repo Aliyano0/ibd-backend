@@ -25,6 +25,21 @@ if (!process.env.DATABASE_URL && !process.env.DIRECT_URL) {
   process.env.DATABASE_URL = 'postgresql://placeholder:placeholder@localhost:5432/not-configured';
 }
 
+// Keep each Jest worker's connection pool small. Suites run in parallel and every worker
+// is a separate process with its own pool, so the app default (20) means four DB-backed
+// suites can open up to 80 connections at once — which exhausts a small Postgres and
+// surfaces as "Connection terminated unexpectedly" in whichever suite loses the race, not
+// as a clear configuration error.
+//
+// 5 was enough for three DB-touching suites; adding `xpay-intent-guards.db` made the
+// four-way parallel combination fail intermittently (observed 2026-09-27: the whole
+// `xpay-endpoints.http` suite failing on `prisma:error Connection terminated unexpectedly`
+// while the same suite passed alone and inside the full 22-suite run). 2 is ample: a suite
+// exercises its tests sequentially, so it needs one connection plus headroom for the
+// fixture/assertion interleaving — and the cap is what matters when four workers overlap
+// while one file ends and the next starts.
+process.env.DATABASE_POOL_MAX = '2';
+
 // Spec 041 §7.2 (H2): CSRF_SECRET is now REQUIRED and must be >= 32 chars — the
 // public hard-coded fallback was removed, so src/middleware/csrf.middleware.ts
 // throws on import if it is absent. Supplied here for the same reason as above.
@@ -44,6 +59,23 @@ process.env.XPAY_ACCOUNT_ID = 'test-account-id';
 process.env.XPAY_API_SIGNATURE_SECRET = 'unit-test-api-signature-secret';
 process.env.XPAY_API_WEBHOOK_SECRET = 'unit-test-webhook-hmac-secret';
 process.env.XPAY_SDK_URL = 'https://js.xstak.com/v5/xpay-stage.js';
+
+// Spec 041 §10 (G-1/G-2): the XPay transitions now send customer + admin email, and
+// the DB-backed suites drive those transitions for real. `dotenv/config` above has
+// already loaded a developer's `.env`, which on a working checkout carries live Brevo
+// credentials — so without this guard a `npm test` emailed a real provider (and the
+// admin alert address) from the test process. Verified: 21 provider sends in one run of
+// the XPay suites, including "Payment could not be completed" and the amount-mismatch
+// alert for throwaway fixtures.
+//
+// Forced to the local, credential-less path instead: `sendViaNodemailer` then only logs
+// "would be sent" and writes an `EmailLog` row with status FAILED, so the notification
+// code is still exercised end to end without a network call. Assigned explicitly rather
+// than deleted because `email.service.ts` reads these at module load and would otherwise
+// fall back to a real `smtp.gmail.com` transport built from the remaining values.
+process.env.EMAIL_SERVICE = 'nodemailer';
+process.env.EMAIL_USER = '';
+process.env.EMAIL_PASSWORD = '';
 
 // Add any global test utilities or mocks here
 // For example: jest.setTimeout(10000);

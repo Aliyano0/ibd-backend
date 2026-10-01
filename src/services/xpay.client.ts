@@ -18,6 +18,10 @@ import axios from 'axios';
 import { XPAY_CONFIG } from '@config/xpay.js';
 import { signXPayPayload } from '@services/xpay-signature.service.js';
 import { CircuitOpenError, createCircuitBreaker } from '@utils/circuit-breaker.js';
+import { alertOps } from '@services/ops-alert.service.js';
+import { runDetached } from '@utils/detached.js';
+import { Gauge } from '@prometheus-io/client';
+import { metricsRegistry } from '@utils/metrics.js';
 import { ERROR_CODES, HTTP_STATUS } from '@utils/constants.js';
 import logger from '@utils/logger.js';
 import { retryWithBackoff } from '@utils/retry.js';
@@ -35,6 +39,43 @@ export const xpayBreaker = createCircuitBreaker({
       to,
       cooldownMs: XPAY_CONFIG.breaker.cooldownMs,
     });
+
+    // §13's `breaker.state` row. OPEN means the gateway is not answering and **every**
+    // online payment is failing — the one condition a human should hear about within
+    // minutes rather than from the morning report. Only OPEN is alerted: recovery is
+    // already visible in the next successful payment and in the D5 digest, and a
+    // two-email flap for every outage is noise, not information.
+    if (to === 'OPEN') {
+      runDetached('ops-alert.breaker-open', () =>
+        alertOps({
+          metric: 'xpay.breaker.state',
+          title: 'XPay circuit breaker OPEN — online payments are failing',
+          details: [
+            `transition: ${from} → ${to}`,
+            `cooldownMs: ${XPAY_CONFIG.breaker.cooldownMs}`,
+            'checkout hides the online option while OPEN; COD and bank transfer still work',
+          ],
+        }),
+      );
+    }
+  },
+});
+
+/**
+ * §13's `breaker.state` row, as a **derived** gauge.
+ *
+ * Push-only would be wrong here: the state is a *standing condition*, so setting it only
+ * on transitions leaves an OPEN breaker invisible for the whole outage — the exact
+ * window the alert is for. Registered in this module (not in `utils/metrics.ts`)
+ * because the breaker lives here, and importing it from there would create a cycle.
+ */
+new Gauge({
+  name: 'xpay_breaker_state',
+  help: 'Circuit breaker state: 0 = CLOSED, 1 = HALF_OPEN, 2 = OPEN (spec 041 §13)',
+  registers: [metricsRegistry],
+  collect() {
+    const { state } = xpayBreaker.snapshot();
+    this.set(state === 'OPEN' ? 2 : state === 'HALF_OPEN' ? 1 : 0);
   },
 });
 

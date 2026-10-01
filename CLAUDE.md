@@ -10,8 +10,5 @@
 
 - Use Prisma and Neon mcp for Prisma ORM, db schema and Neon Postgres serverless db with Prisma and latest security practices.
 
-- Don't implement Payment integration and Redis for now. (I'll update this in future.)
-
-- Just focus on bare minimum features to push it in early production for testing and then we will add extra optimizing and advanced features in later stages. MVP is the main goal for now with secure APIs.
 
 - Focus on backend security features also.

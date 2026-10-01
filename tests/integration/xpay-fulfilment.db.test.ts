@@ -1,5 +1,5 @@
 /**
- * XPay fulfilment guards against a **real database** (spec 041 §6.3, §9.1, §9.3).
+ * XPay fulfilment guards against a **real database** (spec 041 §6.3, §6.15, §9.1, §9.3).
  *
  * `applySucceededIntent` and `markIntentFailed` decide whether money has moved and
  * whether an order may be fulfilled or its stock released. Until now they were
@@ -15,6 +15,10 @@
  *  · a changed order total still fulfils but is flagged (C4)
  *  · a **failed attempt never restocks** and leaves the order retryable (§9.1)
  *  · an out-of-order failure for a PAID order changes nothing (A1, first guard)
+ *  · **a failure the PI status calls live is still a failure** (§6.15) — the live
+ *    JazzCash shape (`requires_payment_method` **plus** `transaction_details.status:
+ *    FAILED`) fails the payment with an actionable reason, offers the retry, and still
+ *    releases no stock
  *
  * Requires a reachable Postgres (`.env` `DIRECT_URL`/`DATABASE_URL`). Fixtures are
  * namespaced by a per-run id and removed afterwards, so it is safe to run against
@@ -26,11 +30,26 @@ import DatabaseClient, { prisma } from '@config/database.js';
 import { XPAY_CONFIG } from '@config/xpay.js';
 import {
   applySucceededIntent,
+  assertNoConflictingAttempt,
   correlateXPayEvent,
+  dispatchXPayEvent,
+  getOrderPaymentStatus,
   markIntentFailed,
+  syntheticPayloadFromRetrieve,
   type XPayWebhookPayload,
 } from '@services/xpay.service.js';
 import { announceSkippedDbSuite, dbTestsAvailable, describeDb } from '../helpers/db-availability.js';
+
+// Spec 041 §10 (gaps G-1 + G-2): the paid and amount-mismatch transitions now also
+// send notifications, detached so they cannot delay the webhook response.
+//
+// Those sends run for real here, deliberately. `jest.mock` does **not** intercept an
+// `@services/*` alias in this Jest ESM setup — a factory changes nothing, and the only
+// module mock anywhere in the repo targets a bare package specifier (`cloudinary`), so
+// there is no working pattern to copy. What stops this suite emailing a provider is
+// `tests/setup.ts`, which forces the mailer onto the credential-less local path.
+// Net effect: the detached task runs, logs, and writes an `EmailLog` row with status
+// FAILED — no network call, and no detached write racing the fixture teardown.
 
 jest.setTimeout(90_000);
 announceSkippedDbSuite('xpay-fulfilment.db');
@@ -493,7 +512,10 @@ describeDb('markIntentFailed on real rows (spec 041 §9.1, §9.3)', () => {
     const payment = await readPayment(fixture.paymentId);
     expect(payment.paymentStatus).toBe('FAILED');
     expect(payment.xpayPiStatus).toBe('requires_payment_method');
-    expect(payment.xpayFailureCode).toBe('requires_payment_method');
+    // §6.15 — the reason is classified now, not mirrored. `requires_payment_method` is
+    // the PI status XPay leaves behind after any failed attempt; it names nothing a
+    // customer can act on, so the code the panel is handed is the decline behind it.
+    expect(payment.xpayFailureCode).toBe('DECLINED');
     // The failure ends the in-flight window, so the customer's retry is not blocked
     // by a stale B2 lock.
     expect(payment.xpayIntentLockedAt).toBeNull();
@@ -506,7 +528,7 @@ describeDb('markIntentFailed on real rows (spec 041 §9.1, §9.3)', () => {
 
     const attempt = await readAttempt(fixture.attemptId);
     expect(attempt.piStatus).toBe('requires_payment_method');
-    expect(attempt.failureCode).toBe('requires_payment_method');
+    expect(attempt.failureCode).toBe('DECLINED');
     expect(attempt.transactionId).toBe('txn_db_test');
     expect(attempt.lastWebhookAt).not.toBeNull();
 
@@ -541,5 +563,179 @@ describeDb('markIntentFailed on real rows (spec 041 §9.1, §9.3)', () => {
     const attempt = await readAttempt(fixture.attemptId);
     expect(attempt.piStatus).toBe('requires_payment_method');
     expect(attempt.lastWebhookAt).not.toBeNull();
+  });
+});
+
+// ── §6.15 — a failure the PI status does not admit to ────────────────────────
+
+/**
+ * The live JazzCash failure of 2026-09-29, as the notification delivered it.
+ *
+ * `status: requires_payment_method` — which is also exactly what a genuinely live
+ * attempt reads — beside `transaction_details.status: FAILED`. Reading only the PI
+ * status filed this dead payment as still live: the panel had nothing to settle on and
+ * sat on "still confirming" while the customer's money had not moved.
+ */
+const liveJazzCashFailurePayload = (fixture: OrderFixture): XPayWebhookPayload =>
+  ({
+    type: 'PAYMENT_INTENT_NOTIFICATION',
+    payment_intent_id: fixture.paymentIntentId,
+    status: 'requires_payment_method',
+    amount: 1649,
+    currency: XPAY_CONFIG.currency,
+    mode: 'test',
+    payment_method_types: 'wallet',
+    transaction_details: {
+      _id: 'txn_jazzcash_live',
+      status: 'FAILED',
+      status_message_from_bank: 'FAILED',
+      gateway: 'jazzcash-wallet',
+      status_code_from_bank: '156',
+      response_from_bank:
+        'Transaction failed. The CNIC and mobile number you provided do not match or the provided mobile number does not have a JazzCash Wallet. Please verify your details and try again.',
+    },
+  }) as XPayWebhookPayload;
+
+/** The order-scoped status read the panel makes, through the guest pair (§5.2b). */
+const statusViewOf = async (fixture: OrderFixture) => {
+  const order = await readOrder(fixture.orderId);
+
+  return getOrderPaymentStatus({
+    orderId: fixture.orderId,
+    guestEmail: `${RUN}@example.test`,
+    orderNumber: order.orderNumber,
+    guestProof: 'email_and_order_number',
+  });
+};
+
+describeDb('the transaction verdict on real rows (spec 041 §6.15)', () => {
+  it('fails a payment the PI status calls live, with a reason the customer can act on', async () => {
+    const fixture = await createXPayOrder({});
+    const stockBefore = await stockOf();
+
+    // Through the dispatcher, so the routing decision is covered too — this is the
+    // call the webhook controller makes for an already-correlated event.
+    const result = await dispatchXPayEvent(
+      liveJazzCashFailurePayload(fixture),
+      await correlate(fixture),
+    );
+
+    expect(result.applied).toBe(true);
+
+    const payment = await readPayment(fixture.paymentId);
+    expect(payment.paymentStatus).toBe('FAILED');
+    // The provider's string is still mirrored verbatim — it is what we diagnose on…
+    expect(payment.xpayPiStatus).toBe('requires_payment_method');
+    // …while the reason the panel shows is ours, and names the thing that went wrong.
+    expect(payment.xpayFailureCode).toBe('JAZZCASH_DETAILS_MISMATCH');
+    expect(payment.xpayFailureMessage).toBe(
+      'pi=requires_payment_method txn=FAILED gateway=jazzcash-wallet bank=156',
+    );
+    // §8.3b rule 1: the acquirer's own sentence is never stored on a row an endpoint
+    // serves — it names internal causes and is not written for customers. (`gateway=`
+    // stays: it is our own enum, and it is what makes the reason actionable.)
+    expect(payment.xpayFailureMessage).not.toMatch(/CNIC/i);
+    expect(payment.xpayFailureMessage).not.toMatch(/do not match|try again|verify/i);
+
+    const attempt = await readAttempt(fixture.attemptId);
+    expect(attempt.piStatus).toBe('requires_payment_method');
+    expect(attempt.failureCode).toBe('JAZZCASH_DETAILS_MISMATCH');
+    expect(attempt.transactionStatus).toBe('FAILED');
+    expect(attempt.transactionId).toBe('txn_jazzcash_live');
+
+    // §9.1 — a failed *attempt* is not a failed order, and no stock moves.
+    const order = await readOrder(fixture.orderId);
+    expect(order.status).toBe('PENDING');
+    expect(order.paymentStatus).toBe('PENDING');
+    expect(await stockOf()).toBe(stockBefore);
+  });
+
+  it('reports the retry instead of the attempt as still live — the "still confirming" fix', async () => {
+    const fixture = await createXPayOrder({});
+    await dispatchXPayEvent(liveJazzCashFailurePayload(fixture), await correlate(fixture));
+
+    const view = await statusViewOf(fixture);
+
+    // The provider's status still reads live; our own terminal row is the tie-breaker,
+    // so the panel gets a failure to settle on rather than an endless spinner.
+    expect(view.piStatus).toBe('requires_payment_method');
+    expect(view.failureCode).toBe('JAZZCASH_DETAILS_MISMATCH');
+    expect(view.hasLiveAttempt).toBe(false);
+    expect(view.canRetry).toBe(true);
+    expect(view.attemptsRemaining).toBeGreaterThan(0);
+  });
+
+  it('lets the customer retry without re-asking the gateway about the failed attempt', async () => {
+    const fixture = await createXPayOrder({});
+    await dispatchXPayEvent(liveJazzCashFailurePayload(fixture), await correlate(fixture));
+
+    // A recorded failure is not a live attempt (§6.15), so the A6/C2 guard returns
+    // without a retrieve. That is *why* this assertion needs no transport stub: the
+    // attempt's PI status is non-terminal, yet nothing here may reach the network.
+    await expect(
+      assertNoConflictingAttempt(fixture.orderId, fixture.paymentId),
+    ).resolves.toBeUndefined();
+  });
+
+  it('still reports a live attempt as live when the notification carries no verdict', async () => {
+    const fixture = await createXPayOrder({});
+
+    // Same rail, same PI status, no `transaction_details` verdict — a genuine "waiting
+    // on the customer" attempt. This is the guard against over-correcting into failing
+    // live payments, and it is the shape a retry with a second method arrives in.
+    const result = await dispatchXPayEvent(
+      {
+        ...liveJazzCashFailurePayload(fixture),
+        transaction_details: { _id: 'txn_jazzcash_live' },
+      } as XPayWebhookPayload,
+      await correlate(fixture),
+    );
+
+    expect(result.applied).toBe(false);
+    expect((await readPayment(fixture.paymentId)).paymentStatus).toBe('PENDING');
+
+    const view = await statusViewOf(fixture);
+    expect(view.hasLiveAttempt).toBe(true);
+    expect(view.canRetry).toBe(false);
+    expect(view.failureCode).toBeNull();
+  });
+
+  it('records a failure the retrieve path discovered with the same reason', async () => {
+    const fixture = await createXPayOrder({});
+
+    // The `?refresh=1` branch and the sweeps build their payload with
+    // `syntheticPayloadFromRetrieve` and hand it to the same handler, so a failure
+    // noticed there must be classified identically to the webhook's. (The retrieve call
+    // itself is covered in `xpay-intent-guards.db.test.ts` through the injectable
+    // transport; what matters for the row is this write.)
+    const payload = syntheticPayloadFromRetrieve(
+      fixture.paymentIntentId,
+      'requires_payment_method',
+      1649,
+      XPAY_CONFIG.currency,
+      {
+        _id: 'txn_retrieve_live',
+        status: 'FAILED',
+        gateway: 'jazzcash-wallet',
+        status_code_from_bank: '156',
+        response_from_bank:
+          'The CNIC and mobile number you provided do not match or the provided mobile number does not have a JazzCash Wallet.',
+      },
+    );
+
+    const result = await markIntentFailed(await correlate(fixture), payload);
+
+    expect(result.applied).toBe(true);
+
+    const payment = await readPayment(fixture.paymentId);
+    expect(payment.paymentStatus).toBe('FAILED');
+    expect(payment.xpayFailureCode).toBe('JAZZCASH_DETAILS_MISMATCH');
+    expect(payment.xpayFailureMessage).toBe(
+      'pi=requires_payment_method txn=FAILED gateway=jazzcash-wallet bank=156',
+    );
+
+    const attempt = await readAttempt(fixture.attemptId);
+    expect(attempt.transactionId).toBe('txn_retrieve_live');
+    expect(attempt.transactionStatus).toBe('FAILED');
   });
 });

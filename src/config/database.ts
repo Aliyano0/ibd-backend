@@ -61,11 +61,20 @@ class DatabaseClient {
         pooled: /-pooler\./.test(databaseUrl),
       });
 
+      // Pool sizing is per **process**, and a run that starts several of them (a Jest
+      // worker per suite, or a fleet of app workers) multiplies it: three workers at the
+      // old fixed 20 exhausted a small Postgres and surfaced as "Connection terminated
+      // due to connection timeout" in whichever suite lost the race. Configurable so an
+      // environment can size the pool to its database — tests set `DATABASE_POOL_MAX`
+      // small, production leaves it at the default.
+      const parsedPoolMax = Number.parseInt(process.env.DATABASE_POOL_MAX ?? '', 10);
+      const poolMax = Number.isFinite(parsedPoolMax) && parsedPoolMax > 0 ? parsedPoolMax : 20;
+
       // Create PostgreSQL connection pool with optimized settings
       this.pool = new pg.Pool({
         connectionString: databaseUrl,
-        max: 20, // Maximum pool size
-        min: 2, // Minimum pool size (keep connections warm)
+        max: poolMax, // Maximum pool size
+        min: Math.min(2, poolMax), // Minimum pool size (keep connections warm)
         idleTimeoutMillis: 30000, // Close idle connections after 30s
         connectionTimeoutMillis: 10000, // Wait 10s for new connection
         allowExitOnIdle: false, // Keep pool alive

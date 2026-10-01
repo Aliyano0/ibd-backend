@@ -1,0 +1,189 @@
+/**
+ * Prometheus metrics (spec 041 §13) — the vehicle §13.1 asked for.
+ *
+ * Until now every §13 tag was emitted as a `metric:` **log field**, which cannot be
+ * aggregated (no rates, no percentiles, no standing conditions). That gap is recorded
+ * in `specs/041-xpay-payment-gateway.md` §13.1; this module closes it. The series are
+ * scraped by **Grafana Cloud** (Prometheus protocol) and the §13 thresholds become
+ * alert rules there.
+ *
+ * Name mapping is mechanical, so the spec stays the source of truth:
+ *
+ * | §13 | here |
+ * |---|---|
+ * | `xpay.intent.create.success` / `.failure` | `xpay_intent_create_total{result=…}` |
+ * | `xpay.intent.create.duration` | `xpay_intent_create_duration_seconds` (histogram) |
+ * | `xpay.webhook.*` | `xpay_webhook_*_total` |
+ * | `xpay.payment.paid` / `.failed` / `.abandoned` | `xpay_payment_*_total` |
+ *
+ * Two kinds of instrument, on purpose: counters and histograms are **pushed** when the
+ * event happens, while gauges describing a *standing condition* are **derived on
+ * scrape** (`collect()`). A push-only gauge is refreshed only when something moves —
+ * and `pending_older_than_2h` / the `dead_letter` backlog are true precisely when
+ * nothing has happened for a while, which is what a push cannot express.
+ *
+ * The registry is **per process**, like the circuit breaker: under pm2 cluster mode
+ * each instance exposes its own. Correct for rates and `increase()` alerts; a
+ * cluster-wide absolute gauge would need aggregation in Grafana. Documented in §13.1.
+ *
+ * `xpay.sdk.load_failure` is deliberately **absent**: §13 marks it frontend-reported,
+ * so the frontend's own reporting path owns it.
+ */
+
+import {
+  Registry,
+  Counter,
+  Gauge,
+  Histogram,
+  collectDefaultMetrics,
+} from '@prometheus-io/client';
+import { prisma } from '@config/database.js';
+import { XPAY_CONFIG } from '@config/xpay.js';
+import { describeError } from '@utils/describe-error.js';
+import logger from '@utils/logger.js';
+
+export const metricsRegistry = new Registry();
+
+// Runtime metrics (event loop lag, GC, heap, active handles) — the cheapest way to
+// notice a process in trouble, and free with the same scrape.
+collectDefaultMetrics({ register: metricsRegistry, prefix: 'ibd_' });
+
+const counter = (name: string, help: string, labelNames: string[] = []) =>
+  new Counter({ name, help, labelNames, registers: [metricsRegistry] });
+
+const histogram = (name: string, help: string, buckets: number[]) =>
+  new Histogram({ name, help, buckets, registers: [metricsRegistry] });
+
+// ── §13 instruments ──────────────────────────────────────────────────────────
+
+export const xpayMetrics = {
+  intentCreate: new Counter({
+    name: 'xpay_intent_create_total',
+    help: 'PaymentIntent creation attempts by outcome',
+    labelNames: ['result'],
+    registers: [metricsRegistry],
+  }),
+  webhookReceived: counter('xpay_webhook_received_total', 'Webhook events received'),
+  webhookFailed: counter('xpay_webhook_failed_total', 'Webhook events we could not apply'),
+  webhookDuplicate: counter('xpay_webhook_duplicate_total', 'Webhook replays deduped'),
+  invalidSignature: counter(
+    'xpay_webhook_invalid_signature_total',
+    'Webhook events with a missing or wrong signature',
+  ),
+  environmentMismatch: counter(
+    'xpay_webhook_environment_mismatch_total',
+    'Webhook events refused because the mode does not match this deployment',
+  ),
+  outOfOrder: counter(
+    'xpay_webhook_out_of_order_total',
+    'Non-succeeded webhook events that arrived for an already-PAID payment (A1)',
+  ),
+  unknownOrderRef: counter(
+    'xpay_webhook_unknown_order_ref_total',
+    'Webhook events whose order reference matches no order (G5)',
+  ),
+  deadLetter: counter(
+    'xpay_webhook_dead_letter_total',
+    'Webhook events dead-lettered after max attempts (never applied)',
+  ),
+  paymentPaid: counter('xpay_payment_paid_total', 'Payments fulfilled'),
+  paymentFailed: counter('xpay_payment_failed_total', 'Payments that ended in a terminal failure'),
+  paymentAbandoned: counter('xpay_payment_abandoned_total', 'Orders cancelled by the abandon sweep'),
+  amountMismatch: counter(
+    'xpay_amount_mismatch_total',
+    'Verified successes whose amount or currency did not match what we sent (A2)',
+  ),
+  paidAfterCancel: counter(
+    'xpay_paid_after_cancel_total',
+    'Money received for a cancelled/refunded order (A7)',
+  ),
+  orderTotalChanged: counter(
+    'xpay_order_total_changed_total',
+    'Fulfilled orders whose total no longer matched the amount sent (C4)',
+  ),
+  indeterminate: counter(
+    'xpay_indeterminate_total',
+    'Payment outcomes that could not be determined (D1) — reconcile first',
+  ),
+  attemptCapHit: counter(
+    'xpay_attempt_cap_hit_total',
+    'Intent requests refused by the per-order attempt cap (B1, carding defence)',
+  ),
+  lockContention: counter(
+    'xpay_intent_lock_contention_total',
+    'Intent requests that lost the in-flight lock (B2)',
+  ),
+  reconcileApplied: counter('xpay_reconcile_applied_total', 'Events applied by a sweep'),
+  reconcileErrors: counter('xpay_reconcile_errors_total', 'Sweep iterations that failed'),
+  reportSent: counter(
+    'xpay_reconcile_report_sent_total',
+    'D5 daily reconciliation reports sent — alert on the ABSENCE of an increase',
+  ),
+  intentCreateDuration: histogram(
+    'xpay_intent_create_duration_seconds',
+    'PaymentIntent creation duration (p95 > 5 s is the §13 threshold)',
+    [0.25, 0.5, 1, 2, 5, 10, 20],
+  ),
+  webhookApplyAttempts: histogram(
+    'xpay_webhook_apply_attempts',
+    'Attempts needed to apply an accepted webhook event (p95 > 2 is the §13 threshold)',
+    [1, 2, 3, 4, 5, 10],
+  ),
+} as const;
+
+// ── Derived gauges — §13's "standing condition" rows ─────────────────────────
+//
+// `collect()` runs on every scrape, so these stay truthful even when nothing has
+// happened for hours, which is exactly when they matter. Each one swallows its own
+// failure: a database hiccup must degrade one series, never the whole scrape — a
+// `/metrics` endpoint that 500s during an incident blinds every alert at once.
+
+new Gauge({
+  name: 'xpay_pending_older_than_2h',
+  help: 'Non-terminal PaymentIntents older than 2 h — stuck payments (0 is healthy)',
+  registers: [metricsRegistry],
+  async collect() {
+    try {
+      const count = await prisma.payment.count({
+        where: {
+          paymentStatus: 'PENDING',
+          xpayPaymentIntentId: { not: null },
+          createdAt: { lt: new Date(Date.now() - 2 * 3_600_000) },
+        },
+      });
+      this.set(count);
+    } catch (error) {
+      logger.warn('Metrics: pending-older-than-2h gauge could not be derived', {
+        error: describeError(error),
+      });
+    }
+  },
+});
+
+new Gauge({
+  name: 'xpay_webhook_dead_letter_backlog',
+  help:
+    'Ledger rows accepted but never applied after max attempts — an unfulfilled paid order (0 is healthy)',
+  registers: [metricsRegistry],
+  async collect() {
+    try {
+      const count = await prisma.processedWebhookEvent.count({
+        where: { processedAt: null, attempts: { gte: XPAY_CONFIG.webhookMaxAttempts } },
+      });
+      this.set(count);
+    } catch (error) {
+      logger.warn('Metrics: dead-letter backlog gauge could not be derived', {
+        error: describeError(error),
+      });
+    }
+  },
+});
+
+/**
+ * The scrape payload. `Registry.metrics()` awaits async collectors, so the derived
+ * gauges above are resolved before the body is rendered.
+ */
+export const renderMetrics = async (): Promise<{ contentType: string; body: string }> => ({
+  contentType: metricsRegistry.contentType,
+  body: await metricsRegistry.metrics(),
+});

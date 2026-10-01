@@ -27,6 +27,7 @@ import shippingMethodRoutes from '@routes/shippingMethod.routes.js';
 import csrfRoutes from '@routes/csrf.routes.js';
 import adminRoutes from '@routes/admin.routes.js';
 import webhookRoutes from '@routes/webhook.routes.js';
+import metricsRoutes from '@routes/metrics.routes.js';
 import { initializeJobs } from '@jobs/index.js';
 
 /**
@@ -82,6 +83,11 @@ export const createApp = (): Express => {
 
   // Cookie parser middleware (for Google OAuth cookies)
   app.use(cookieParser());
+
+  // Prometheus scrape endpoint (spec 041 §13) — mounted here, before the API limiter
+  // and outside `/api/v1`, so scraping is neither rate-limited nor CSRF-checked. It is
+  // bearer-token protected and returns 404 without `METRICS_TOKEN` (fail closed).
+  app.use('/metrics', metricsRoutes);
 
   // API Routes
   const apiPrefix = `/api/${process.env.API_VERSION || APP_CONFIG.API_VERSION}`;

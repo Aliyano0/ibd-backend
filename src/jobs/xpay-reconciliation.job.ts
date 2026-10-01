@@ -23,56 +23,74 @@ import { prisma } from '@config/database.js';
 import { XPAY_CONFIG } from '@config/xpay.js';
 import { restockOrderItems } from '@services/order-stock.service.js';
 import { xpayBreaker } from '@services/xpay.client.js';
-import { XPAY_NON_TERMINAL_PI_STATUSES, isNonTerminalPiStatus } from '@services/xpay.constants.js';
+import {
+  XPAY_NON_TERMINAL_PI_STATUSES,
+  isNonTerminalPiStatus,
+  isSucceededPiStatus,
+} from '@services/xpay.constants.js';
 import {
   applySucceededIntent,
   correlateXPayEvent,
   dispatchXPayEvent,
   markIntentFailed,
   reconcileAttemptWithXPay,
+  repairStrandedSuccess,
+  syntheticPayloadFromRetrieve,
   type XPayWebhookPayload,
 } from '@services/xpay.service.js';
+import { notifyOrderAbandoned } from '@services/xpay-notifications.service.js';
+import { alertOps } from '@services/ops-alert.service.js';
 import { describeError } from '@utils/describe-error.js';
+import { runDetached } from '@utils/detached.js';
+import { xpayMetrics } from '@utils/metrics.js';
 import logger from '@utils/logger.js';
 
 const breakerIsOpen = (): boolean => xpayBreaker.snapshot().state === 'OPEN';
 
 /**
- * Builds a payload for a fulfilment driven by the **retrieve API** rather than a
- * webhook.
+ * A sweep is background work, so it may cost one **cycle** — never the process.
  *
- * `amount`/`currency` come from the provider's own response and never from our
- * stored figures — otherwise the X2 amount check would trivially pass on exactly
- * the path where a lost webhook is most likely.
+ * This wrapper is the fix for the 2026-09-29 outage. `reconcileStrandedIntents` opened with
+ * a `prisma.xPayPaymentAttempt.findMany()` that sat *outside* its per-attempt `try`
+ * (correctly — a per-item catch cannot cover the read that produces the items). Neon
+ * answered nothing for the moment it took to trip the socket timeout, the promise rejected,
+ * the rejection reached the process-level handler, and `server.ts` shut the API down:
+ *
+ *   PrismaClientKnownRequestError (P1008, DriverAdapterError: SocketTimeout)
+ *     → unhandledRejection → "Starting graceful shutdown…"
+ *
+ * Two independent mistakes met there, and only one of them was in this file: the jobs were
+ * registered as `void job()` (`jobs/index.ts`), which turns any rejection into an unhandled
+ * one, and nothing in the sweep contained the failure. Both are fixed — this wrapper makes
+ * the containment a property of the sweep itself, so it holds for every caller (the cron
+ * entry, a manual `npx tsx` run, a test) rather than only for the scheduler.
+ *
+ * What it deliberately does **not** do: retry. A sweep that could not read the database has
+ * nothing to reconcile and must not spend the cycle retrying into the same outage; the next
+ * cycle is minutes away, and every rule in this file already assumes "skip and try later".
+ * Failures are still counted (`xpay.reconcile.errors`) and logged with the error, so a
+ * sustained failure is visible rather than silently absent from the report.
  */
-export const syntheticPayloadFromRetrieve = (
-  paymentIntentId: string,
-  piStatus: string,
-  amount: number | undefined,
-  currency: string | undefined,
-): XPayWebhookPayload => {
-  const payload: XPayWebhookPayload = {
-    type: 'PAYMENT_INTENT_NOTIFICATION',
-    payment_intent_id: paymentIntentId,
-    status: piStatus,
-    currency: currency ?? XPAY_CONFIG.currency,
-    mode: XPAY_CONFIG.mode,
+const containSweepFailure =
+  (name: string, sweep: () => Promise<void>): (() => Promise<void>) =>
+  async (): Promise<void> => {
+    try {
+      await sweep();
+    } catch (error) {
+      logger.error(`[XPayReconcile] ${name} aborted — it will retry on the next cycle`, {
+        error: describeError(error),
+      });
+      xpayMetrics.reconcileErrors.inc();
+    }
   };
-
-  // Assigned conditionally rather than set to `undefined`: the project runs with
-  // `exactOptionalPropertyTypes`, where "absent" and "explicitly undefined" are
-  // different types. An absent amount must stay absent so the X2 check can tell
-  // "the provider reported no amount" from "the provider reported 0".
-  if (typeof amount === 'number') payload.amount = amount;
-
-  return payload;
-};
 
 /**
  * Resolves attempts left non-terminal — the classic "customer paid but the
  * webhook never arrived" case. This is the primary safety net.
+ *
+ * Not exported directly: the exported name is the failure-contained wrapper below.
  */
-export const reconcileStrandedIntents = async (): Promise<void> => {
+const reconcileStrandedIntentsImpl = async (): Promise<void> => {
   if (breakerIsOpen()) {
     logger.info('[XPayReconcile] Breaker OPEN — skipping this cycle');
     return;
@@ -104,12 +122,16 @@ export const reconcileStrandedIntents = async (): Promise<void> => {
 
   for (const attempt of attempts) {
     try {
-      const { outcome, piStatus, amount, currency } = await reconcileAttemptWithXPay(attempt);
+      const { outcome, piStatus, amount, currency, transactionDetails } =
+        await reconcileAttemptWithXPay(attempt);
       const synthetic = syntheticPayloadFromRetrieve(
         attempt.xpayPaymentIntentId,
         piStatus,
         amount,
         currency,
+        // §6.15: carries the money verdict, so a failure found by the sweep is recorded
+        // with the same curated reason a webhook-discovered one gets.
+        transactionDetails,
       );
 
       if (outcome === 'succeeded') {
@@ -148,6 +170,11 @@ export const reconcileStrandedIntents = async (): Promise<void> => {
         paymentIntentId: attempt.xpayPaymentIntentId,
         error: describeError(error),
       });
+
+      // §13 `xpay.reconcile.errors` — a failed sweep iteration (see the replay sweep for the
+      // reasoning): one attempt is retried next cycle, a sustained rate means the safety net
+      // that catches lost webhooks is itself failing.
+      xpayMetrics.reconcileErrors.inc();
     }
   }
 
@@ -167,7 +194,11 @@ export const reconcileStrandedIntents = async (): Promise<void> => {
  * stops at `XPAY_WEBHOOK_MAX_ATTEMPTS` so a permanently broken event cannot be
  * retried forever — at that point it is dead-lettered and alerted on instead.
  */
-export const replayUnprocessedNotifications = async (): Promise<void> => {
+/**
+ * Not exported directly: the exported name is the failure-contained wrapper at the foot of
+ * this file, which is what keeps a rejected sweep from becoming an unhandled rejection.
+ */
+const replayUnprocessedNotificationsImpl = async (): Promise<void> => {
   const cutoff = new Date(Date.now() - 5 * 60_000); // let the live path have first go
 
   const rows = await prisma.processedWebhookEvent.findMany({
@@ -202,7 +233,7 @@ export const replayUnprocessedNotifications = async (): Promise<void> => {
       const correlation = await correlateXPayEvent(payload);
       const result = await dispatchXPayEvent(payload, correlation);
 
-      await prisma.processedWebhookEvent.update({
+      const afterUpdate = await prisma.processedWebhookEvent.update({
         where: { id: row.id },
         data: {
           processedAt: new Date(),
@@ -210,9 +241,19 @@ export const replayUnprocessedNotifications = async (): Promise<void> => {
           lastAttemptAt: new Date(),
           lastError: null,
         },
+        select: { attempts: true },
       });
 
-      if (result.applied) applied += 1;
+      if (result.applied) {
+        applied += 1;
+        xpayMetrics.reconcileApplied.inc();
+
+        // §13 `xpay.webhook.apply_attempts` (G2) — how many tries this event actually needed,
+        // observed only when it finally applied. The first-shot path also observes 1, so a p95
+        // above the §13 threshold of 2 can only come from events that needed replays: that is
+        // the signal, and it is invisible if the sweep does not report its own attempt counts.
+        xpayMetrics.webhookApplyAttempts.observe(afterUpdate.attempts);
+      }
     } catch (error) {
       const afterUpdate = await prisma.processedWebhookEvent.update({
         where: { id: row.id },
@@ -226,6 +267,12 @@ export const replayUnprocessedNotifications = async (): Promise<void> => {
 
       stillFailing += 1;
 
+      // §13 `xpay.reconcile.errors`: one sweep iteration failed. The sweep is idempotent, so
+      // this row is simply retried next cycle — the series matters because it is the only thing
+      // that says the reconciliation safety net itself is broken (the dead_letter counter only
+      // fires after replaying has *given up*, which is much later and much louder).
+      xpayMetrics.reconcileErrors.inc();
+
       if (afterUpdate.attempts >= XPAY_CONFIG.webhookMaxAttempts) {
         // Dead-lettered: stop retrying and make it impossible to miss. This is the
         // one signal that a genuinely paid order may be sitting unfulfilled.
@@ -233,6 +280,22 @@ export const replayUnprocessedNotifications = async (): Promise<void> => {
           eventKey: row.eventKey,
           attempts: afterUpdate.attempts,
           metric: 'xpay.webhook.dead_letter',
+        });
+        xpayMetrics.deadLetter.inc();
+
+        // §13 asks for "any value > 0 → alert", and this is the row where silence is
+        // most expensive: the event is evidence that money arrived for an order we
+        // never fulfilled. Emailed as well as logged (awaited here — a job has no
+        // response to protect), deduped per metric so a provider outage cannot send
+        // one email per unapplied event.
+        await alertOps({
+          metric: 'xpay.webhook.dead_letter',
+          title: 'XPay webhook dead-lettered — an order may be paid but unfulfilled',
+          details: [
+            `eventKey: ${row.eventKey}`,
+            `attempts: ${afterUpdate.attempts}`,
+            'next: inspect ProcessedWebhookEvent, apply the event by hand if it is a paid order',
+          ],
         });
       }
     }
@@ -248,13 +311,25 @@ export const replayUnprocessedNotifications = async (): Promise<void> => {
 /**
  * Closes orders nobody is going to pay and releases their stock (§8.3).
  *
- * The restock is guarded by the conditional `paymentStatus: 'PENDING'`
- * transition: if a payment landed between our query and this update, the
- * transition loses and **no stock is released** — the A2 rule ("never restock
- * when we cannot prove no money moved") enforced by construction rather than by
- * hoping the timing works out.
+ * Two rules bound it, both about money:
+ *
+ *  · The restock is guarded by the conditional `paymentStatus: 'PENDING'`
+ *    transition: if a payment landed between our query and this update, the
+ *    transition loses and **no stock is released** — the A2 rule ("never restock
+ *    when we cannot prove no money moved") enforced by construction rather than by
+ *    hoping the timing works out.
+ *  · An attempt we already recorded as `succeeded` is **repaired, never cancelled** —
+ *    `repairStrandedSuccess`, shared with the status read path, which repairs the same shape
+ *    before the panel can be told that a paid order is retryable — and an attempt we cannot
+ *    verify (non-terminal while the breaker is open) is left for the next cycle. Cancelling is
+ *    the last resort, reached only when the provider has told us, or when our own ledger is
+ *    terminal-and-unsuccessful.
  */
-export const sweepAbandonedOrders = async (): Promise<void> => {
+/**
+ * Not exported directly: the exported name is the failure-contained wrapper at the foot of
+ * this file, which is what keeps a rejected sweep from becoming an unhandled rejection.
+ */
+const sweepAbandonedOrdersImpl = async (): Promise<void> => {
   const cutoff = new Date(Date.now() - XPAY_CONFIG.orderAbandonHours * 3_600_000);
 
   const candidates = await prisma.order.findMany({
@@ -277,6 +352,7 @@ export const sweepAbandonedOrders = async (): Promise<void> => {
 
   let cancelled = 0;
   let skippedLive = 0;
+  let skippedUnverifiable = 0;
   let fulfilledInstead = 0;
 
   for (const order of candidates) {
@@ -291,10 +367,46 @@ export const sweepAbandonedOrders = async (): Promise<void> => {
       continue;
     }
 
-    // Final check before releasing stock: if a non-terminal attempt exists, ask the
-    // provider once more. "Never restock when we cannot prove no money moved"
-    // (§9.2) makes this API call worth it.
-    if (latestAttempt && isNonTerminalPiStatus(latestAttempt.piStatus) && !breakerIsOpen()) {
+    // ── Money moved? Then never release stock (§9.2 / A2) ─────────────────────
+    //
+    // The sweep is the last line of defence, so "we cannot prove no money moved" has to
+    // mean "touch nothing". Two shapes reach this point with money already taken, and
+    // both are answered *before* the cancel below.
+    //
+    // 1. Our own ledger says the attempt `succeeded`: a verified payment whose
+    //    fulfilment never completed. Repair it (idempotently — safe every cycle) instead
+    //    of cancelling an order the customer has paid for.
+    if (latestAttempt && isSucceededPiStatus(latestAttempt.piStatus)) {
+      try {
+        if (await repairStrandedSuccess(latestAttempt, 'sweep')) fulfilledInstead += 1;
+      } catch (error) {
+        // One bad repair must not abort the batch — and the order is left for the next cycle,
+        // never cancelled: a failed fulfilment attempt is not evidence that no money moved.
+        logger.error('[XPayReconcile] Stranded-success repair failed — order left untouched', {
+          orderId: order.id,
+          paymentIntentId: latestAttempt.xpayPaymentIntentId,
+          error: describeError(error),
+        });
+
+        // §13 `xpay.reconcile.errors` — the same series as this sweep's other per-order catch.
+        xpayMetrics.reconcileErrors.inc();
+      }
+
+      continue; // paid — do not cancel, do not restock
+    }
+
+    // 2. A non-terminal attempt: ask the provider once more. This retrieve is the A2
+    //    API call that makes releasing stock safe.
+    if (latestAttempt && isNonTerminalPiStatus(latestAttempt.piStatus)) {
+      if (breakerIsOpen()) {
+        // The breaker is open, so this order cannot be verified at all — and unlike the
+        // retrieve-free paths, this one *needs* an answer. Leave it for the next cycle
+        // rather than cancelling on an assumption; the customer's stock stays held
+        // rather than being sold twice.
+        skippedUnverifiable += 1;
+        continue;
+      }
+
       try {
         const { outcome, piStatus, amount, currency } = await reconcileAttemptWithXPay({
           xpayPaymentIntentId: latestAttempt.xpayPaymentIntentId,
@@ -327,6 +439,11 @@ export const sweepAbandonedOrders = async (): Promise<void> => {
           orderId: order.id,
           error: describeError(error),
         });
+
+        // §13 `xpay.reconcile.errors` — the retrieve call that decides whether this order may be
+        // cancelled (and its stock released) could not be made, so nothing was touched. Failing
+        // safe is correct; a sustained rate is still a sweep that is not doing its job.
+        xpayMetrics.reconcileErrors.inc();
         continue;
       }
     }
@@ -361,12 +478,22 @@ export const sweepAbandonedOrders = async (): Promise<void> => {
         return true;
       });
 
-      if (didCancel) cancelled += 1;
+      if (didCancel) {
+        cancelled += 1;
+
+        // §10 — the customer is told their hold was released. Detached for the same
+        // reason as the webhook path: a sweep must never fail because mail did.
+        runDetached('xpay.order-abandoned', () => notifyOrderAbandoned({ orderId: order.id }));
+      }
     } catch (error) {
       logger.error('[XPayReconcile] Abandoned-order sweep failed for one order', {
         orderId: order.id,
         error: describeError(error),
       });
+
+      // §13 `xpay.reconcile.errors` — one failed sweep iteration. The order stays PENDING and is
+      // picked up next cycle rather than being cancelled on a failed transaction.
+      xpayMetrics.reconcileErrors.inc();
     }
   }
 
@@ -374,6 +501,34 @@ export const sweepAbandonedOrders = async (): Promise<void> => {
     scanned: candidates.length,
     cancelled,
     skippedLive,
+    skippedUnverifiable,
     fulfilledInstead,
   });
 };
+
+// ── The three sweeps, as callers see them ────────────────────────────────────
+//
+// Declared **after** their implementations on purpose: `containSweepFailure` is called at
+// module-evaluation time, so a wrapper placed above its `const` would hit the temporal dead
+// zone and fail the import rather than the sweep.
+//
+// These are the only exported entry points, and each one is guaranteed not to reject — which
+// is what `initializeJobs()` relies on when it registers them.
+
+/** Lost-webhook safety net: resolve attempts left non-terminal (§8.3). */
+export const reconcileStrandedIntents = containSweepFailure(
+  'Stranded-intent pass',
+  reconcileStrandedIntentsImpl,
+);
+
+/** Replay ledger rows that were accepted but never applied (§4.4). */
+export const replayUnprocessedNotifications = containSweepFailure(
+  'Notification replay',
+  replayUnprocessedNotificationsImpl,
+);
+
+/** Close orders nobody is going to pay, and release their stock (§9.2). */
+export const sweepAbandonedOrders = containSweepFailure(
+  'Abandoned-order sweep',
+  sweepAbandonedOrdersImpl,
+);

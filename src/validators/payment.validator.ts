@@ -213,16 +213,63 @@ const refreshFlag = z
   .enum(['1', 'true', '0', 'false'])
   .optional();
 
+/** The guest ownership proof pair, worded identically in every schema that takes it. */
+const guestEmailField = z
+  .string()
+  .trim()
+  .email('A valid email address is required')
+  .optional();
+const orderNumberField = z.string().trim().min(1, 'Order number is required').max(64).optional();
+
+/**
+ * §5.2 — status by **PaymentIntent**. The email alone is the proof: the PI id this
+ * route is addressed by only ever existed in the tab that created it (A5), so
+ * `guestEmail` is the *second* factor rather than the only one.
+ */
 export const xpayStatusQuerySchema = z.object({
   refresh: refreshFlag,
-  guestEmail: z.string().trim().email('A valid email address is required').optional(),
+  guestEmail: guestEmailField,
 });
+
+/**
+ * §5.2b — status by **order**, the recovery path. Guests prove with the same pair
+ * intent creation requires (`guestEmail` **and** `orderNumber`, §9.4): the order id
+ * travels in URLs and support mail, whereas the PI id never leaves the tab — so on
+ * this route the email alone is not enough (§9.4: "never by order id alone").
+ *
+ * Both-or-neither is enforced here (mirroring `xpayCreateIntentSchema`) so a
+ * half-proof is a visible `422` client bug instead of an ownership check that reads
+ * the missing half as "no proof" and answers a misleading `403`.
+ */
+export const xpayOrderStatusQuerySchema = z
+  .object({
+    refresh: refreshFlag,
+    guestEmail: guestEmailField,
+    orderNumber: orderNumberField,
+  })
+  .superRefine((data, ctx) => {
+    if (data.guestEmail && !data.orderNumber) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['orderNumber'],
+        message: 'Order number is required for guest status requests',
+      });
+    }
+    if (data.orderNumber && !data.guestEmail) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['guestEmail'],
+        message: 'Email is required for guest status requests',
+      });
+    }
+  });
 
 /** `refresh=1` / `refresh=true` mean "ask XPay now", everything else is DB-only. */
 // (The predicate itself lives in xpay.service.ts, next to the code it gates.)
 
 export type XPayCreateIntentData = z.infer<typeof xpayCreateIntentSchema>;
 export type XPayStatusQueryData = z.infer<typeof xpayStatusQuerySchema>;
+export type XPayOrderStatusQueryData = z.infer<typeof xpayOrderStatusQuerySchema>;
 export type XPayIntentIdParamData = z.infer<typeof xpayIntentIdParamSchema>;
 export type XPayOrderIdParamData = z.infer<typeof xpayOrderIdParamSchema>;
 

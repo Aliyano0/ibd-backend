@@ -23,8 +23,10 @@ import {
   AlreadyPaidError,
   InvalidPaymentMethodError,
   OrderNotPayableError,
+  PaymentConfigurationError,
   UnsupportedPaymentMethodError,
 } from '@utils/payment-errors.js';
+import { XPAY_METHODS } from '@services/xpay.constants.js';
 
 /** Minimal order fixture — only the fields the guards read. */
 const makeOrder = (overrides: Partial<OrderForPayment> = {}): OrderForPayment =>
@@ -154,8 +156,40 @@ describe('assertOrderPayable (spec 041 §5.1 preconditions)', () => {
 describe('resolveCheckoutMethod (spec 041 G3)', () => {
   it('resolves the MVP methods to their API values', () => {
     expect(resolveCheckoutMethod('card').apiValue).toBe('card');
-    // The API and SDK spellings genuinely differ for JazzCash — the documented trap.
-    expect(resolveCheckoutMethod('jazzcash').apiValue).toBe('jazzcash-wallet');
+    // §6.14: the intent type for a wallet is `bank`; the element is what says *which*
+    // wallet. The old value here (`jazzcash-wallet`) came from the hosted-checkout
+    // vocabulary and was rejected by the Payments API on a live attempt.
+    expect(resolveCheckoutMethod('jazzcash').apiValue).toBe('bank');
+  });
+
+  it('refuses to send an intent type the provider does not accept', () => {
+    // Mutation test: put the exact value that broke live JazzCash back into the registry
+    // and prove the request is never attempted. Without this guard the 400 comes back
+    // mapped as PROVIDER_METHOD_NOT_ENABLED, i.e. the customer is told *their* method is
+    // unavailable — the misdiagnosis §6.14 exists to prevent.
+    const original = XPAY_METHODS.card.apiValue;
+    XPAY_METHODS.card.apiValue = 'jazzcash-wallet' as never;
+    try {
+      expect(() => resolveCheckoutMethod('card')).toThrow(PaymentConfigurationError);
+    } finally {
+      XPAY_METHODS.card.apiValue = original;
+    }
+
+    // …and the guard is about the *value*, not the method: restoring it fixes the call.
+    expect(resolveCheckoutMethod('card').apiValue).toBe('card');
+  });
+
+  it('refuses a method whose intent type has never been established', () => {
+    // `null` is not "unset by accident": easypaisa/Google Pay/Raast cannot be enabled
+    // until their intent type is confirmed with the provider (§2.7, §6.14).
+    const original = XPAY_METHODS.easypaisa.enabled;
+    XPAY_METHODS.easypaisa.enabled = true;
+    try {
+      expect(XPAY_METHODS.easypaisa.apiValue).toBeNull();
+      expect(() => resolveCheckoutMethod('easypaisa')).toThrow(PaymentConfigurationError);
+    } finally {
+      XPAY_METHODS.easypaisa.enabled = original;
+    }
   });
 
   it('refuses a method that is not enabled for our account', () => {

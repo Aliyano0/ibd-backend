@@ -47,3 +47,10 @@ CLAUDE.md
 AGENTS.md
 spec
 scripts
+
+# ── Monitoring stack (spec 041 §13) — NOT part of the deployed image ──────────
+# The Prometheus + Alertmanager + Grafana stack, its 25 rules, the dashboard and the
+# alertmanager config are a separate deployment, not app code. Excluded from the build
+# context so the image stays small and contains no scrape token or SMTP key path.
+# `git push space` also cannot ship it — /monitoring/ is gitignored (see .gitignore).
+monitoring

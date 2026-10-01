@@ -125,6 +125,24 @@ describe('logger credential redaction (spec 041 A3 enforcement #2)', () => {
     expect(content).not.toContain(rawKey);
   }, 10_000);
 
+  it('keeps the sentences inside an alert detail array readable', async () => {
+    const logger = (await import('@utils/logger.js')).default;
+
+    // Regression (spec 041 §13.1): a two-element array of human sentences was read as
+    // `req.rawHeaders` name/value pairs, so the second sentence — the one naming the
+    // cause of a rejected webhook — was written as `[REDACTED]` and the ops email
+    // arrived unable to explain itself. The pair heuristic now requires the name half
+    // to be a plausible HTTP header token, which sentences never are.
+    const firstLine = 'signature header present: false';
+    const secondLine = 'a wrong secret after a rotation, or a probe against a public endpoint';
+    logger.error('ops alert', { details: [firstLine, secondLine] });
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+
+    const content = readAllLogs();
+    expect(content).toContain(firstLine.slice(0, 20));
+    expect(content).toContain(secondLine);
+  }, 10_000);
+
   it('scrubs the key when it is interpolated into a bare message string', async () => {
     const logger = (await import('@utils/logger.js')).default;
 
