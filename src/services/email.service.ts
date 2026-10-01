@@ -525,6 +525,16 @@ export interface OrderReceiptData {
     variantAttributes?: Record<string, string> | null;
   }>;
   subtotal: number;
+  /**
+   * What the customer was actually charged for delivery (spec: order.shippingCost).
+   *
+   * This was missing entirely, so the receipt hard-coded "FREE" while the total it
+   * printed alongside came from the same row and *did* include delivery — a receipt
+   * that contradicted itself, and one the customer is meant to keep. It is optional
+   * because the two callers build it from a structural source, and an absent value
+   * must print nothing rather than a fabricated zero.
+   */
+  shippingCost?: number;
   total: number;
   paymentMethod: string;
   shippingAddress: {
@@ -947,7 +957,19 @@ export const sendAdminOrderNotification = async (
               </tr>
               <tr>
                 <td><strong>Shipping:</strong></td>
-                <td style="text-align: right;"><strong>FREE</strong></td>
+                <td style="text-align: right;"><strong>${
+                  // Was hard-coded "FREE" while the total below came from the same row
+                  // and did include delivery: a receipt that said Free and then added
+                  // Rs. 200. Delivery is threshold-dependent (order.service.ts applies
+                  // conditionalCost below freeShippingThreshold), so the only honest
+                  // value is the stored one. Absent -> print nothing rather than invent
+                  // a zero, which would be a claim we cannot support.
+                  orderData.shippingCost === undefined
+                    ? ''
+                    : orderData.shippingCost > 0
+                      ? formatCurrency(orderData.shippingCost)
+                      : 'FREE'
+                }</strong></td>
               </tr>
               <tr class="total-row">
                 <td>TOTAL TO COLLECT:</td>
@@ -1233,7 +1255,16 @@ export const sendOrderReceiptEmail = async (
             </tr>
             <tr>
               <td>Shipping:</td>
-              <td style="text-align: right;">FREE</td>
+              <td style="text-align: right;">${
+                // Same defect as the customer receipt: hard-coded "FREE" against a total
+                // that includes delivery. The admin is the one who has to see the real
+                // figure, so this cannot stay a literal.
+                orderData.shippingCost === undefined
+                  ? ''
+                  : orderData.shippingCost > 0
+                    ? formatCurrency(orderData.shippingCost)
+                    : 'FREE'
+              }</td>
             </tr>
             <tr class="total-row">
               <td>Total:</td>

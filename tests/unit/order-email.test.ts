@@ -156,6 +156,49 @@ describe('buildOrderReceiptData (spec 041 §10)', () => {
   });
 });
 
+/**
+ * The delivery charge the customer actually paid.
+ *
+ * This was a real, customer-facing defect: the receipt hard-coded "FREE" while the
+ * total printed directly beneath it came from the same row and *did* include delivery,
+ * so an order under the free-shipping threshold produced a receipt saying "Shipping:
+ * FREE" and then adding Rs. 200 to the total. Delivery is threshold-dependent
+ * (order.service.ts charges `conditionalCost` below `freeShippingThreshold`, 0 at or
+ * above), so the stored value is the only one that can be printed honestly.
+ */
+describe('the receipt reports the delivery charge it actually applied', () => {
+  it('carries a charged delivery through as a number, so the total can be checked against it', () => {
+    // 1500 subtotal + Rs. 200 delivery (a Rs. 1200 threshold this order did not reach)
+    // = 1700. The total is overridden rather than reusing the fixture's 1649, which
+    // predates this field and is asserted elsewhere for its own sake.
+    const data = buildOrderReceiptData(
+      makeOrder({ shippingCost: '200.00', total: '1700.00' }),
+      identity,
+    );
+
+    expect(data.shippingCost).toBe(200);
+    expect(data.subtotal + data.shippingCost!).toBe(data.total);
+  });
+
+  it('reports zero as zero, which is what makes "FREE" true rather than assumed', () => {
+    // At or above the threshold the charge is 0 — that is the only case where FREE is
+    // a statement about the order rather than a literal someone typed.
+    const data = buildOrderReceiptData(makeOrder({ shippingCost: '0.00', total: '1500.00' }), identity);
+
+    expect(data.shippingCost).toBe(0);
+    expect(data.subtotal + data.shippingCost!).toBe(data.total);
+  });
+
+  it('omits the field when the row has none, so the template cannot invent a FREE', () => {
+    // An absent value must not become 0: that would print "FREE" for an order whose
+    // delivery cost we simply do not know.
+    expect(buildOrderReceiptData(makeOrder(), identity).shippingCost).toBeUndefined();
+    expect(
+      buildOrderReceiptData(makeOrder({ shippingCost: null }), identity).shippingCost,
+    ).toBeUndefined();
+  });
+});
+
 describe('resolveOrderRecipient (spec 041 §10)', () => {
   it('prefers the account holder for a registered order', () => {
     expect(

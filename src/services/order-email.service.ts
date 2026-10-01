@@ -36,6 +36,11 @@ export interface OrderReceiptSource {
   userId: string | null;
   paymentMethod: string;
   subtotal: unknown;
+  /**
+   * Stored delivery charge. `unknown` like the other money fields because this is a
+   * structural type fed straight from a Prisma row, where Decimal arrives as unknown.
+   */
+  shippingCost?: unknown;
   total: unknown;
   shippingAddress: unknown;
   items: Array<{
@@ -137,6 +142,13 @@ export const buildOrderReceiptData = (
       variantAttributes: asVariantAttributes(item.variantAttributes),
     })),
     subtotal: Number(order.subtotal),
+    // Threshold-dependent: order.service.ts charges `conditionalCost` below
+    // `freeShippingThreshold` and 0 at or above it, so this is 0 or a real amount and
+    // never absent on a persisted order. `null` (pre-migration rows) is left undefined
+    // so the template omits the line instead of printing a fabricated "FREE".
+    ...(order.shippingCost === null || order.shippingCost === undefined
+      ? {}
+      : { shippingCost: Number(order.shippingCost) }),
     total: Number(order.total),
     paymentMethod: order.paymentMethod,
     shippingAddress,
