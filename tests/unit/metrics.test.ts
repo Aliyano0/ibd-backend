@@ -81,6 +81,15 @@ describe('GET /metrics (spec 041 §13)', () => {
     });
   });
 
+  it('tolerates a lower-case scheme and surrounding whitespace, but never a wrong token', async () => {
+    await withToken('a-long-test-token', async () => {
+      await request(app).get('/metrics').set('Authorization', 'bearer a-long-test-token').expect(200);
+      await request(app).get('/metrics').set('Authorization', 'Bearer  a-long-test-token ').expect(200);
+      await request(app).get('/metrics').set('Authorization', 'Bearer Bearer a-long-test-token').expect(404);
+      await request(app).get('/metrics').set('Authorization', 'Bearer a-long-test-toke').expect(404);
+    });
+  });
+
   it('exports the §13 series names the alert rules depend on', async () => {
     const { body } = await renderMetrics();
 

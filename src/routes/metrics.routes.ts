@@ -35,6 +35,18 @@ const tokensMatch = (received: string, expected: string): boolean => {
 };
 
 /**
+ * The token the caller presented, or '' if there is none.
+ *
+ * Tolerant of a lower-case scheme and stray whitespace — Prometheus-compatible scrapers differ
+ * in how they write the header, and a pasted token often carries a trailing newline. Neither
+ * weakens anything: the comparison is still against the full secret.
+ */
+const presentedToken = (req: Request): string => {
+  const match = /^bearer\s+(.+)$/i.exec((req.get('authorization') ?? '').trim());
+  return match ? match[1].trim() : '';
+};
+
+/**
  * Bearer auth shared by the scrape (GET) and the synthetic report (POST).
  *
  * Fails **closed** with a 404 when `METRICS_TOKEN` is unset, so a deployment that was never given
@@ -45,8 +57,7 @@ const authorized = (req: Request): boolean => {
   const expected = process.env.METRICS_TOKEN ?? '';
   if (!expected) return false;
 
-  const header = req.get('authorization') ?? '';
-  const received = header.startsWith('Bearer ') ? header.slice('Bearer '.length) : '';
+  const received = presentedToken(req);
 
   return Boolean(received) && tokensMatch(received, expected);
 };
@@ -56,8 +67,15 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
     // Only warn when a token was actually presented: a missing METRICS_TOKEN makes the whole
     // endpoint 404 by design, and warning on every such scrape would be pure noise.
     if (process.env.METRICS_TOKEN) {
+      // Field names avoid the word "authorization": the logger redacts those, which once made
+      // this line useless for diagnosing a Grafana Cloud connection. Scheme and lengths are not
+      // secret (the token is fixed-length hex) and say whether a header arrived and how it differs.
+      const header = (req.get('authorization') ?? '').trim();
       logger.warn('Metrics scrape rejected', {
-        hasAuthorizationHeader: Boolean(req.get('authorization')),
+        headerPresent: header.length > 0,
+        scheme: header.split(/\s+/)[0] || 'none',
+        presentedLength: presentedToken(req).length,
+        expectedLength: (process.env.METRICS_TOKEN ?? '').length,
       });
     }
     res.status(404).json({ success: false, message: 'Not found' });
