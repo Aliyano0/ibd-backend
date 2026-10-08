@@ -42,8 +42,22 @@ const tokensMatch = (received: string, expected: string): boolean => {
  * weakens anything: the comparison is still against the full secret.
  */
 const presentedToken = (req: Request): string => {
-  const match = /^bearer\s+(.+)$/i.exec((req.get('authorization') ?? '').trim());
-  return match?.[1]?.trim() ?? '';
+  const header = (req.get('authorization') ?? '').trim();
+
+  const bearer = /^bearer\s+(.+)$/i.exec(header);
+  if (bearer) return bearer[1]?.trim() ?? '';
+
+  // Grafana Cloud's Metrics Endpoint offers Basic as well as Bearer, and its Bearer connection test
+  // has been seen sending no header at all. For Basic, the token is the *password*; the username
+  // is ignored. It is the same secret, compared the same way.
+  const basic = /^basic\s+(.+)$/i.exec(header);
+  if (basic) {
+    const decoded = Buffer.from(basic[1]?.trim() ?? '', 'base64').toString('utf8');
+    const separator = decoded.indexOf(':');
+    return separator === -1 ? '' : decoded.slice(separator + 1).trim();
+  }
+
+  return '';
 };
 
 /**

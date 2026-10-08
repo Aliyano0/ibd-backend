@@ -64,6 +64,7 @@ describe('GET /metrics (spec 041 §13)', () => {
       await request(app).get('/metrics').expect(404);
       await request(app).get('/metrics').set('Authorization', 'Bearer wrong-token').expect(404);
       await request(app).get('/metrics').set('Authorization', 'Basic abc').expect(404);
+      await request(app).get('/metrics').auth('grafana', 'wrong-token').expect(404);
     });
   });
 
@@ -87,6 +88,14 @@ describe('GET /metrics (spec 041 §13)', () => {
       await request(app).get('/metrics').set('Authorization', 'Bearer  a-long-test-token ').expect(200);
       await request(app).get('/metrics').set('Authorization', 'Bearer Bearer a-long-test-token').expect(404);
       await request(app).get('/metrics').set('Authorization', 'Bearer a-long-test-toke').expect(404);
+    });
+  });
+
+  it('accepts the token as the Basic-auth password, whatever the username', async () => {
+    await withToken('a-long-test-token', async () => {
+      await request(app).get('/metrics').auth('grafana', 'a-long-test-token').expect(200);
+      await request(app).get('/metrics').auth('', 'a-long-test-token').expect(200);
+      await request(app).get('/metrics').auth('a-long-test-token', '').expect(404);
     });
   });
 
