@@ -37,6 +37,7 @@ import {
   Histogram,
   collectDefaultMetrics,
 } from '@prometheus-io/client';
+import { getHeapStatistics } from 'node:v8';
 import { prisma } from '@config/database.js';
 import { XPAY_CONFIG } from '@config/xpay.js';
 import { describeError } from '@utils/describe-error.js';
@@ -47,6 +48,17 @@ export const metricsRegistry = new Registry();
 // Runtime metrics (event loop lag, GC, heap, active handles) — the cheapest way to
 // notice a process in trouble, and free with the same scrape.
 collectDefaultMetrics({ register: metricsRegistry, prefix: 'ibd_' });
+
+// The default metrics expose heap *used* and *allocated* but not the V8 limit, and used/allocated sits
+// at 85-95% on any small process, so it cannot drive a "near the limit" alert. This is the real ceiling.
+new Gauge({
+  name: 'ibd_nodejs_heap_size_limit_bytes',
+  help: 'V8 heap size limit (v8.getHeapStatistics().heap_size_limit).',
+  registers: [metricsRegistry],
+  collect() {
+    this.set(getHeapStatistics().heap_size_limit);
+  },
+});
 
 const counter = (name: string, help: string, labelNames: string[] = []) =>
   new Counter({ name, help, labelNames, registers: [metricsRegistry] });

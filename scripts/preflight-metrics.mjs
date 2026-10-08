@@ -102,6 +102,7 @@ const required = [
   ['ibd-synthetic', 'ibd_synthetic_checkout_success'],
   ['ibd-restart (restart rule)', 'ibd_process_start_time_seconds'],
   ['ibd-heap (heap rule)', 'ibd_nodejs_heap_size_used_bytes'],
+  ['ibd-heap-limit (heap rule)', 'ibd_nodejs_heap_size_limit_bytes'],
   ['ibd-handles (leak rule)', 'ibd_nodejs_active_handles_total'],
   ['ibd-loop-lag (event loop rules)', 'ibd_nodejs_eventloop_lag_p99_seconds'],
   ['xpay-breaker (scrape-freshness guard)', 'xpay_breaker_state'],

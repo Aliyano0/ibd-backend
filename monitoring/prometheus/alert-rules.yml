@@ -197,7 +197,7 @@ groups:
             investigate: A sustained >2 means applying an event is losing races or fighting contention — look for lock contention (`xpay_intent_lock_contention_total`) or a slow apply path. Retries that never succeed end up in `xpay_webhook_dead_letter_backlog`.
             summary: XPay webhook apply p95 > 2 attempts
         - alert: XPayReconcileReportMissing
-          expr: sum(increase(xpay_reconcile_report_sent_total[1d2h])) < 1 and on () (time() - max(timestamp(xpay_breaker_state)) < 300)
+          expr: sum(increase(xpay_reconcile_report_sent_total[1d2h])) < 1 and on () (time() - max(timestamp(xpay_breaker_state)) < 300) and on () (sum(xpay_intent_create_total) > 0)
           for: 30m
           labels:
             severity: warning
@@ -252,7 +252,7 @@ groups:
             investigate: '**Was this a deploy?** A restart within minutes of a push is expected and this alert is informational. **Otherwise it is a crash or an OOM kill** — HF restarts a Space that exceeds its memory limit without a crash log, so check `ibd_nodejs_heap_size_used_bytes` before the restart in the graph. A restart storm (this alert firing repeatedly) is a memory leak; see `IBDHandleLeakSuspected`. If instead the process is *absent* and returns after a gap, that is 042 §2''s sleep case, not this rule.'
             summary: The API process restarted in the last 15 minutes
         - alert: IBDHeapNearLimit
-          expr: (ibd_nodejs_heap_size_used_bytes / ibd_nodejs_heap_size_total_bytes) > 0.85
+          expr: (ibd_nodejs_heap_size_used_bytes / ibd_nodejs_heap_size_limit_bytes) > 0.85
           for: 15m
           labels:
             severity: warning
