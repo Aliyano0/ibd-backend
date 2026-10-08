@@ -166,10 +166,10 @@ describe('spec 043 — job heartbeat', () => {
     await expect(run()).resolves.toBe('done');
 
     const { body } = await renderMetrics();
-    expect(body).toContain('ibd_job_runs_total{job="cleanup",result="success"} 1');
+    expect(body).toContain('ibd_job_runs_total{task="cleanup",result="success"} 1');
     // > 0 rather than an exact value: the point is that it is *set*, which is what lets a rule
     // read "when did this last work" and detect a cron that stopped firing entirely.
-    expect(body).toMatch(/^ibd_job_last_success_timestamp_seconds\{job="cleanup"\} [1-9]/m);
+    expect(body).toMatch(/^ibd_job_last_success_timestamp_seconds\{task="cleanup"\} [1-9]/m);
   });
 
   it('counts a failure and still re-throws', async () => {
@@ -182,18 +182,18 @@ describe('spec 043 — job heartbeat', () => {
     await expect(run()).rejects.toThrow('boom');
 
     const { body } = await renderMetrics();
-    expect(body).toContain('ibd_job_runs_total{job="cleanup",result="error"} 1');
+    expect(body).toContain('ibd_job_runs_total{task="cleanup",result="error"} 1');
   });
 
   it('does not let a skip refresh the freshness gauge', async () => {
     recordJobSkipped('abandoned-cart-email');
 
     const { body } = await renderMetrics();
-    expect(body).toContain('ibd_job_runs_total{job="abandoned-cart-email",result="skipped"} 1');
+    expect(body).toContain('ibd_job_runs_total{task="abandoned-cart-email",result="skipped"} 1');
     // A job that skips forever has not succeeded, so the absence alert must still be able to
     // fire. If a skip touched the gauge, a permanently-open breaker would look healthy.
     expect(body).not.toMatch(
-      /^ibd_job_last_success_timestamp_seconds\{job="abandoned-cart-email"\}/m,
+      /^ibd_job_last_success_timestamp_seconds\{task="abandoned-cart-email"\}/m,
     );
   });
 

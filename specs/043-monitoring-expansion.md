@@ -565,3 +565,8 @@ series count is already leaking.
 ## Fix: route group under mounted routers (2026-10-08)
 
 `req.route.path` is relative to the router mount, so the allowlist prefixes (`/api/v1/...`) never matched and every request was labelled `route="other"` — the `route="checkout"` alert rules could never fire. The label is now resolved from `req.baseUrl + req.route.path`; unmatched requests (404) stay `other`, and the raw path is never a label. `/api/v1/payments` was added to the `checkout` group (the real XPay routes are `/payments/...`). Covered by a mounted-router test in `tests/unit/observability-043.test.ts`.
+
+
+## Fix: job metrics label renamed `job` → `task` (2026-10-09)
+
+Grafana Cloud assigns the scrape `job` label itself (`integrations/metrics_endpoint/<id>-…`). The app's `ibd_job_runs_total` / `ibd_job_last_success_timestamp_seconds` also used `job`, which Prometheus would rename to `exported_job`, so the five job-freshness rules could never match. The label is now `task`; rules, tests and dashboard updated (dashboard `up` query uses `job=~".*ibd-backend"`).

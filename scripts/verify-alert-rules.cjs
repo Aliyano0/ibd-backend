@@ -24,7 +24,7 @@ check('NO EXPR', all.filter((r) => !r.expr).map((r) => r.alert));
 check('NO SEVERITY', all.filter((r) => !r.labels || !r.labels.severity).map((r) => r.alert));
 check('NO INVESTIGATE', all.filter((r) => !r.annotations || !r.annotations.investigate).map((r) => r.alert));
 // The 042 O-2 concern specifically: a rule matching Cloud's *scrape job* label
-// (`job="ibd-backend"`). Our own `ibd_job_*{job="..."}` label is a different thing and is
+// (`job="ibd-backend"`). Our own `ibd_job_*{task="..."}` label (renamed from `job`, which collided with the scrape label) is
 // intentional, so it must not be conflated with the scrape label.
 check(
   'LIVE SCRAPE-JOB MATCHER',

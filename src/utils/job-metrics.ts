@@ -31,14 +31,14 @@ import { metricsRegistry } from '@utils/metrics.js';
 const jobRuns = new Counter({
   name: 'ibd_job_runs_total',
   help: 'Scheduled job runs by outcome (success | error | skipped)',
-  labelNames: ['job', 'result'],
+  labelNames: ['task', 'result'],
   registers: [metricsRegistry],
 });
 
 const jobLastSuccess = new Gauge({
   name: 'ibd_job_last_success_timestamp_seconds',
   help: 'Unix time of the last successful run — 0 if this process has never seen one succeed',
-  labelNames: ['job'],
+  labelNames: ['task'],
   registers: [metricsRegistry],
 });
 
@@ -73,11 +73,11 @@ export const withJobMetrics =
   async (): Promise<T> => {
     try {
       const result = await run();
-      jobRuns.inc({ job, result: 'success' });
-      jobLastSuccess.set({ job }, Date.now() / 1000);
+      jobRuns.inc({ task: job, result: 'success' });
+      jobLastSuccess.set({ task: job }, Date.now() / 1000);
       return result;
     } catch (error) {
-      jobRuns.inc({ job, result: 'error' });
+      jobRuns.inc({ task: job, result: 'error' });
       throw error;
     }
   };
@@ -90,7 +90,7 @@ export const withJobMetrics =
  * skips forever, the absence alert must still fire. That asymmetry is the point.
  */
 export const recordJobSkipped = (job: JobName): void => {
-  jobRuns.inc({ job, result: 'skipped' });
+  jobRuns.inc({ task: job, result: 'skipped' });
 };
 
 /** Exposed for the synthetic-checkout test path and for tests. */

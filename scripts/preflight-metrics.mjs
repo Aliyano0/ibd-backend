@@ -121,7 +121,7 @@ const distinct = [
 check('distinct route groups <= 11', distinct.length <= 11, `saw ${distinct.length}`);
 
 // ── 4. No request-specific value leaked into any label ────────────────────────────────────────
-const leaked = body.match(/(?:route|job|operation|path)="[^"]*some-order-id[^"]*"/);
+const leaked = body.match(/(?:route|task|operation|path)="[^"]*some-order-id[^"]*"/);
 check('no request-specific value leaked into a label', leaked === null, leaked?.[0] ?? 'none');
 
 // The in-flight gauge must return to 0: it is incremented on the unresolved path and decremented

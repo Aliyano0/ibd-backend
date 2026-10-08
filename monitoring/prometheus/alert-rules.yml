@@ -626,7 +626,7 @@ groups:
     interval: 60s
     rules:
       - alert: IBDAbandonedCartJobNotRunning
-        expr: time() - max(ibd_job_last_success_timestamp_seconds{job="abandoned-cart-email"}) > 7200
+        expr: time() - max(ibd_job_last_success_timestamp_seconds{task="abandoned-cart-email"}) > 7200
         for: 10m
         labels:
           severity: critical
@@ -637,7 +637,7 @@ groups:
             No successful run for {{ $value | humanizeDuration }}. **Revenue impact:** customers
             abandoning a cart are no longer being emailed, and nothing else notices.
           investigate: >-
-            `increase(ibd_job_runs_total{job="abandoned-cart-email", result="error"}[24h])`
+            `increase(ibd_job_runs_total{task="abandoned-cart-email", result="error"}[24h])`
             distinguishes repeated failure from a cron that stopped firing — a run counter flat
             across the whole window means the schedule itself is not firing. Check
             `JOBS_ENABLED` (a deliberate `false` reports as permanently stale, which is
@@ -645,7 +645,7 @@ groups:
 
       - alert: IBDCleanupJobNotRunning
         # Daily at 02:00, so 26h covers a run that slips by up to two hours.
-        expr: time() - max(ibd_job_last_success_timestamp_seconds{job="cleanup"}) > 93600
+        expr: time() - max(ibd_job_last_success_timestamp_seconds{task="cleanup"}) > 93600
         for: 30m
         labels:
           severity: critical
@@ -657,12 +657,12 @@ groups:
             `users` tables grow without bound, which on Neon means storage **and** slower
             queries — a slow failure that eventually surfaces as unrelated latency.
           investigate: >-
-            As above: `ibd_job_runs_total{job="cleanup"}` flat means the schedule is not
+            As above: `ibd_job_runs_total{task="cleanup"}` flat means the schedule is not
             firing. If it is erroring, the job's own catch logs the reason; check whether the
             retention DELETE is blocked by a lock held by a long-running transaction.
 
       - alert: IBDXPayReconcileIntentsJobNotRunning
-        expr: time() - max(ibd_job_last_success_timestamp_seconds{job="xpay.reconcile-intents"}) > 1800
+        expr: time() - max(ibd_job_last_success_timestamp_seconds{task="xpay.reconcile-intents"}) > 1800
         for: 10m
         labels:
           severity: critical
@@ -681,7 +681,7 @@ groups:
             `XPayBreakerOpen`, so treat a skip-only pattern as that, not as a broken cron.
 
       - alert: IBDXPayReplayJobNotRunning
-        expr: time() - max(ibd_job_last_success_timestamp_seconds{job="xpay.replay-notifications"}) > 2400
+        expr: time() - max(ibd_job_last_success_timestamp_seconds{task="xpay.replay-notifications"}) > 2400
         for: 10m
         labels:
           severity: critical
@@ -699,7 +699,7 @@ groups:
             rather than the job being down.
 
       - alert: IBDXPaySweepJobNotRunning
-        expr: time() - max(ibd_job_last_success_timestamp_seconds{job="xpay.sweep-abandoned"}) > 2400
+        expr: time() - max(ibd_job_last_success_timestamp_seconds{task="xpay.sweep-abandoned"}) > 2400
         for: 10m
         labels:
           severity: critical
