@@ -1,5 +1,16 @@
 # spec 041 §13 — monitoring, alerts and the daily digest
 
+> ### ⚠️ SUPERSEDED IN PART by spec 042 (2026-10-01)
+> The *Re-wiring* section at the bottom of this file describes the **opposite** migration — bringing the
+> local Compose stack back to life on a host. We did the reverse: monitoring now runs on **Grafana Cloud's
+> hosted Prometheus (Mimir)**, which scrapes the HF Space's `/metrics` endpoint directly. No Prometheus,
+> Alertmanager or Grafana container runs anywhere, and no host is needed.
+>
+> **Current docs:** [`../specs/042-observability-infrastructure.md`](../specs/042-observability-infrastructure.md)
+> and [`../../monitoring/CLOUD-MIGRATION.md`](../../monitoring/CLOUD-MIGRATION.md).
+> This directory remains the **historical record** of the 25 rules, the notification design and the
+> decision to park the stack — all still accurate as history.
+
 **The map for this work.** Everything built for §13's consumer half (Prometheus, Alertmanager, Grafana,
 the 25 rules, the notification policy) and its notification half (event emails, the daily digest),
 plus the environment/secret reference.
