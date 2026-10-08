@@ -13,6 +13,7 @@ import {
 } from '@middleware/logging.middleware.js';
 import { apiRateLimiter } from '@middleware/rateLimit.middleware.js';
 import { captureRawBody } from '@middleware/raw-body.middleware.js';
+import { httpMetrics } from '@utils/http-metrics.middleware.js';
 import { APP_CONFIG } from '@utils/constants.js';
 import healthRoutes from '@routes/health.routes.js';
 import authRoutes from '@routes/auth.routes.js';
@@ -55,6 +56,18 @@ export const createApp = (): Express => {
   // Security middleware
   app.use(helmet());
 
+  // Prometheus scrape endpoint (spec 041 §13) and HTTP RED metrics (spec 043 §5) are mounted
+  // **here**, above CORS and the body parsers, which is earlier than either strictly needs to be.
+  //
+  // `/metrics` is outside `/api/v1`, so scraping is neither rate-limited nor CSRF-checked; it is
+  // bearer-token protected and returns 404 without `METRICS_TOKEN` (fail closed).
+  //
+  // The scrape route goes FIRST so that httpMetrics does not count itself: 1460 scrapes/day of
+  // self-traffic would otherwise land in the RED rate, the p95 latency and — worst of all — the
+  // in-flight gauge, so the API's own health would be partly a function of how often Cloud polls.
+  app.use('/metrics', metricsRoutes);
+  app.use(httpMetrics);
+
   // CORS configuration - Support multiple origins
   const allowedOrigins = [
     'http://localhost:3000',
@@ -83,11 +96,6 @@ export const createApp = (): Express => {
 
   // Cookie parser middleware (for Google OAuth cookies)
   app.use(cookieParser());
-
-  // Prometheus scrape endpoint (spec 041 §13) — mounted here, before the API limiter
-  // and outside `/api/v1`, so scraping is neither rate-limited nor CSRF-checked. It is
-  // bearer-token protected and returns 404 without `METRICS_TOKEN` (fail closed).
-  app.use('/metrics', metricsRoutes);
 
   // API Routes
   const apiPrefix = `/api/${process.env.API_VERSION || APP_CONFIG.API_VERSION}`;

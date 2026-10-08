@@ -56,7 +56,7 @@ import {
   InternalServerError,
   NotFoundError,
 } from "@utils/errors.js";
-import { xpayMetrics } from "@utils/metrics.js";
+import { xpayMetrics, funnelMetrics } from "@utils/metrics.js";
 import logger from "@utils/logger.js";
 import {
   AlreadyPaidError,
@@ -1034,6 +1034,13 @@ export const createIntentForOrder = async (
     });
 
     xpayMetrics.intentCreate.inc({ result: "success" });
+
+    // Spec 043 §6.2 — the funnel's *started* leg, placed on the successful intent path rather
+    // than at order creation. That is deliberate: a checkout that never reached a payment intent
+    // (an abandoned cart, a shipping-form error) did not really "start checkout" in the sense
+    // `IBDCheckoutFunnelDrop` cares about, and counting it here would make the completion ratio
+    // pessimistic in a way that sends people chasing a cart-abandonment problem.
+    funnelMetrics.checkoutStarted.inc();
     xpayMetrics.intentCreateDuration.observe(
       (Date.now() - attemptStartedAt) / 1000,
     );
@@ -2139,6 +2146,13 @@ export const applySucceededIntent = async (
   // reaching here. This is the series the other payment rules are defined against ("are we
   // still being paid?"), so it must count fulfilments rather than events.
   xpayMetrics.paymentPaid.inc();
+
+  // Spec 043 §6.2 — the funnel's *completion* leg. Placed next to `paymentPaid` deliberately:
+  // this is the verified PAID transition, not a webhook arrival, so a duplicate or out-of-order
+  // event cannot inflate the funnel. The ratio `completed / started` is what
+  // `IBDCheckoutFunnelDrop` reads, and a completion that counted duplicates would make the
+  // ratio look healthier than it is — the failure mode that matters most for this rule.
+  funnelMetrics.checkoutCompleted.inc();
 
   if (reviewFlag === "ORDER_TOTAL_CHANGED") {
     // §13 `xpay.order_total_changed` (C4): fulfilled, but nobody should ship it unlooked-at —

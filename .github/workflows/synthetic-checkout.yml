@@ -1,0 +1,102 @@
+name: synthetic-checkout
+
+# Spec 043 §6.4 — the only check that exercises the **whole** path and asserts the *outcome*.
+#
+# Every other signal in this repository measures our process. None of them can see "the API is up,
+# no error rate, no latency spike, and customers still cannot pay" — a rotated XPay key, a broken
+# 3DS flow, or a provider outage all look perfectly healthy from inside the process.
+#
+# Runs from GitHub, not from the Space, which adds two things an in-process check could not:
+# it proves the Space is *reachable* (so it also covers 042 §2's sleep case), and it keeps working
+# when Grafana Cloud is down.
+#
+# ⚠️ SANDBOX ONLY. The workflow must refuse to run against live credentials — see the guard below.
+#    A synthetic checkout in live mode is a real charge on a real card, every single day.
+
+on:
+  schedule:
+    # 07:17 UTC daily. Deliberately off :00 and off the hour: every other scheduled thing in this
+    # stack lands on a round minute, and a busy shared runner pool is most contended exactly then.
+    - cron: '17 7 * * *'
+  workflow_dispatch:
+
+concurrency:
+  # Never let a manually triggered run overlap the scheduled one and double-charge.
+  group: synthetic-checkout
+  cancel-in-progress: false
+
+jobs:
+  checkout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the API
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+          cache-dependency-path: ibd-backend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: ibd-backend
+        run: npm ci
+
+      - name: Refuse to run against live credentials
+        # The single most important line in this file. `XPAY_MODE` is pinned to `sandbox` here so
+        # a misconfigured secret cannot turn a daily health check into a daily real charge.
+        env:
+          XPAY_MODE: ${{ vars.SYNTHETIC_XPAY_MODE }}
+        run: |
+          if [ "${XPAY_MODE}" != "sandbox" ]; then
+            echo "::error::SYNTHETIC_XPAY_MODE must be 'sandbox' (got '${XPAY_MODE}')."
+            echo "A live-mode synthetic checkout would charge a real card on every run."
+            exit 1
+          fi
+          echo "Confirmed sandbox mode."
+
+      - name: Run the synthetic checkout
+        # The script reports its own outcome as a JSON line; a non-zero exit is a failure, which is
+        # what fails the job and (via GitHub's own notifications) pages us independently of Grafana.
+        env:
+          SPACE_URL: ${{ vars.SPACE_URL }}
+          METRICS_TOKEN: ${{ secrets.METRICS_TOKEN }}
+        run: |
+          set +e
+          node scripts/synthetic-checkout.mjs | tee synthetic-result.json
+          exit ${PIPESTATUS[0]}
+
+      - name: Record the result so it can be alerted on
+        # POSTs the outcome into the running Space, which sets `ibd_synthetic_checkout_success`.
+        # That is what `IBDSyntheticCheckoutFailed` reads. If this step fails the job still fails —
+        # a failed checkout that could not be *reported* is still a failed checkout.
+        if: always()
+        env:
+          SPACE_URL: ${{ vars.SPACE_URL }}
+          METRICS_TOKEN: ${{ secrets.METRICS_TOKEN }}
+        run: |
+          if [ -z "$SPACE_URL" ] || [ -z "$METRICS_TOKEN" ]; then
+            echo "::warning::SPACE_URL or METRICS_TOKEN unset — cannot record the result."
+            echo "IBDSyntheticCheckoutFailed will stay pending until one is reported."
+            exit 0
+          fi
+          node -e '
+            const fs = require("fs");
+            const result = JSON.parse(fs.readFileSync("synthetic-result.json", "utf8"));
+            fetch(`${process.env.SPACE_URL}/metrics/synthetic`, {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${process.env.METRICS_TOKEN}`,
+              },
+              body: JSON.stringify({
+                success: result.success === true,
+                durationSeconds: result.durationSeconds,
+              }),
+            }).then((r) => {
+              if (!r.ok) throw new Error(`push returned ${r.status}`);
+              console.log("Recorded ibd_synthetic_checkout_success =", result.success ? 1 : 0);
+            });
+          '

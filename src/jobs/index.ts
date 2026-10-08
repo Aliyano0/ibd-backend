@@ -1,5 +1,6 @@
 import cron from "node-cron";
 import { runDetached } from "@utils/detached.js";
+import { withJobMetrics } from "@utils/job-metrics.js";
 import logger from "@utils/logger.js";
 import { abandonedCartEmailJob } from "./abandoned-cart-email.job.js";
 import { cleanupJob } from "./cleanup.job.js";
@@ -40,14 +41,22 @@ export const initializeJobs = (): void => {
     return;
   }
 
+  // Every job below is wrapped in `withJobMetrics` (spec 043 §4) so each run records an outcome
+  // and each *success* refreshes `ibd_job_last_success_timestamp_seconds`. That gauge is what the
+  // `IBDJobNotRunning` rules read: six of these seven crons previously had no absence alert at
+  // all, and a cron that stops firing is silent, total and permanent.
+  //
+  // `withJobMetrics` re-throws after counting, so `runDetached` below still sees the failure —
+  // the count never replaces the log.
+
   // Abandoned cart recovery emails — every hour
   cron.schedule("0 * * * *", () => {
-    runDetached("job.abandoned-cart-email", abandonedCartEmailJob);
+    runDetached("job.abandoned-cart-email", withJobMetrics("abandoned-cart-email", abandonedCartEmailJob));
   });
 
   // Cleanup (expired drafts + orphan tmp receipts) — daily at 2 AM
   cron.schedule("0 2 * * *", () => {
-    runDetached("job.cleanup", cleanupJob);
+    runDetached("job.cleanup", withJobMetrics("cleanup", cleanupJob));
   });
 
   // ── XPay reconciliation (Spec 041 §8.3) ───────────────────────────────
@@ -60,24 +69,24 @@ export const initializeJobs = (): void => {
 
   // Lost-webhook safety net: resolve attempts left non-terminal.
   cron.schedule("*/10 * * * *", () => {
-    runDetached("job.xpay.reconcile-intents", reconcileStrandedIntents);
+    runDetached("job.xpay.reconcile-intents", withJobMetrics("xpay.reconcile-intents", reconcileStrandedIntents));
   });
 
   // Replay ledger rows that were accepted but never applied (the ledger is our
   // dead-letter queue).
   cron.schedule("*/15 * * * *", () => {
-    runDetached("job.xpay.replay-notifications", replayUnprocessedNotifications);
+    runDetached("job.xpay.replay-notifications", withJobMetrics("xpay.replay-notifications", replayUnprocessedNotifications));
   });
 
   // Close orders nobody is going to pay, and release their stock.
   cron.schedule("*/15 * * * *", () => {
-    runDetached("job.xpay.sweep-abandoned", sweepAbandonedOrders);
+    runDetached("job.xpay.sweep-abandoned", withJobMetrics("xpay.sweep-abandoned", sweepAbandonedOrders));
   });
 
   // D5 — daily money-reconciliation digest (Spec 041 §12.7). After the 2 AM
   // cleanup so its numbers reflect the night's retention work.
   cron.schedule("0 3 * * *", () => {
-    runDetached("job.xpay.reconcile-report", sendXPayReconciliationReport);
+    runDetached("job.xpay.reconcile-report", withJobMetrics("xpay.reconcile-report", sendXPayReconciliationReport));
   });
 
   // Spec 041 §13 — the daily *monitoring* digest: one email describing what is standing
@@ -94,7 +103,7 @@ export const initializeJobs = (): void => {
   // `OPS_DIGEST_ENABLED=true` — otherwise a deployment with no Prometheus would email
   // "monitoring unreachable" every morning at 03:05.
   cron.schedule("5 3 * * *", () => {
-    runDetached("job.ops-digest", sendOpsDigest);
+    runDetached("job.ops-digest", withJobMetrics("ops-digest", sendOpsDigest));
   });
 
   initialized = true;

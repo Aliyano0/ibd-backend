@@ -16,7 +16,7 @@
 
 import { Router } from 'express';
 import type { Request, Response } from 'express';
-import { renderMetrics } from '@utils/metrics.js';
+import { renderMetrics, syntheticMetrics } from '@utils/metrics.js';
 import { describeError } from '@utils/describe-error.js';
 import logger from '@utils/logger.js';
 
@@ -34,19 +34,32 @@ const tokensMatch = (received: string, expected: string): boolean => {
   return difference === 0;
 };
 
-router.get('/', async (req: Request, res: Response): Promise<void> => {
+/**
+ * Bearer auth shared by the scrape (GET) and the synthetic report (POST).
+ *
+ * Fails **closed** with a 404 when `METRICS_TOKEN` is unset, so a deployment that was never given
+ * a token cannot be scraped *or* written to. 404 rather than 403 for the same reason as the
+ * scrape: an unauthenticated caller learns nothing about whether the endpoint exists.
+ */
+const authorized = (req: Request): boolean => {
   const expected = process.env.METRICS_TOKEN ?? '';
-
-  if (!expected) {
-    res.status(404).json({ success: false, message: 'Not found' });
-    return;
-  }
+  if (!expected) return false;
 
   const header = req.get('authorization') ?? '';
   const received = header.startsWith('Bearer ') ? header.slice('Bearer '.length) : '';
 
-  if (!received || !tokensMatch(received, expected)) {
-    logger.warn('Metrics scrape rejected', { hasAuthorizationHeader: Boolean(header) });
+  return Boolean(received) && tokensMatch(received, expected);
+};
+
+router.get('/', async (req: Request, res: Response): Promise<void> => {
+  if (!authorized(req)) {
+    // Only warn when a token was actually presented: a missing METRICS_TOKEN makes the whole
+    // endpoint 404 by design, and warning on every such scrape would be pure noise.
+    if (process.env.METRICS_TOKEN) {
+      logger.warn('Metrics scrape rejected', {
+        hasAuthorizationHeader: Boolean(req.get('authorization')),
+      });
+    }
     res.status(404).json({ success: false, message: 'Not found' });
     return;
   }
@@ -61,6 +74,44 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
     logger.error('Metrics scrape failed', { error: describeError(error) });
     res.status(500).json({ success: false, message: 'Metrics unavailable' });
   }
+});
+
+/**
+ * Record the result of an external synthetic checkout.
+ *
+ * The gauge lives in this process, so an external reporter (the GitHub Actions workflow in
+ * 043 §6.4) cannot set it directly — a Prometheus push gateway would be a second service to
+ * run, which is exactly what spec 042 removed. Instead the workflow POSTs the outcome here and
+ * the value is read on the next normal scrape.
+ *
+ * This is the **only** write path into the metrics registry, and it is deliberately narrow:
+ * same bearer token as the scrape, one fixed metric name, and the value is coerced to 0 or 1.
+ * There is no route, label or metric name in the body, so nothing here can create a series.
+ */
+router.post('/synthetic', (req: Request, res: Response): void => {
+  if (!authorized(req)) {
+    res.status(404).json({ success: false, message: 'Not found' });
+    return;
+  }
+
+  const success = req.body?.success;
+  if (success !== true && success !== false) {
+    res.status(400).json({ success: false, message: 'success must be a boolean' });
+    return;
+  }
+
+  syntheticMetrics.success.set(success ? 1 : 0);
+
+  const durationSeconds = Number(req.body?.durationSeconds);
+  if (Number.isFinite(durationSeconds) && durationSeconds >= 0) {
+    syntheticMetrics.duration.observe(durationSeconds);
+  }
+
+  logger.info('Synthetic checkout result recorded', {
+    success,
+    durationSeconds: Number.isFinite(durationSeconds) ? durationSeconds : undefined,
+  });
+  res.status(202).json({ success: true });
 });
 
 export default router;

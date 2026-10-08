@@ -180,6 +180,144 @@ new Gauge({
 });
 
 /**
+ * Business signals (spec 043 §6) — derived on scrape, following the same pattern as the two
+ * gauges above. The reason to derive rather than push is the same: a stock-out or a stalled
+ * checkout funnel is a *standing condition*, and it is true precisely when nothing is happening.
+ *
+ * **`inventory_low_stock` is a COUNT, not one series per product.** A per-product label would be
+ * ~1 series per title and would grow forever with the catalogue — the exact unbounded-label
+ * failure 043 §7 forbids. The count answers the actionable question ("should I reorder?"), and
+ * per-SKU detail belongs in a Grafana table or a query, not in a label.
+ */
+
+new Gauge({
+  name: 'ibd_inventory_out_of_stock',
+  help: 'Active products at zero stock — pure lost revenue with no other signal (0 is healthy)',
+  registers: [metricsRegistry],
+  async collect() {
+    try {
+      const count = await prisma.product.count({
+        where: { isActive: true, stockQuantity: { lte: 0 } },
+      });
+      this.set(count);
+    } catch (error) {
+      logger.warn('Metrics: out-of-stock gauge could not be derived', {
+        error: describeError(error),
+      });
+    }
+  },
+});
+
+/**
+ * Low stock needs a **raw** count, because the threshold is per-product
+ * (`Product.lowStockThreshold`, default 10) rather than a single global constant. Prisma's `where`
+ * cannot compare two columns of the same row, so this is the one query here that is not portable
+ * through the client. The table is `products` (`@@map`), and the value is bound as a parameter
+ * rather than interpolated.
+ */
+new Gauge({
+  name: 'ibd_inventory_low_stock',
+  help: 'Active products at or below their own lowStockThreshold (default 10) — the reorder list size',
+  registers: [metricsRegistry],
+  async collect() {
+    try {
+      const rows = await prisma.$queryRaw<Array<{ count: bigint }>>`
+        SELECT COUNT(*)::bigint AS count
+        FROM "products"
+        WHERE "isActive" = true
+          AND "stockQuantity" <= "lowStockThreshold"
+      `;
+      this.set(Number(rows[0]?.count ?? 0));
+    } catch (error) {
+      logger.warn('Metrics: low-stock gauge could not be derived', {
+        error: describeError(error),
+      });
+    }
+  },
+});
+
+/**
+ * Checkout funnel (043 §6.2). Counters incremented at existing call sites — no new query, no new
+ * table, no schema change. Both halves already existed in the database; nothing compared them.
+ *
+ * The alerting rule is a ratio, and it needs the `and rate(...) > 0.05` guard: without a traffic
+ * floor, 3 a.m. with no checkouts evaluates 0/0 and pages. A funnel alert that fires on an empty
+ * funnel gets muted within a week.
+ */
+export const funnelMetrics = {
+  checkoutStarted: counter('ibd_checkout_started_total', 'Checkout sessions started'),
+  checkoutCompleted: counter('ibd_checkout_completed_total', 'Checkouts that reached a paid order'),
+} as const;
+
+/**
+ * Database connection health (043 §6.3). Neon is serverless, so pool exhaustion and cold starts
+ * are both real failure modes and neither is visible in any existing metric: requests queue
+ * rather than error, and the first query after idle takes seconds.
+ *
+ * `operation` is limited to five Prisma operations on purpose — an unbounded operation label
+ * across a large schema is the same trap as 043 §7.
+ */
+const DB_OPERATIONS = ['findUnique', 'findMany', 'create', 'update', 'aggregate'] as const;
+
+export const dbMetrics = {
+  queryDuration: new Histogram({
+    name: 'ibd_db_query_duration_seconds',
+    help: 'Prisma query duration by operation (5 operations only — see 043 §7)',
+    labelNames: ['operation'],
+    buckets: [0.01, 0.05, 0.1, 0.5, 1, 2, 5],
+    registers: [metricsRegistry],
+  }),
+  poolActive: new Gauge({
+    name: 'ibd_db_pool_active',
+    help: 'Prisma connection-pool state (in_use | idle | waiting). waiting > 0 is the first sign of latency',
+    labelNames: ['state'],
+    registers: [metricsRegistry],
+  }),
+} as const;
+
+export { DB_OPERATIONS };
+
+/** Observe a Prisma call. A no-op unless the operation is on the allowlist (043 §7). */
+export const observeDbQuery = (operation: string, seconds: number): void => {
+  if ((DB_OPERATIONS as readonly string[]).includes(operation)) {
+    dbMetrics.queryDuration.observe({ operation }, seconds);
+  }
+};
+
+/**
+ * Synthetic checkout (spec 043 §6.4) — the one signal that tests the **outcome** rather than
+ * our process.
+ *
+ * Every other metric here describes the API. None of them can see "the API is up, no error rate,
+ * no latency spike, and customers still cannot pay" — a misconfigured key, a broken 3DS flow, or
+ * a frontend SDK that never loads all look perfectly healthy from inside the process.
+ *
+ * The gauge is written by `.github/workflows/synthetic-checkout.yml`, which runs a real sandbox
+ * purchase **from outside the Space**. Three consequences that make this worth 2 series:
+ *
+ *  · it exercises the external dependency, which nothing else does;
+ *  · it proves the Space is reachable, so it also covers 042 §2's sleep case;
+ *  · it does not depend on Grafana Cloud being up — if the monitoring is broken *and* the
+ *    checkout is broken, the workflow's own failure notification still fires.
+ *
+ * `ibd_synthetic_checkout_success` is 1 on success and 0 on failure; the workflow PUSHes this
+ * value through the `/metrics` push endpoint so the alert rule has something to read.
+ */
+export const syntheticMetrics = {
+  success: new Gauge({
+    name: 'ibd_synthetic_checkout_success',
+    help: '1 if the last end-to-end sandbox checkout succeeded, 0 if it failed, absent if never run',
+    registers: [metricsRegistry],
+  }),
+  duration: new Histogram({
+    name: 'ibd_synthetic_checkout_duration_seconds',
+    help: 'Duration of the synthetic checkout, for diagnosing a slow but passing run',
+    buckets: [1, 2, 5, 10, 20, 30, 60],
+    registers: [metricsRegistry],
+  }),
+} as const;
+
+/**
  * The scrape payload. `Registry.metrics()` awaits async collectors, so the derived
  * gauges above are resolved before the body is rendered.
  */
