@@ -81,15 +81,8 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
     // Only warn when a token was actually presented: a missing METRICS_TOKEN makes the whole
     // endpoint 404 by design, and warning on every such scrape would be pure noise.
     if (process.env.METRICS_TOKEN) {
-      // Field names avoid the word "authorization": the logger redacts those, which once made
-      // this line useless for diagnosing a Grafana Cloud connection. Scheme and lengths are not
-      // secret (the token is fixed-length hex) and say whether a header arrived and how it differs.
-      const header = (req.get('authorization') ?? '').trim();
       logger.warn('Metrics scrape rejected', {
-        headerPresent: header.length > 0,
-        scheme: header.split(/\s+/)[0] || 'none',
-        presentedLength: presentedToken(req).length,
-        expectedLength: (process.env.METRICS_TOKEN ?? '').length,
+        hasAuthorizationHeader: Boolean(req.get('authorization')),
       });
     }
     if (!process.env.METRICS_TOKEN) {
