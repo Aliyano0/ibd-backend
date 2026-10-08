@@ -47,9 +47,18 @@ const mode: XPayMode =
 const enabled = toBool(process.env.XPAY_ENABLED, true);
 
 /**
- * Credential prefix for the active mode. The real `.env` uses `XPAY_STAGE_*`
- * because we onboarded on the stage account; live credentials arrive as
- * `XPAY_LIVE_*` (or by replacing the unprefixed names) at cutover.
+ * Credential prefix for the active mode, tried first; the unprefixed name is the
+ * fallback (see `firstNonEmpty`).
+ *
+ * These were once `XPAY_STAGE_*`, because we onboarded on the stage account. The
+ * `STAGE` infix bought nothing: the unprefixed names were already the documented
+ * fallback, so live credentials at cutover would have been typed into the *same*
+ * variables the stage ones occupy. They are now plain `XPAY_API_*` / `XPAY_API_KEY` /
+ * `XPAY_PUBLIC_KEY`, and going live means replacing those values — one obvious edit,
+ * no second set of names to keep in sync.
+ *
+ * `XPAY_LIVE_*` is still honoured first when `XPAY_MODE=live`, so an operator who
+ * prefers to keep both environments' credentials side by side still can.
  */
 const modePrefix = mode === 'live' ? 'XPAY_LIVE' : 'XPAY_STAGE';
 
@@ -173,9 +182,12 @@ const environmentReport = describeXPayEnvironment();
 
 if (enabled) {
   const missing: string[] = [];
-  if (!apiBaseUrl) missing.push(`${modePrefix}_API_BASE_URL`);
-  if (!apiKey) missing.push(`${modePrefix}_API_KEY`);
-  if (!accountId) missing.push(`${modePrefix}_ACCOUNT_ID`);
+  // Named as the *unprefixed* variables, which is what `.env.example` documents and
+  // what an operator is expected to set. Reporting `XPAY_STAGE_API_KEY` here would
+  // send someone to a name that no longer appears in the template.
+  if (!apiBaseUrl) missing.push('XPAY_API_BASE_URL');
+  if (!apiKey) missing.push('XPAY_API_KEY');
+  if (!accountId) missing.push('XPAY_ACCOUNT_ID');
   if (!apiSignatureSecret) missing.push('XPAY_API_SIGNATURE_SECRET');
   if (!webhookHmacSecret) missing.push('XPAY_API_WEBHOOK_SECRET');
 

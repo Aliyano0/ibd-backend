@@ -52,9 +52,9 @@ process.env.CSRF_SECRET = 'test-csrf-secret-key-for-testing-only-32chars-min';
 // reading the real environment.
 process.env.XPAY_ENABLED = 'false';
 process.env.XPAY_MODE = 'test';
-process.env.XPAY_STAGE_API_BASE_URL = 'https://xstak-pay-stg.xstak.com';
-process.env.XPAY_STAGE_API_KEY = 'xpay_sk_test_unit-tests-only';
-process.env.XPAY_STAGE_PUBLIC_KEY = 'xpay_pk_test_unit-tests-only';
+process.env.XPAY_API_BASE_URL = 'https://xstak-pay-stg.xstak.com';
+process.env.XPAY_API_KEY = 'xpay_sk_test_unit-tests-only';
+process.env.XPAY_PUBLIC_KEY = 'xpay_pk_test_unit-tests-only';
 process.env.XPAY_ACCOUNT_ID = 'test-account-id';
 process.env.XPAY_API_SIGNATURE_SECRET = 'unit-test-api-signature-secret';
 process.env.XPAY_API_WEBHOOK_SECRET = 'unit-test-webhook-hmac-secret';
