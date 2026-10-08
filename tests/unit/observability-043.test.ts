@@ -121,6 +121,33 @@ describe('spec 043 — HTTP RED metrics', () => {
   });
 });
 
+describe('spec 043 — route group under a mounted router (production shape)', () => {
+  it('groups by baseUrl + template, so /api/v1 mounts do not collapse to other', async () => {
+    const app = express();
+    app.use(httpMetrics);
+    const orders = express.Router();
+    orders.get('/orders/:orderId', (_req, res) => {
+      res.status(200).json({ success: true });
+    });
+    const payments = express.Router();
+    payments.get('/payments/xpay/config', (_req, res) => {
+      res.status(200).json({ success: true });
+    });
+    app.use('/api/v1', orders);
+    app.use('/api/v1', payments);
+
+    await request(app).get('/api/v1/orders/mounted-order-id').expect(200);
+    await request(app).get('/api/v1/payments/xpay/config').expect(200);
+    await request(app).get('/api/v1/never-registered').expect(404);
+
+    const { body } = await renderMetrics();
+
+    expect(body).toMatch(/ibd_http_requests_total\{method="GET",route="checkout",status_class="2xx"\} [3-9]/);
+    expect(body).not.toContain('mounted-order-id');
+    expect(body).not.toContain('never-registered');
+  });
+});
+
 describe('spec 043 — job heartbeat', () => {
   it('counts a successful run and stamps the freshness gauge', async () => {
     const run = withJobMetrics('cleanup', async () => 'done');

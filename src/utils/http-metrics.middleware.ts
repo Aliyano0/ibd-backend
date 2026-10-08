@@ -40,7 +40,7 @@ import { metricsRegistry } from '@utils/metrics.js';
  */
 const ROUTE_GROUPS: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['webhook', ['/api/v1/webhooks']],
-  ['checkout', ['/api/v1/orders', '/api/v1/payment']],
+  ['checkout', ['/api/v1/orders', '/api/v1/payment', '/api/v1/payments']],
   ['cart', ['/api/v1/cart']],
   ['auth', ['/api/v1/auth']],
   ['admin', ['/api/v1/admin']],
@@ -101,6 +101,19 @@ const inFlight = new Gauge({
 });
 
 /**
+ * Full route template for a finished request: the router mount (`baseUrl`, e.g. `/api/v1`) plus
+ * the matched template (`req.route.path`, e.g. `/orders/:id`). `req.route.path` alone is relative
+ * to the mount, so it never matched the `/api/v1/...` prefixes and every request was `other`.
+ * A request that matched no route (404) has no template and is `other` by design — the raw path
+ * is never used, because it would let any scanner mint label values.
+ */
+const resolveRoute = (req: Request): string => {
+  const template = req.route?.path;
+  if (typeof template !== 'string') return 'other';
+  return routeGroup(`${req.baseUrl ?? ''}${template}`);
+};
+
+/**
  * Express middleware. Mount it **after** `app.set('trust proxy', 1)` so the client IP is correct
  * behind HF's proxy, and register the timer on `res` via `finish`/`close` so a client that
  * disconnects mid-request is still counted — an aborted request that never increments would make
@@ -126,12 +139,9 @@ export const httpMetrics = (req: Request, res: Response, next: NextFunction): vo
     if (settled) return;
     settled = true;
     const seconds = Number(process.hrtime.bigint() - startedAt) / 1e9;
-    requests.inc({
-      method,
-      route: routeGroup(req.route?.path ?? req.path),
-      status_class: statusClass(res.statusCode),
-    });
-    duration.observe({ method, route: routeGroup(req.route?.path ?? req.path) }, seconds);
+    const route = resolveRoute(req);
+    requests.inc({ method, route, status_class: statusClass(res.statusCode) });
+    duration.observe({ method, route }, seconds);
     inFlight.dec({ method, route: inFlightRoute });
   };
 
