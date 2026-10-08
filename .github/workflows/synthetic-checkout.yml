@@ -14,10 +14,12 @@ name: synthetic-checkout
 #    A synthetic checkout in live mode is a real charge on a real card, every single day.
 
 on:
-  schedule:
-    # 07:17 UTC daily. Deliberately off :00 and off the hour: every other scheduled thing in this
-    # stack lands on a round minute, and a busy shared runner pool is most contended exactly then.
-    - cron: '17 7 * * *'
+  # DISABLED until go-live minus one day (set SPACE_URL + SYNTHETIC_XPAY_MODE=sandbox in repo variables,
+  # METRICS_TOKEN in secrets, then restore the schedule below). Manual runs stay available.
+  # schedule:
+  #   # 07:17 UTC daily. Deliberately off :00 and off the hour: every other scheduled thing in this
+  #   # stack lands on a round minute, and a busy shared runner pool is most contended exactly then.
+  #   - cron: '17 7 * * *'
   workflow_dispatch:
 
 concurrency:
