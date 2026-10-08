@@ -43,7 +43,7 @@ const tokensMatch = (received: string, expected: string): boolean => {
  */
 const presentedToken = (req: Request): string => {
   const match = /^bearer\s+(.+)$/i.exec((req.get('authorization') ?? '').trim());
-  return match ? match[1].trim() : '';
+  return match?.[1]?.trim() ?? '';
 };
 
 /**
