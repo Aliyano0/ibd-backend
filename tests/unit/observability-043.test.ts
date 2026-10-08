@@ -22,7 +22,7 @@ import { jest } from '@jest/globals';
 
 jest.mock('@utils/logger.js');
 
-import { renderMetrics, funnelMetrics, dbMetrics } from '@utils/metrics.js';
+import { renderMetrics, funnelMetrics, dbMetrics, syntheticMetrics } from '@utils/metrics.js';
 import { httpMetrics, routeGroup } from '@utils/http-metrics.middleware.js';
 import { withJobMetrics, recordJobSkipped, KNOWN_JOBS } from '@utils/job-metrics.js';
 
@@ -145,6 +145,17 @@ describe('spec 043 — route group under a mounted router (production shape)', (
     expect(body).toMatch(/ibd_http_requests_total\{method="GET",route="checkout",status_class="2xx"\} [3-9]/);
     expect(body).not.toContain('mounted-order-id');
     expect(body).not.toContain('never-registered');
+  });
+});
+
+describe('spec 043 — synthetic checkout gauge', () => {
+  it('is absent until a result is pushed, then reports it', async () => {
+    const before = (await renderMetrics()).body;
+    expect(before).not.toMatch(/^ibd_synthetic_checkout_success /m);
+
+    syntheticMetrics.success.set(1);
+    const after = (await renderMetrics()).body;
+    expect(after).toMatch(/^ibd_synthetic_checkout_success 1$/m);
   });
 });
 

@@ -317,6 +317,11 @@ export const syntheticMetrics = {
   }),
 } as const;
 
+// A label-free gauge is exported as 0 from construction, which would read as "the last synthetic
+// checkout FAILED" and trip `IBDSyntheticCheckoutFailed` 30 minutes after the first scrape, before
+// any checkout has run. Drop the implicit sample so the series is absent until the first real result.
+syntheticMetrics.success.remove();
+
 /**
  * The scrape payload. `Registry.metrics()` awaits async collectors, so the derived
  * gauges above are resolved before the body is rendered.
