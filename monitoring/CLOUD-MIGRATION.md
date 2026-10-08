@@ -38,7 +38,7 @@ Prometheus/Alertmanager/Grafana stack is parked in `reference/` for rollback onl
 1. **The Space sleeps.** A sleeping Space looks like a dead one: `IBDMetricsScrapeFailing` fires and inhibits
    the money alerts. Keep the keep-alive workflow enabled (GitHub disables scheduled workflows after 60 days
    of repo inactivity, silently).
-2. **`/metrics` is on the public internet.** It fails closed (404 without the token). Use a **fresh** 32-byte
+2. **`/metrics` is on the public internet.** It answers 401 without the token (and 404 if no token is configured at all). Grafana Cloud requires the 401 challenge. Use a **fresh** 32-byte
    `METRICS_TOKEN` on the Space, not the local dev one: `openssl rand -hex 32`.
 3. **The `job` label must be `ibd-backend`.** Rules that name a job do not error on a mismatch — they never
    fire. After connecting, confirm: `up{job="ibd-backend"}` returns `1` in Explore.
@@ -52,7 +52,7 @@ Prometheus/Alertmanager/Grafana stack is parked in `reference/` for rollback onl
 Pre-flight, from outside your LAN:
 
 ```bash
-curl -s -o /dev/null -w 'no-token: %{http_code}\n' https://ibd-landhi-ibd-backend.hf.space/metrics        # 404 = fails closed
+curl -s -o /dev/null -w 'no-token: %{http_code}\n' https://ibd-landhi-ibd-backend.hf.space/metrics        # 401 = protected (Grafana Cloud needs this challenge)
 curl -s -o /dev/null -w 'health:   %{http_code}\n' https://ibd-landhi-ibd-backend.hf.space/api/v1/health  # 200
 curl -s -o /dev/null -w 'token:    %{http_code}\n' -H "Authorization: Bearer $METRICS_TOKEN" https://ibd-landhi-ibd-backend.hf.space/metrics  # 200
 ```

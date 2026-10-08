@@ -46,12 +46,12 @@ const check = (label, ok, detail = '') => {
 
 // ── 1. Auth actually works over real HTTP ──────────────────────────────────────────────────────
 const noToken = await fetch(`${base}/metrics`);
-check('unauthenticated scrape returns 404', noToken.status === 404, `got ${noToken.status}`);
+check('unauthenticated scrape returns 401', noToken.status === 401, `got ${noToken.status}`);
 
 const wrongToken = await fetch(`${base}/metrics`, {
   headers: { authorization: 'Bearer wrong' },
 });
-check('wrong token returns 404', wrongToken.status === 404, `got ${wrongToken.status}`);
+check('wrong token returns 401', wrongToken.status === 401, `got ${wrongToken.status}`);
 
 // Real traffic through the real middleware stack, so the allowlist and the in-flight gauge
 // are actually exercised rather than merely imported.

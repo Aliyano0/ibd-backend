@@ -92,7 +92,18 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
         expectedLength: (process.env.METRICS_TOKEN ?? '').length,
       });
     }
-    res.status(404).json({ success: false, message: 'Not found' });
+    if (!process.env.METRICS_TOKEN) {
+      // Never configured: indistinguishable from a route that does not exist.
+      res.status(404).json({ success: false, message: 'Not found' });
+      return;
+    }
+    // Configured but credentials missing or wrong: a standard 401 challenge. Grafana Cloud's
+    // Metrics Endpoint first probes the URL *without* credentials and refuses to proceed unless it
+    // is told the endpoint is protected; a 404 there is reported as "did not return a valid
+    // response" and the real credentials are never sent. Revealing that /metrics exists costs
+    // nothing — it is a well-known path and still unreadable without the token.
+    res.set('WWW-Authenticate', ['Basic realm="metrics", charset="UTF-8"', 'Bearer realm="metrics"']);
+    res.status(401).json({ success: false, message: 'Unauthorized' });
     return;
   }
 

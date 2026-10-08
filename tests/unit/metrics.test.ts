@@ -53,18 +53,19 @@ describe('GET /metrics (spec 041 §13)', () => {
     await withToken(undefined, async () => {
       const response = await request(app).get('/metrics').expect(404);
 
-      // Not a 401/403: an unauthenticated caller must not learn that the endpoint
-      // exists, which is the same fail-closed reasoning H3 applies to webhooks.
+      // With no token configured the route does not announce itself (404, not 401). Once a token
+      // exists, missing/wrong credentials get a 401 challenge — see the next test.
       expect(response.body.success).toBe(false);
     });
   });
 
-  it('rejects a wrong or missing bearer token with 404', async () => {
+  it('challenges a wrong or missing token with 401 and WWW-Authenticate', async () => {
     await withToken('a-long-test-token', async () => {
-      await request(app).get('/metrics').expect(404);
-      await request(app).get('/metrics').set('Authorization', 'Bearer wrong-token').expect(404);
-      await request(app).get('/metrics').set('Authorization', 'Basic abc').expect(404);
-      await request(app).get('/metrics').auth('grafana', 'wrong-token').expect(404);
+      const challenge = await request(app).get('/metrics').expect(401);
+      expect(challenge.headers['www-authenticate']).toContain('Basic');
+      await request(app).get('/metrics').set('Authorization', 'Bearer wrong-token').expect(401);
+      await request(app).get('/metrics').set('Authorization', 'Basic abc').expect(401);
+      await request(app).get('/metrics').auth('grafana', 'wrong-token').expect(401);
     });
   });
 
@@ -86,8 +87,8 @@ describe('GET /metrics (spec 041 §13)', () => {
     await withToken('a-long-test-token', async () => {
       await request(app).get('/metrics').set('Authorization', 'bearer a-long-test-token').expect(200);
       await request(app).get('/metrics').set('Authorization', 'Bearer  a-long-test-token ').expect(200);
-      await request(app).get('/metrics').set('Authorization', 'Bearer Bearer a-long-test-token').expect(404);
-      await request(app).get('/metrics').set('Authorization', 'Bearer a-long-test-toke').expect(404);
+      await request(app).get('/metrics').set('Authorization', 'Bearer Bearer a-long-test-token').expect(401);
+      await request(app).get('/metrics').set('Authorization', 'Bearer a-long-test-toke').expect(401);
     });
   });
 
@@ -95,7 +96,7 @@ describe('GET /metrics (spec 041 §13)', () => {
     await withToken('a-long-test-token', async () => {
       await request(app).get('/metrics').auth('grafana', 'a-long-test-token').expect(200);
       await request(app).get('/metrics').auth('', 'a-long-test-token').expect(200);
-      await request(app).get('/metrics').auth('a-long-test-token', '').expect(404);
+      await request(app).get('/metrics').auth('a-long-test-token', '').expect(401);
     });
   });
 
