@@ -1,0 +1,203 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "graphTooltip": 1,
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["xpay", "spec-041", "monitoring"],
+  "templating": { "list": [] },
+  "time": { "from": "now-24h", "to": "now" },
+  "timezone": "browser",
+  "title": "XPay — spec 041 §13 monitoring",
+  "uid": "xpay-s13",
+  "version": 1,
+  "description": "Spec 041 §13 on one screen: the standing conditions first (one row of stats), then rates over time. Panels mirror the alert rules in monitoring/prometheus/alert-rules.yml, so a red stat here and a firing alert there mean the same thing. Authored against the §13 table — no real scrape has been taken yet (§13.1): the queries are right, the baselines need a staging window.",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Is Prometheus scraping at all? 0 makes every other panel meaningless rather than healthy (IBDMetricsScrapeFailing). A 404 in the target's error means METRICS_TOKEN and monitoring/secrets/metrics_token disagree.",
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
+      "fieldConfig": { "defaults": { "noValue": "not configured", "mappings": [ { "type": "value", "options": { "0": { "color": "red", "text": "DOWN" }, "1": { "color": "green", "text": "UP" } } } ], "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null } ] } }, "overrides": [] },
+      "options": { "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
+      "targets": [ { "expr": "up{job=\"ibd-backend\"}", "legendFormat": "{{ job }}", "refId": "A" } ],
+      "title": "Scrape target"
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "§13 row 9. Derived on scrape: an OPEN breaker that stays open stays visible for the whole outage, which is exactly what made this row log-blind before §13.1.",
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 0 },
+      "fieldConfig": { "defaults": { "noValue": "no data", "mappings": [ { "type": "value", "options": { "0": { "color": "green", "text": "CLOSED" }, "1": { "color": "yellow", "text": "HALF_OPEN" }, "2": { "color": "red", "text": "OPEN" } } } ], "thresholds": { "mode": "absolute", "steps": [ { "color": "text", "value": null } ] } }, "overrides": [] },
+      "options": { "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
+      "targets": [ { "expr": "max(xpay_breaker_state)", "legendFormat": "breaker", "refId": "A" } ],
+      "title": "XPay circuit breaker"
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "§13 row 11 — non-terminal PaymentIntents older than 2 h. A standing condition, derived on scrape. Above 0 for 10 minutes is XPayStuckPayments; each one is a customer who may have paid without being fulfilled.",
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 0 },
+      "fieldConfig": { "defaults": { "noValue": "no data", "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] } }, "overrides": [] },
+      "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
+      "targets": [ { "expr": "max(xpay_pending_older_than_2h)", "legendFormat": "pending > 2h", "refId": "A" } ],
+      "title": "Stuck payments (> 2 h)"
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "§13 row 20 and the DLQ alarm of §6.5: events accepted and never applied after XPAY_WEBHOOK_MAX_ATTEMPTS replays. Any value above 0 is a paid order that may be unfulfilled — the only place a silently-lost fulfilment becomes visible, and the same rows the D5 report lists.",
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 0 },
+      "fieldConfig": { "defaults": { "noValue": "no data", "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 1 } ] } }, "overrides": [] },
+      "options": { "colorMode": "background", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
+      "targets": [ { "expr": "max(xpay_webhook_dead_letter_backlog)", "legendFormat": "dead-letter", "refId": "A" } ],
+      "title": "Dead-letter backlog"
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "§13 row 19 (D5) — the opposite of every other panel: here the ABSENCE is the alarm. Fewer than one increase in 24 h means the daily reconciliation report did not go out (XPayReconcileReportMissing gives it 26 h before firing).",
+      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 0 },
+      "fieldConfig": { "defaults": { "decimals": 0, "noValue": "no data", "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "green", "value": 1 } ] } }, "overrides": [] },
+      "options": { "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
+      "targets": [ { "expr": "sum(increase(xpay_reconcile_report_sent_total[24h]))", "legendFormat": "reports", "refId": "A" } ],
+      "title": "Reports sent (24 h)"
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "§13 row 2 — the threshold is 5 s. Read it with the outcome counters beside it: three slow calls are not a p95, which is why the alert rule carries a sample-count guard.",
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 0 },
+      "fieldConfig": { "defaults": { "decimals": 2, "noValue": "no data", "unit": "s", "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 5 } ] } }, "overrides": [] },
+      "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
+      "targets": [ { "expr": "histogram_quantile(0.95, sum by (le) (rate(xpay_intent_create_duration_seconds_bucket[15m])))", "legendFormat": "p95", "refId": "A" } ],
+      "title": "Intent create p95 (15 m)"
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "§13 row 1 — the failure rate alert fires above 5% over 15 min. `result` is the only label on this counter, so a rise in failure with a flat success line is a gateway problem rather than a traffic drop.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "drawStyle": "line", "fillOpacity": 10, "lineInterpolation": "smooth", "showPoints": "never", "stacking": { "mode": "none" } } }, "overrides": [ { "matcher": { "id": "byName", "options": "failure" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] }, { "matcher": { "id": "byName", "options": "success" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] } ] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [ { "expr": "sum(rate(xpay_intent_create_total{result=\"success\"}[5m]))", "legendFormat": "success", "refId": "A" }, { "expr": "sum(rate(xpay_intent_create_total{result=\"failure\"}[5m]))", "legendFormat": "failure", "refId": "B" } ],
+      "title": "Intent creation — outcomes"
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "§13 rows 3-6, 13, 15, 16, 22. `received` is the denominator for every other line here — it counts duplicates and unappliable events too, because 'received but never applied' is the gap worth alarming on. The rare series (invalid signature, environment mismatch, out of order, unknown reference) should be flat at zero; any non-zero blip is an alert in alert-rules.yml, not just a visual.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "drawStyle": "line", "fillOpacity": 0, "lineWidth": 1, "showPoints": "never" } }, "overrides": [ { "matcher": { "id": "byName", "options": "received" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "blue" } }, { "id": "custom.lineWidth", "value": 2 } ] } ] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "expr": "sum(rate(xpay_webhook_received_total[5m]))", "legendFormat": "received", "refId": "A" },
+        { "expr": "sum(rate(xpay_webhook_duplicate_total[5m]))", "legendFormat": "duplicate", "refId": "B" },
+        { "expr": "sum(rate(xpay_webhook_failed_total[5m]))", "legendFormat": "apply failed", "refId": "C" },
+        { "expr": "sum(rate(xpay_webhook_invalid_signature_total[5m]))", "legendFormat": "invalid signature", "refId": "D" },
+        { "expr": "sum(rate(xpay_webhook_environment_mismatch_total[5m]))", "legendFormat": "env mismatch", "refId": "E" },
+        { "expr": "sum(rate(xpay_webhook_out_of_order_total[5m]))", "legendFormat": "out of order", "refId": "F" },
+        { "expr": "sum(rate(xpay_webhook_unknown_order_ref_total[5m]))", "legendFormat": "unknown order ref", "refId": "G" }
+      ],
+      "title": "Webhook ingest — health"
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "§13 row 7, read apart on purpose: a rise in `failed` is a gateway/decline problem, while a rise in `abandoned` is customers giving up (the §6.3 sweep) and may be checkout UX rather than XPay. `paid` is the one that must not fall.",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 12 },
+      "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "drawStyle": "line", "fillOpacity": 10, "showPoints": "never" } }, "overrides": [ { "matcher": { "id": "byName", "options": "paid" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] }, { "matcher": { "id": "byName", "options": "failed" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] }, { "matcher": { "id": "byName", "options": "abandoned" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "orange" } } ] } ] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["lastNotNull", "sum"] }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "expr": "sum(rate(xpay_payment_paid_total[10m]))", "legendFormat": "paid", "refId": "A" },
+        { "expr": "sum(rate(xpay_payment_failed_total[10m]))", "legendFormat": "failed", "refId": "B" },
+        { "expr": "sum(rate(xpay_payment_abandoned_total[10m]))", "legendFormat": "abandoned", "refId": "C" }
+      ],
+      "title": "Payment outcomes"
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "§13 row 7's ratio — below 60% over an hour is XPayPaidSuccessRateLow (with a >= 10 outcome guard so a single decline on a quiet night cannot fire it). `abandoned` sits in the denominator per §13, so read it with the panel to the left before concluding the gateway is at fault.",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 12 },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1, "custom": { "drawStyle": "line", "fillOpacity": 10, "showPoints": "never" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "green", "value": 0.6 } ] } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["lastNotNull", "min"] }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "expr": "sum(rate(xpay_payment_paid_total[1h])) / clamp_min(sum(rate(xpay_payment_paid_total[1h]) + rate(xpay_payment_failed_total[1h]) + rate(xpay_payment_abandoned_total[1h])), 1e-9)", "legendFormat": "paid share", "refId": "A" }
+      ],
+      "title": "Paid-success rate (1 h)"
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "§13 rows 17, 18, 12b, 13, 15, 16. `attempt cap hit` is the carding signal (B1) — a spike across many distinct orders justifies the Turnstile challenge. `lock contention` is usually double-clicking clients and is harmless. `indeterminate` is shown as a rate, never a count: the sweeps re-observe the same unresolved attempt, so a count would climb forever (§13.1). The three money-discrepancy lines (A2, A7, C4) should be flat at zero — every one of them is a critical alert.",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 12 },
+      "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "drawStyle": "line", "fillOpacity": 0, "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["lastNotNull", "sum"] }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "expr": "sum(rate(xpay_attempt_cap_hit_total[10m]))", "legendFormat": "attempt cap hit (B1)", "refId": "A" },
+        { "expr": "sum(rate(xpay_intent_lock_contention_total[10m]))", "legendFormat": "lock contention (B2)", "refId": "B" },
+        { "expr": "sum(rate(xpay_indeterminate_total[30m]))", "legendFormat": "indeterminate (D1, 30m rate)", "refId": "C" },
+        { "expr": "sum(rate(xpay_amount_mismatch_total[30m]))", "legendFormat": "amount mismatch (A2)", "refId": "D" },
+        { "expr": "sum(rate(xpay_paid_after_cancel_total[30m]))", "legendFormat": "paid after cancel (A7)", "refId": "E" },
+        { "expr": "sum(rate(xpay_order_total_changed_total[30m]))", "legendFormat": "order total changed (C4)", "refId": "F" }
+      ],
+      "title": "Abuse, contention & money discrepancies"
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "§13 rows 10, 12, 19. `applied` is reconciliation doing its job; `errors` is a rate reading because a transient sweep failure is retried by design (§13.1), which is why its alert needs more than 3/hour. `report sent` is the D5 counter: one step per day is healthy, and a missing step is the alarm — which is why the sibling stat panel is red at zero.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
+      "fieldConfig": { "defaults": { "unit": "short", "custom": { "drawStyle": "line", "fillOpacity": 10, "showPoints": "never" } }, "overrides": [ { "matcher": { "id": "byName", "options": "sweep errors (1h)" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ] }, { "matcher": { "id": "byName", "options": "events applied (rate/h)" }, "properties": [ { "id": "color", "value": { "mode": "fixed", "fixedColor": "green" } } ] } ] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "expr": "sum(rate(xpay_reconcile_applied_total[1h])) * 3600", "legendFormat": "events applied (rate/h)", "refId": "A" },
+        { "expr": "sum(increase(xpay_reconcile_errors_total[1h]))", "legendFormat": "sweep errors (1h)", "refId": "B" },
+        { "expr": "sum(increase(xpay_reconcile_report_sent_total[1h]))", "legendFormat": "report sent (1h)", "refId": "C" }
+      ],
+      "title": "Reconciliation & the D5 report"
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "§13 rows 2 and 21. Green line is intent creation in seconds (threshold 5 s, 15m window). The other is how many attempts an accepted webhook event needed (threshold 2, 6h window because a replay burst after a provider outage legitimately raises it — §13.1). Both carry sample-count guards in their alert rules, so a quiet period cannot trip them.",
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 20 },
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "line", "fillOpacity": 10, "showPoints": "never" } }, "overrides": [ { "matcher": { "id": "byName", "options": "intent p95 (s)" }, "properties": [ { "id": "unit", "value": "s" }, { "id": "thresholds", "value": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 5 } ] } } ] }, { "matcher": { "id": "byName", "options": "apply attempts p95" }, "properties": [ { "id": "unit", "value": "short" }, { "id": "thresholds", "value": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 2 } ] } } ] } ] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(xpay_intent_create_duration_seconds_bucket[15m])))", "legendFormat": "intent p95 (s)", "refId": "A" },
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(xpay_webhook_apply_attempts_bucket[6h])))", "legendFormat": "apply attempts p95", "refId": "B" }
+      ],
+      "title": "Latency & retry depth"
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "Free with the same scrape (`collectDefaultMetrics`, prefix ibd_). Event-loop lag is the one to watch: it is what makes webhooks miss XPay's timeout and the sweeps drift, and IBDEventLoopLagHigh fires above 500 ms.",
+      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 20 },
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "line", "fillOpacity": 10, "showPoints": "never" } }, "overrides": [ { "matcher": { "id": "byName", "options": "event loop lag p99" }, "properties": [ { "id": "unit", "value": "s" }, { "id": "thresholds", "value": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 0.5 } ] } } ] }, { "matcher": { "id": "byName", "options": "heap used" }, "properties": [ { "id": "unit", "value": "bytes" } ] }, { "matcher": { "id": "byName", "options": "RSS" }, "properties": [ { "id": "unit", "value": "bytes" } ] } ] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "expr": "max(ibd_nodejs_eventloop_lag_p99_seconds)", "legendFormat": "event loop lag p99", "refId": "A" },
+        { "expr": "max(ibd_nodejs_heap_size_used_bytes)", "legendFormat": "heap used", "refId": "B" },
+        { "expr": "max(ibd_process_resident_memory_bytes)", "legendFormat": "RSS", "refId": "C" }
+      ],
+      "title": "Runtime (ibd_*)"
+    }
+  ]
+}

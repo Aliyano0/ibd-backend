@@ -1481,9 +1481,11 @@ export const getIntentStatusForOrder = async (params: {
 export const getXPayPublicConfig = () => ({
   enabled: XPAY_CONFIG.enabled,
   unavailable: xpayBreaker.snapshot().state === "OPEN",
-  publishableKey: XPAY_CONFIG.publishableKey,
-  accountId: XPAY_CONFIG.accountId,
-  sdkUrl: XPAY_CONFIG.sdkUrl,
+  // Blank while the kill switch is off: nothing about the gateway is advertised, and the
+  // frontend (which hides XPay on `enabled: false`) never needs these in that state.
+  publishableKey: XPAY_CONFIG.enabled ? XPAY_CONFIG.publishableKey : "",
+  accountId: XPAY_CONFIG.enabled ? XPAY_CONFIG.accountId : "",
+  sdkUrl: XPAY_CONFIG.enabled ? XPAY_CONFIG.sdkUrl : "",
   mode: XPAY_CONFIG.mode,
   methods: getXPayCheckoutMethods().map((method) => method.sdkValue),
   currency: XPAY_CONFIG.currency,

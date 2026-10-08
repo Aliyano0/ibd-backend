@@ -25,22 +25,13 @@ logs/
 .DS_Store
 Thumbs.db
 
-# ── Monitoring stack (spec 041 §13) — unwired and untracked ────────────────────
-# The Prometheus + Alertmanager + Grafana stack is built and verified on this machine, but it
-# is NOT deployed: the API runs on Hugging Face Spaces (a single container — no sidecars), and
-# the Digital Ocean host that will carry the stack does not exist yet.
-#
-# Untracking it is what keeps it out of the Space: deployment is `git push space main`, so
-# anything git ignores never reaches Hugging Face; `.dockerignore` keeps it out of the image.
-#
-# The leading slash anchors the pattern to the repo root, so the *tracked* documentation in
-# specs/041-monitoring/ (the hub, the environment reference, the bundle script) is unaffected —
-# that is where the re-wire procedure lives.
-#
-# This also covers monitoring/secrets/* (metrics_token, smtp_password, discord_webhook_url):
-# the whole directory is out of git now, which is strictly safer than ignoring the secrets
-# one by one. Those files stay on disk untouched.
-/monitoring/
+# ── Monitoring (spec 042) — Grafana Cloud is the only monitoring backend ───────
+# `monitoring/prometheus/alert-rules.yml` and `monitoring/grafana/dashboards/` are the tracked
+# source of truth for what gets imported into Grafana Cloud. Everything else is local-only:
+#   reference/  the parked Prometheus/Alertmanager/Grafana stack (rollback only)
+#   secrets/    the scrape token (METRICS_TOKEN copy) — never committed
+/monitoring/reference/
+/monitoring/secrets/
 
 # Snapshots produced by specs/041-monitoring/bundle.sh — regenerable, so never committed.
 specs/041-monitoring/bundle/

@@ -1,0 +1,912 @@
+# Alert rules for spec 041 §13 — the "Alert threshold" column, as PromQL.
+#
+# Thresholds are §13's, **authored — not validated**: no scrape of real traffic has
+# been taken yet (§13.1). Four of them carry a visible guard or window deviation,
+# each annotated in place and listed here so nobody has to re-derive why:
+#
+#   1. `XPayIntentCreateP95Slow` / `XPayWebhookApplyAttemptsP95High` require a
+#      minimum sample count: a p95 over three observations is noise, not a p95.
+#   2. `XPayPaidSuccessRateLow` requires >= 10 finished outcomes in the hour, so a
+#      single decline on a quiet night cannot page anyone.
+#   3. `XPayIndeterminateOutcomeSpike` / `XPayReconcileErrors` are **rates over long
+#      windows**, because §13.1 records that the sweeps re-observe the same
+#      unresolved attempt and retry a transient failure by design — a single
+#      increment is not an incident.
+#   4. `XPayWebhookDuplicateSpike` / `XPayAttemptCapHitSpike` /
+#      `XPayIntentLockContentionSpike` are the three rows §13 describes only as
+#      "spike". Their numbers are first-pass placeholders, deliberately low, to be
+#      tuned against the first staging scrape.
+#
+# Two rows cannot live here at all:
+#   · `xpay.sdk.load_failure` is frontend-reported (§13, §8.5) and has no series in
+#     this exporter — it needs its own rule wherever the frontend reports.
+#   · `xpay.webhook.dead_letter` exists twice: the counter
+#     `xpay_webhook_dead_letter_total` (an event) and the gauge
+#     `xpay_webhook_dead_letter_backlog` (the standing condition). §13's alarm is the
+#     gauge — the counter fires on the attempt, the gauge says the event is *still*
+#     unapplied, which is the one a human must act on.
+#
+# Everything aggregates (`sum`/`max`) because the registry is per-process (§13.1):
+# under pm2 cluster mode each worker exposes its own series, and a rule that forgot
+# to aggregate would fire once per worker for a single incident.
+
+groups:
+  - name: xpay-s13
+    interval: 15s
+    rules:
+      # ── intent.create (§13 row 1) ──────────────────────────────────────────
+      - alert: XPayIntentCreateFailureRateHigh
+        expr: >-
+          sum(rate(xpay_intent_create_total{result="failure"}[15m]))
+          / clamp_min(sum(rate(xpay_intent_create_total[15m])), 1e-9) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          spec: 041/13
+        annotations:
+          summary: "XPay intent creation is failing >5% (15m)"
+          description: >-
+            {{ $value | humanizePercentage }} of PaymentIntent attempts failed over the
+            last 15 minutes. §13 threshold is 5%.
+          investigate: >-
+            `xpay_breaker_state` (2 = OPEN means the gateway stopped answering), the
+            xpay.client logs for the provider status, and whether the failures are 5xx
+            (gateway) or 4xx (our payload/signature — a config or key problem).
+
+      # ── intent.create.duration (§13 row 2) ─────────────────────────────────
+      - alert: XPayIntentCreateP95Slow
+        expr: >-
+          histogram_quantile(0.95,
+            sum by (le) (rate(xpay_intent_create_duration_seconds_bucket[15m]))) > 5
+          and
+          sum(increase(xpay_intent_create_duration_seconds_count[15m])) > 20
+        for: 10m
+        labels:
+          severity: warning
+          spec: 041/13
+        annotations:
+          summary: "XPay intent creation p95 > 5 s"
+          description: >-
+            p95 is {{ $value | humanizeDuration }} with at least 21 sampled attempts. §13
+            threshold is 5 s. The sample guard exists so a handful of slow calls in a quiet
+            period cannot trip a percentile.
+          investigate: >-
+            Check whether the timeout/retry settings are being exercised
+            (`retryWithBackoff`) and XPay's own status page — this is the leading
+            indicator of the breaker opening next.
+
+      # ── webhook signature / mode (§13 rows 3, 5) ───────────────────────────
+      - alert: XPayWebhookInvalidSignature
+        expr: increase(xpay_webhook_invalid_signature_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          spec: 041/13
+        annotations:
+          summary: "XPay webhook signature failed — attack or misconfig"
+          description: >-
+            {{ $value }} webhook event(s) arrived without a valid HMAC. §13: **any**
+            invalid signature is an immediate alert.
+          investigate: >-
+            A wrong XPAY_API_WEBHOOK_SECRET (misconfig, usually after a key rotation) or
+            forged traffic. The raw body is retained for HMAC checking (§7.1) — verify
+            the secret first, then treat repeated attempts as an attack.
+
+      - alert: XPayWebhookEnvironmentMismatch
+        expr: increase(xpay_webhook_environment_mismatch_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          spec: 041/13
+        annotations:
+          summary: "XPay webhook mode mismatch — sandbox/live crossed"
+          description: >-
+            {{ $value }} event(s) refused because the payload's mode does not match this
+            deployment. §13: **any** occurrence → immediate alert.
+          investigate: >-
+            Almost always a sandbox key/secret pair deployed with XPAY_MODE=live (or the
+            reverse). Refusing the event is correct; fix the environment pins.
+
+      # ── webhook health (§13 rows 4, 6) ─────────────────────────────────────
+      - alert: XPayWebhookApplyFailures
+        expr: increase(xpay_webhook_failed_total[15m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+          spec: 041/13
+        annotations:
+          summary: "XPay webhook events could not be applied"
+          description: >-
+            {{ $value }} accepted event(s) failed to apply in 15m. §13: >0 → alert. They
+            are retried by the sweep, so a sustained rate means our fulfilment path — not
+            the provider — is broken.
+          investigate: >-
+            The ledger rows carry `lastError` (ProcessedWebhookEvent.lastError) and are
+            listed in the D5 digest. Watch `xpay_webhook_dead_letter_backlog`: when an
+            event exhausts its attempts it becomes an unfulfilled paid order.
+
+      - alert: XPayWebhookDuplicateSpike
+        expr: sum(increase(xpay_webhook_duplicate_total[15m])) > 5
+        for: 5m
+        labels:
+          severity: info
+          spec: 041/13
+        annotations:
+          summary: "XPay webhook replay spike"
+          description: >-
+            {{ $value }} deduped replays in 15m. §13 only says "spike → investigate"; the
+            number 5 is a **first-pass placeholder** for the first staging scrape.
+          investigate: >-
+            The provider retries when our 2xx does not arrive in time — check webhook
+            latency and whether we answer before the apply completes.
+
+      # ── event/order correlation (§13 rows 22, 13, 15, 16) ──────────────────
+      - alert: XPayWebhookUnknownOrderRef
+        expr: increase(xpay_webhook_unknown_order_ref_total[15m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          spec: 041/13
+        annotations:
+          summary: "XPay webhook referenced an order we cannot match"
+          description: >-
+            {{ $value }} event(s) carried a reference matching no order (G5). §13: any →
+            alert.
+          investigate: >-
+            A real integration bug (the reference is not persisted on the intent) or a
+            foreign/other-merchant event. Events carrying *neither* identifier are
+            deliberately not counted — this series is only the actionable case.
+
+      - alert: XPayWebhookOutOfOrder
+        expr: increase(xpay_webhook_out_of_order_total[1d]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          spec: 041/13
+        annotations:
+          summary: "XPay delivered a non-succeeded event after PAID (A1)"
+          description: >-
+            {{ $value }} out-of-order event(s) in 24h. §13: **any** → immediate alert —
+            either XPay's ordering guarantee changed or this is an attack.
+          investigate: >-
+            §13.1 pins this query at a 1-day window on purpose: ordering violations are
+            rare enough that a day is the honest unit. Confirm the payment is still PAID
+            and un-refunded; a downgrade must never be applied.
+
+      - alert: XPayAmountMismatch
+        expr: increase(xpay_amount_mismatch_total[15m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          spec: 041/13
+        annotations:
+          summary: "XPay verified success with a mismatched amount/currency (A2)"
+          description: >-
+            {{ $value }} verified success(es) whose amount or currency differs from what
+            we sent. §13: **any** → immediate alert.
+          investigate: >-
+            Stop before shipping anything: either a tampered callback or a currency/units
+            bug on our side. The order is flagged rather than fulfilled.
+
+      - alert: XPayPaidAfterCancel
+        expr: increase(xpay_paid_after_cancel_total[15m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          spec: 041/13
+        annotations:
+          summary: "Money received for a cancelled/refunded order (A7)"
+          description: >-
+            {{ $value }} payment(s) landed after the order was cancelled or refunded.
+            §13: **any** → immediate alert.
+          investigate: >-
+            Refund-or-refulfil is a human decision; the order is not auto-fulfilled.
+            Check whether the abandon sweep cancelled an order the customer was
+            mid-payment on.
+
+      - alert: XPayOrderTotalChanged
+        expr: increase(xpay_order_total_changed_total[15m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+          spec: 041/13
+        annotations:
+          summary: "Paid order total no longer matches the amount sent (C4)"
+          description: >-
+            {{ $value }} fulfilled order(s) whose total changed between intent and
+            success.
+          investigate: >-
+            Review before shipping (§13). The counter fires only after the flag was
+            persisted, so the D5 digest's ORDER_TOTAL_CHANGED section counts the same
+            rows.
+
+      # ── payment outcomes (§13 row 7) ───────────────────────────────────────
+      - alert: XPayPaidSuccessRateLow
+        expr: >-
+          (sum(rate(xpay_payment_paid_total[1h]))
+           / clamp_min(sum(rate(xpay_payment_paid_total[1h])
+                        + rate(xpay_payment_failed_total[1h])
+                        + rate(xpay_payment_abandoned_total[1h])), 1e-9) < 0.6)
+          and
+          (sum(increase(xpay_payment_paid_total[1h])
+               + increase(xpay_payment_failed_total[1h])
+               + increase(xpay_payment_abandoned_total[1h])) > 9)
+        for: 30m
+        labels:
+          severity: warning
+          spec: 041/13
+        annotations:
+          summary: "XPay paid-success rate < 60% (1h)"
+          description: >-
+            Paid share of finished outcomes is {{ $value | humanizePercentage }} over 1h
+            (>= 10 outcomes). §13 threshold is 60%. The outcome guard is deliberate: one
+            decline on a quiet night must not page anyone.
+          investigate: >-
+            Read the three counters apart before reacting: a rise in `_failed` is a
+            gateway/decline problem, while a rise in `_abandoned` is customers giving up
+            (§6.3's sweep) and may be checkout UX rather than XPay. §13 lists all three in
+            this row; if `abandoned` proves to dominate, split the ratio and re-tune here.
+
+      # ── circuit breaker (§13 row 9) ────────────────────────────────────────
+      - alert: XPayBreakerOpen
+        expr: max(xpay_breaker_state) >= 2
+        for: 1m
+        labels:
+          severity: critical
+          spec: 041/13
+        annotations:
+          summary: "XPay circuit breaker is OPEN — online payments are failing"
+          description: >-
+            Every online payment is being refused instantly. §13: OPEN → immediate alert.
+            COD and bank transfer keep working.
+          investigate: >-
+            Checkout already hides the online option while OPEN. Confirm XPay's status,
+            then watch for recovery: HALF_OPEN → 1, CLOSED → 0. `for: 1m` (not 0m) only so
+            a single-scrape blip cannot page; this still fires within a minute of the trip.
+
+      # ── reconciliation (§13 rows 10, 12) ───────────────────────────────────
+      - alert: XPayReconcileErrors
+        expr: sum(increase(xpay_reconcile_errors_total[1h])) > 3
+        for: 15m
+        labels:
+          severity: warning
+          spec: 041/13, 13.1
+        annotations:
+          summary: "XPay reconciliation sweeps are failing repeatedly"
+          description: >-
+            {{ $value }} sweep-iteration failure(s) in the last hour. §13 says "any errors
+            → alert", but §13.1 records that a transient failure is retried **by design**,
+            so this is a sustained-rate rule (>3/hour) rather than a >0 rule. Raise it if
+            the sweep interval makes 4/hour normal.
+          investigate: >-
+            Sweep failures mean correlated events are not being applied, and payments are
+            the second consumer. Same rows as `xpay_webhook_failed_total` — check
+            `lastError`.
+
+      # ── indeterminate outcomes (§13 row 12b / D1) ──────────────────────────
+      - alert: XPayIndeterminateOutcomeSpike
+        expr: sum(increase(xpay_indeterminate_total[3h])) > 10
+        for: 15m
+        labels:
+          severity: warning
+          spec: 041/13, 13.1
+        annotations:
+          summary: "XPay indeterminate outcomes above the expected background"
+          description: >-
+            {{ $value }} indeterminate observation(s) in 3h. **Rate, not count**: the
+            sweeps re-observe the same unresolved attempt every cycle, so one stuck
+            payment increments this repeatedly (§13.1). The authoritative "stuck payment"
+            alarm is XPayStuckPayments.
+          investigate: >-
+            An unrecognised provider status means XPay added a state we do not map yet
+            (fix the mapper) or the network path is flaky. Nothing is guessed: the payment
+            stays pending and the sweeps keep reconciling.
+
+      # ── abuse / contention (§13 rows 17, 18) ──────────────────────────────
+      - alert: XPayAttemptCapHitSpike
+        expr: sum(increase(xpay_attempt_cap_hit_total[15m])) > 5
+        for: 5m
+        labels:
+          severity: warning
+          spec: 041/13
+        annotations:
+          summary: "XPay intent attempt cap is being hit — possible carding"
+          description: >-
+            {{ $value }} intent request(s) refused by the per-order attempt cap (B1) in
+            15m. The cap is the carding defence; the threshold is a first-pass
+            placeholder.
+          investigate: >-
+            Consider enabling the Turnstile challenge (§8.3/§11). A few hits are normal
+            when a customer refreshes; a spike across many distinct orders is not.
+
+      - alert: XPayIntentLockContentionSpike
+        expr: sum(increase(xpay_intent_lock_contention_total[15m])) > 5
+        for: 5m
+        labels:
+          severity: info
+          spec: 041/13
+        annotations:
+          summary: "XPay intent lock contention"
+          description: >-
+            {{ $value }} request(s) lost the in-flight lock (B2) in 15m. Threshold is a
+            first-pass placeholder.
+          investigate: >-
+            Double-clicking clients or a broken retry loop. Losing the lock is harmless
+            (the request is refused rather than duplicated) — this is a UX/abuse signal.
+
+      # ── standing conditions (§13 rows 11, 20, 21) ─────────────────────────
+      - alert: XPayStuckPayments
+        expr: max(xpay_pending_older_than_2h) > 0
+        for: 10m
+        labels:
+          severity: warning
+          spec: 041/13
+        annotations:
+          summary: "Non-terminal XPay payments older than 2 h"
+          description: >-
+            {{ $value }} PaymentIntent(s) have been non-terminal for over 2 hours. §13:
+            >0 → investigation. Derived on scrape, so this stays truthful through a silent
+            period — which is exactly the window the alert is for.
+          investigate: >-
+            Each one is a customer who may have paid without being fulfilled. The D5
+            digest lists them; the sweeps keep reconciling, but stale rows usually mean the
+            correlate/apply path is failing.
+
+      - alert: XPayWebhookDeadLetterBacklog
+        expr: max(xpay_webhook_dead_letter_backlog) > 0
+        for: 0m
+        labels:
+          severity: critical
+          spec: 041/13
+        annotations:
+          summary: "Dead-lettered XPay webhook event — a paid order may be unfulfilled"
+          description: >-
+            {{ $value }} event(s) were accepted and never applied after
+            XPAY_WEBHOOK_MAX_ATTEMPTS replays. This is the DLQ alarm (§6.5) and the single
+            most important row in §13: the only place a silently-lost fulfilment becomes
+            visible.
+          investigate: >-
+            List the rows (`processedAt = null AND attempts >= max`), read `lastError`,
+            then apply or refund by hand. The daily report (D5) lists the same set, so if
+            one is missing the other will show it.
+
+      - alert: XPayWebhookApplyAttemptsP95High
+        expr: >-
+          histogram_quantile(0.95,
+            sum by (le) (rate(xpay_webhook_apply_attempts_bucket[6h]))) > 2
+          and
+          sum(increase(xpay_webhook_apply_attempts_count[6h])) > 10
+        for: 30m
+        labels:
+          severity: info
+          spec: 041/13, 13.1
+        annotations:
+          summary: "XPay webhook apply p95 > 2 attempts"
+          description: >-
+            p95 is {{ $value | humanize }} attempts over 6h (>= 11 samples). §13 threshold
+            is 2. The 6h window is deliberate: §13.1 records that a burst of replays after
+            a provider outage legitimately raises this p95, and a 15m window would alert on
+            the recovery rather than on a problem.
+          investigate: >-
+            A sustained >2 means applying an event is losing races or fighting contention —
+            look for lock contention (`xpay_intent_lock_contention_total`) or a slow apply
+            path. Retries that never succeed end up in
+            `xpay_webhook_dead_letter_backlog`.
+
+      # ── D5: the absence of the report is the alarm (§13 row 19) ───────────
+      - alert: XPayReconcileReportMissing
+      # The `and on() (...)` guard matters: `xpay_reconcile_report_sent_total` lives in the
+      # API process's own registry, so while the app is not being scraped this expression is
+      # *unverifiable* — and `IBDMetricsScrapeFailing` already alarms about that. Without the
+      # guard, an app that is merely switched off also reports "no report in 26 h", which is
+      # noise rather than a signal (observed: this alert kept firing after the report had in
+      # fact been sent by scripts/send-xpay-reconcile-report.ts, because that script increments
+      # a counter in a process Prometheus never scrapes).
+      #
+      # **SPEC 042 O-2 (2026-10-02):** the guard was `up{job="ibd-backend"} == 1` and is now
+      # the same freshness test as `IBDMetricsScrapeFailing` — "is our data current?" — so this
+      # rule is likewise independent of Cloud's job label. `xpay_breaker_state` is chosen
+      # deliberately: it is a gauge, so `timestamp()` is meaningful on it, and it is present in
+      # the body from process start (see `XPayMetricsFamiliesMissing` for why that matters).
+        expr: >-
+          sum(increase(xpay_reconcile_report_sent_total[26h])) < 1
+          and on() (time() - max(timestamp(xpay_breaker_state)) < 300)
+        for: 30m
+        labels:
+          severity: warning
+          spec: 041/13
+        annotations:
+          summary: "No XPay daily reconciliation report for over a day"
+          description: >-
+            The daily report has not been sent in 26h. §13: **absence** of the report is
+            itself the alarm. 26h covers a daily run that slips by up to two hours.
+          investigate: >-
+            Check the report job's config (XPAY_RECONCILE_REPORT_ENABLED /
+            XPAY_RECONCILE_REPORT_RECIPIENTS) and its own catch, which increments
+            `xpay_reconcile_errors_total`. If this rule shows *no data* instead of firing,
+            the scrape itself is down — `IBDMetricsScrapeFailing` covers that case, which is
+            why the two belong together.
+
+  - name: ibd-scrape
+    interval: 15s
+    rules:
+      # ── The rule that makes the other 21 trustworthy: with no scrape, every
+      # `increase()` above is blind — not zero. Without this, a dead endpoint
+      # looks like a healthy payment stack.
+      #
+      # **SPEC 042 §5.2 / O-2 — rewritten 2026-10-02, label-independent.**
+      # This was `up{job="ibd-backend"} == 0`. Under Grafana Cloud we never name the
+      # Metrics Endpoint job, so that expression would match **zero series** — and a
+      # rule matching zero series does not error, it simply never fires. A monitoring
+      # guard that silently never fires is worse than no guard, because it is believed
+      # to be working. The replacement asks the question we actually care about:
+      # is our own data fresh? It is correct whether Cloud emits
+      # `up{job="ibd-backend"}`, `up{job="metrics-endpoint-abc123"}`, or no `up` at all.
+      - alert: IBDMetricsScrapeFailing
+        expr: time() - max(timestamp(xpay_breaker_state)) > 300
+        for: 5m
+        labels:
+          severity: critical
+          spec: 043/5.2
+        annotations:
+          summary: "No fresh /metrics data — every other rule is blind"
+          description: >-
+            Our own series have not advanced for 5 minutes, so every §13 rule is blind. Treat
+            this as *unknown*, never as healthy. Deliberately independent of Cloud's job label
+            (042 O-2): a label mismatch fails silently, this cannot.
+          investigate: >-
+            Four causes, in the order worth checking. **404** means METRICS_TOKEN does not
+            match the value in Cloud's connection (our route is fail-closed, so a missing token
+            is indistinguishable from a missing route). **Scrape failure in Cloud** → Connections
+            → Metrics Endpoint, which shows the target's health directly. **Timeout** means the
+            Space is asleep (§2) or cold-starting. **5xx** from /metrics lands here too — the route
+            deliberately returns 500 only to an authenticated scraper, so this is how that
+            surfaces. Cross-check `ibd_process_start_time_seconds`: a Space that OOM-restarted
+            looks identical to one that slept, and the rule below tells them apart.
+
+      # The `absent(up{job=...})` form this replaces could not distinguish "the job was
+      # removed" from "the job is failing", and in Cloud there is no `up` series to be absent.
+      # The concern it covered — a scrape that silently stops producing data — is now the
+      # job above, so this rule is retired rather than translated. Recorded here because a
+      # reader diffing 041 §13 against this file will otherwise look for it.
+      #
+      # - alert: IBDMetricsTargetMissing      RETIRED 2026-10-02, superseded by
+      #   IBDMetricsScrapeFailing (042 §5.2). Was: absent(up{job="ibd-backend"}).
+
+      # The gap the rest of §13 cannot see: the endpoint answers, but the XPay
+      # families are not in the body. That is a real bug class here — the
+      # `xpay_breaker_state` gauge lives in xpay.client.ts precisely so it is
+      # registered when the routes are loaded, and "without this import the gauge
+      # is absent from the scrape" is written in that file because it happened.
+      #
+      # The probe is a **label-less** counter on purpose. prom-client pre-creates
+      # the child of a metric with no labels, so `xpay_webhook_received_total`
+      # exists in the body from process start; `xpay_intent_create_total` carries
+      # `result`, so it does not exist until the first intent is attempted — a rule
+      # keyed on it would go pending on a quiet deployment and cry wolf.
+      #
+      # `for: 15m` is what distinguishes this from a sleep. A sleeping Space loses both
+      # the counter and `xpay_breaker_state`, so both rules go quiet together; a healthy
+      # process serving an endpoint that has lost its event-path imports loses only this one.
+      - alert: XPayMetricsFamiliesMissing
+        expr: absent(xpay_webhook_received_total)
+        for: 15m
+        labels:
+          severity: critical
+          spec: 043/5.2
+        annotations:
+          summary: "The /metrics body has no xpay_* families"
+          description: >-
+            `xpay_webhook_received_total` is missing, so the scrape is answering
+            without the payment series at all. Label-independent (042 O-2).
+          investigate: >-
+            The event-path modules were not imported on this process — check the startup
+            order and whether the XPay routes/jobs are mounted. Note this also fires once
+            the target has been down longer than the staleness window, so check
+            `IBDMetricsScrapeFailing` first and treat that one as the primary.
+
+      - alert: IBDEventLoopLagHigh
+        expr: max(ibd_nodejs_eventloop_lag_p99_seconds) > 0.5
+        for: 15m
+        labels:
+          severity: warning
+          spec: 041/13
+        annotations:
+          summary: "Node event loop lag p99 > 500 ms"
+          description: >-
+            The process is blocking. `collectDefaultMetrics` comes free with the scrape
+            (prefix `ibd_`), so this rule costs nothing and catches the class of problem
+            that makes webhooks miss XPay's timeout and the sweeps drift.
+          investigate: >-
+            Look for a synchronous query, a large JSON parse or a burst of reconciliation
+            work in one tick. `ibd_nodejs_heap_size_used_bytes` and
+            `ibd_process_resident_memory_bytes` are on the dashboard for context.
+
+  # ── Spec 043: Tier 1 — runtime ────────────────────────────────────────────────────────────
+  # Every series here already existed. `collectDefaultMetrics({ prefix: 'ibd_' })` runs in
+  # src/utils/metrics.ts, so Node runtime metrics have been scraped and stored since 041 §13 —
+  # nothing queried them. This group is therefore **rules only, zero new series, zero code**,
+  # and it is the cheapest high-value work in 043.
+  - name: ibd-runtime
+    interval: 60s
+    rules:
+      # The single most valuable new signal. A Space that OOMs and restarts produces a
+      # **complete gap in the data** — every counter resets — and from the outside that is
+      # indistinguishable from the Space having slept. Knowing "restart at 14:32" versus
+      # "slept" is the difference between a two-minute investigation and an afternoon, and
+      # spec 042 §2 depends on being able to tell them apart.
+      - alert: IBDProcessRestarted
+        expr: changes(ibd_process_start_time_seconds[15m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          spec: 043/3
+        annotations:
+          summary: "The API process restarted in the last 15 minutes"
+          description: >-
+            `ibd_process_start_time_seconds` changed within the window. Every counter in the
+            process was reset, so any `increase()` over this boundary under-reports.
+          investigate: >-
+            **Was this a deploy?** A restart within minutes of a push is expected and this
+            alert is informational. **Otherwise it is a crash or an OOM kill** — HF restarts
+            a Space that exceeds its memory limit without a crash log, so check
+            `ibd_nodejs_heap_size_used_bytes` before the restart in the graph. A restart
+            storm (this alert firing repeatedly) is a memory leak; see
+            `IBDHandleLeakSuspected`. If instead the process is *absent* and returns after a
+            gap, that is 042 §2's sleep case, not this rule.
+
+      - alert: IBDHeapNearLimit
+        # 0.85 of the V8 heap, with a 15m `for` so a garbage-collection blip cannot page.
+        expr: >-
+          (ibd_nodejs_heap_size_used_bytes / ibd_nodejs_heap_size_total_bytes) > 0.85
+        for: 15m
+        labels:
+          severity: warning
+          spec: 043/3
+        annotations:
+          summary: "V8 heap above 85% — the precursor to an OOM restart"
+          description: >-
+            Heap is at {{ $value | humanizePercentage }} of the configured maximum. On a Space
+            this usually precedes an OOM kill, which restarts the process and **resets every
+            counter** — see `IBDProcessRestarted`.
+          investigate: >-
+            Compare with `ibd_process_resident_memory_bytes` (the OS view) and
+            `ibd_nodejs_gc_duration_seconds` (is the collector thrashing?). A heap that climbs
+            and never returns is a leak — `deriv(ibd_nodejs_heap_size_used_bytes[1h])` and
+            `IBDHandleLeakSuspected` will confirm. Check whether a recent change introduced an
+            unbounded cache or a large `findMany` whose result is retained.
+
+      - alert: IBDHandleLeakSuspected
+        # The *derivative*, not the level. A steady positive slope over 2 hours is a leaked
+        # connection or timer; the absolute handle count is not meaningful on its own.
+        expr: deriv(ibd_nodejs_active_handles_total[1h]) > 0.1
+        for: 2h
+        labels:
+          severity: warning
+          spec: 043/3
+        annotations:
+          summary: "Active handles growing steadily — a leak"
+          description: >-
+            Active handles have risen by {{ $value }} per second for 2 hours. The count will
+            not return to its baseline, so this ends in an OOM restart or a dead connection.
+          investigate: >-
+            Correlate with the heap trend: both climbing together points at retained objects
+            (a cache, an un-`unref`'d timer, an open Prisma connection). Handles rising while
+            the heap is flat points at sockets — check keep-alive and the DB pool
+            (`ibd_db_pool_active{state="waiting"}`).
+
+      - alert: IBDEventLoopBlocked
+        # Distinct from `IBDEventLoopLagHigh` (15m): this is the request-visible symptom, and
+        # it is what makes a checkout feel broken while every counter still looks fine.
+        expr: max(ibd_nodejs_eventloop_lag_p99_seconds) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+          spec: 043/3
+        annotations:
+          summary: "Event loop p99 lag > 500 ms for 10 minutes"
+          description: >-
+            The process is answering but not promptly. `IBDHttpP95Latency` should be firing
+            alongside this; if it is not, the lag is affecting background work only.
+          investigate: >-
+            Look for a synchronous query, a large JSON parse, or a burst of reconciliation
+            work in one tick. `IBDHttpRequestsInFlightHigh` rising at the same time means a
+            queue is building behind the block.
+
+  # ── Spec 043: Tier 2 — job heartbeat ───────────────────────────────────────────────────────
+  # Generalises `XPayReconcileReportMissing` from a one-off into a pattern. Six of the seven
+  # crons in src/jobs/index.ts previously had **no** absence alert at all.
+  #
+  # The distinction that matters: `xpay_reconcile_errors_total` increments when a run *fails*,
+  # and says nothing when a cron **never fires**. A cron that stops firing is silent, total and
+  # permanent — a stopped `cleanup` job is disk growth nobody notices for weeks.
+  #
+  # Each `for` is ~2x the job's own interval, so one missed run is never a page.
+  - name: ibd-jobs
+    interval: 60s
+    rules:
+      - alert: IBDAbandonedCartJobNotRunning
+        expr: time() - max(ibd_job_last_success_timestamp_seconds{job="abandoned-cart-email"}) > 7200
+        for: 10m
+        labels:
+          severity: critical
+          spec: 043/4
+        annotations:
+          summary: "Abandoned-cart job has not succeeded in 2+ hours (hourly job)"
+          description: >-
+            No successful run for {{ $value | humanizeDuration }}. **Revenue impact:** customers
+            abandoning a cart are no longer being emailed, and nothing else notices.
+          investigate: >-
+            `increase(ibd_job_runs_total{job="abandoned-cart-email", result="error"}[24h])`
+            distinguishes repeated failure from a cron that stopped firing — a run counter flat
+            across the whole window means the schedule itself is not firing. Check
+            `JOBS_ENABLED` (a deliberate `false` reports as permanently stale, which is
+            intended), then the node-cron registration in src/jobs/index.ts.
+
+      - alert: IBDCleanupJobNotRunning
+        # Daily at 02:00, so 26h covers a run that slips by up to two hours.
+        expr: time() - max(ibd_job_last_success_timestamp_seconds{job="cleanup"}) > 93600
+        for: 30m
+        labels:
+          severity: critical
+          spec: 043/4
+        annotations:
+          summary: "Cleanup job has not succeeded in 26+ hours (daily job)"
+          description: >-
+            Expired drafts and orphan temp receipts are not being cleared. The `orders` and
+            `users` tables grow without bound, which on Neon means storage **and** slower
+            queries — a slow failure that eventually surfaces as unrelated latency.
+          investigate: >-
+            As above: `ibd_job_runs_total{job="cleanup"}` flat means the schedule is not
+            firing. If it is erroring, the job's own catch logs the reason; check whether the
+            retention DELETE is blocked by a lock held by a long-running transaction.
+
+      - alert: IBDXPayReconcileIntentsJobNotRunning
+        expr: time() - max(ibd_job_last_success_timestamp_seconds{job="xpay.reconcile-intents"}) > 1800
+        for: 10m
+        labels:
+          severity: critical
+          spec: 043/4
+        annotations:
+          summary: "XPay intent-reconciliation sweep has not succeeded in 30+ min (10m job)"
+          description: >-
+            The lost-webhook safety net is not running, so PaymentIntents stranded in a
+            non-terminal state are never resolved. **This is the sweep that makes a lost XPay
+            webhook survivable** — without it a paid order can stay unresolved indefinitely.
+          investigate: >-
+            Cross-check `xpay_indeterminate_total` and `xpay_pending_older_than_2h`: if those
+            are climbing too, real payments are affected, not just a metric. A run counter that
+            is flat means the schedule stopped. `result="skipped"` means the breaker is open
+            (XPay is down) — that is correct behaviour and is already alerted by
+            `XPayBreakerOpen`, so treat a skip-only pattern as that, not as a broken cron.
+
+      - alert: IBDXPayReplayJobNotRunning
+        expr: time() - max(ibd_job_last_success_timestamp_seconds{job="xpay.replay-notifications"}) > 2400
+        for: 10m
+        labels:
+          severity: critical
+          spec: 043/4
+        annotations:
+          summary: "XPay webhook-replay job has not succeeded in 40+ min (15m job)"
+          description: >-
+            Ledger rows accepted but never applied are not being retried. Watch
+            `xpay_webhook_dead_letter_backlog` — it is the standing condition this job drains,
+            so a rising backlog here is a paid order nobody has fulfilled.
+          investigate: >-
+            `xpay_webhook_dead_letter_backlog > 0` alongside this alert means orders are waiting
+            on a job that is not running. Check `xpay_reconcile_errors_total` for why the replay
+            itself is failing, and whether one event keeps failing to apply (a poison event)
+            rather than the job being down.
+
+      - alert: IBDXPaySweepJobNotRunning
+        expr: time() - max(ibd_job_last_success_timestamp_seconds{job="xpay.sweep-abandoned"}) > 2400
+        for: 10m
+        labels:
+          severity: critical
+          spec: 043/4
+        annotations:
+          summary: "XPay abandoned-order sweep has not succeeded in 40+ min (15m job)"
+          description: >-
+            Abandoned orders are never closed and **their stock is never released**, so
+            inventory is held hostage by orders nobody will pay for. This is the direct link
+            between a silent cron and the Tier 4 low-stock gauges.
+          investigate: >-
+            If `ibd_inventory_out_of_stock` is high while this alert fires, released stock may
+            be sitting in un-closed abandoned orders rather than genuinely sold — check before
+            reordering. A flat run counter means the schedule stopped.
+
+      - alert: IBDJobErrorRate
+        expr: sum(increase(ibd_job_runs_total{result="error"}[1h])) > 3
+        for: 15m
+        labels:
+          severity: critical
+          spec: 043/4
+        annotations:
+          summary: "Scheduled jobs are erroring — {{ $value }} failed runs in the last hour"
+          description: >-
+            Several job runs failed. Individual failures are tolerated by design (the XPay
+            sweeps skip and retry next cycle); a sustained count is not.
+          investigate: >-
+            Break down by job: `sum by (job) (increase(ibd_job_runs_total{result="error"}[1h]))`.
+            The XPay jobs erroring together usually means the provider or the breaker, not
+            three separate bugs. `result="skipped"` is deliberately **not** counted here — a
+            breaker-open skip is correct behaviour and has its own alert.
+
+  # ── Spec 043: Tier 3 — HTTP (RED) ──────────────────────────────────────────────────────────
+  # Closes the gap no existing metric can: whether a customer could actually check out.
+  # Routes are collapsed to 10 groups (src/utils/http-metrics.middleware.ts) so cardinality
+  # stays at ~620 series rather than ~5,200.
+  - name: ibd-http
+    interval: 60s
+    rules:
+      - alert: IBDHttp5xxRate
+        expr: >-
+          sum(rate(ibd_http_requests_total{status_class="5xx"}[5m]))
+          / clamp_min(sum(rate(ibd_http_requests_total[5m])), 1e-9) > 0.02
+        for: 10m
+        labels:
+          severity: critical
+          spec: 043/5
+        annotations:
+          summary: "5xx rate above 2% — requests are failing"
+          description: >-
+            {{ $value | humanizePercentage }} of requests returned a server error over 5
+            minutes. A ratio rather than a raw count, so a quiet night cannot page anyone
+            while a busy one still can.
+          investigate: >-
+            Break down by route group: `sum by (route) (rate(ibd_http_requests_total{status_class="5xx"}[5m]))`
+            — `checkout` failures are a payment outage, `catalog` failures are a storefront
+            outage. Then read the error logs for the failing group. If `route="other"` is the
+            source, a new endpoint is throwing and is not yet in the allowlist.
+
+      - alert: IBDHttpP95Latency
+        expr: >-
+          histogram_quantile(0.95,
+            sum by (le) (rate(ibd_http_request_duration_seconds_bucket{route="checkout"}[5m]))) > 2
+          and
+          sum(increase(ibd_http_request_duration_seconds_count{route="checkout"}[5m])) > 20
+        for: 10m
+        labels:
+          severity: warning
+          spec: 043/5
+        annotations:
+          summary: "Checkout p95 > 2 s"
+          description: >-
+            The money path is slow, with at least 21 sampled requests. The sample guard stops a
+            percentile over a handful of requests from paging anyone during a quiet period.
+          investigate: >-
+            Is it us or XPay? `xpay_intent_create_duration_seconds` p95 answers that in one
+            query — if the provider is slow, our rule is a symptom rather than a cause. If it
+            is us, check `ibd_db_query_duration_seconds` and `IBDHttpRequestsInFlightHigh`; a
+            queue building behind a slow database is the usual shape.
+
+      - alert: IBDHttpRequestsInFlightHigh
+        # The leading indicator: a queue builds *before* latency rises, so this fires earlier
+        # than IBDHttpP95Latency and is the earlier warning of the same problem.
+        expr: max(ibd_http_requests_in_flight{route="checkout"}) > 20
+        for: 10m
+        labels:
+          severity: warning
+          spec: 043/5
+        annotations:
+          summary: "More than 20 checkout requests in flight"
+          description: >-
+            Concurrency on the money path is elevated and sustained. This is the **leading**
+            indicator — the latency rules fire next if this is a real queue rather than a
+            traffic spike.
+          investigate: >-
+            Correlate with `ibd_db_pool_active{state="waiting"}` — if connections are queuing,
+            the database is the bottleneck and every request is paying for it. On a Space,
+            concurrent requests also compete for one CPU, so a genuine queue can be a symptom
+            of traffic rather than a fault.
+
+  # ── Spec 043: Tier 4 — business signals ────────────────────────────────────────────────────
+  - name: ibd-business
+    interval: 60s
+    rules:
+      - alert: IBDInventoryOutOfStock
+        expr: ibd_inventory_out_of_stock > 0
+        for: 1h
+        labels:
+          severity: warning
+          spec: 043/6.1
+        annotations:
+          summary: "{{ $value }} product(s) at zero stock — lost revenue with no other signal"
+          description: >-
+            A product cannot be bought. Nothing fails, no customer is told, and the site looks
+            healthy — this is the one business failure mode with **no** other indicator.
+          investigate: >-
+            `ibd_inventory_low_stock` gives the wider reorder list. If out-of-stock appears
+            while `IBDXPaySweepJobNotRunning` is firing, the stock may be held by un-closed
+            abandoned orders rather than sold — check before reordering. Otherwise this is a
+            genuine stockout and the action here is a purchasing decision, not a code one.
+
+      - alert: IBDInventoryLowStock
+        expr: ibd_inventory_low_stock > 0
+        for: 6h
+        labels:
+          severity: info
+          spec: 043/6.1
+        annotations:
+          summary: "{{ $value }} product(s) at or below their low-stock threshold"
+          description: >-
+            Counted against each product's own `lowStockThreshold` column, not a global
+            constant. Informational by design — a reorder prompt, not an incident.
+          investigate: >-
+            Order from the admin catalogue. The per-SKU list is a Grafana table or a query, not
+            a metric label: one series per product would grow with the catalogue forever, which
+            spec 043 §7 forbids.
+
+      - alert: IBDCheckoutFunnelDrop
+        # The `and rate(...) > 0.05` clause is **not optional**. Without a traffic floor, 3 a.m.
+        # with no checkouts evaluates 0/0 and pages. A funnel alert that fires on an empty
+        # funnel gets muted within a week, which makes it worse than not having one.
+        expr: >-
+          (
+            rate(ibd_checkout_completed_total[6h])
+            / clamp_min(rate(ibd_checkout_started_total[6h]), 1e-9)
+          ) < 0.5
+          and
+          rate(ibd_checkout_started_total[6h]) > 0.05
+        for: 2h
+        labels:
+          severity: critical
+          spec: 043/6.2
+        annotations:
+          summary: "Checkout completion rate below 50% over 6 hours"
+          description: >-
+            Fewer than half of started checkouts completed, with enough traffic for the ratio to
+            be meaningful. The floor guard means this cannot fire on an empty funnel.
+          investigate: >-
+            The failure is somewhere between "started" and "paid", and the stages in between
+            have their own signals: `IBDHttp5xxRate{route="checkout"}` for errors,
+            `xpay_payment_failed_total` for declined cards, `XPayBreakerOpen` for the provider
+            being down, and `IBDSyntheticCheckoutFailed` for an end-to-end confirmation. A 3DS
+            challenge failing to load shows here and nowhere else — which is also why
+            `xpay.sdk.load_failure` remains a real gap (043 §11).
+
+      - alert: IBDDbPoolWaiting
+        expr: ibd_db_pool_active{state="waiting"} > 0
+        for: 10m
+        labels:
+          severity: warning
+          spec: 043/6.3
+        annotations:
+          summary: "Database connections are queuing"
+          description: >-
+            Requests are waiting for a connection. Neon is serverless, so the pool is small by
+            design and exhaustion shows up as **latency, not errors** — every request queues
+            and eventually succeeds.
+          investigate: >-
+            `ibd_db_query_duration_seconds` by operation says which query is holding
+            connections. A missing `N+1` — a loop of `findUnique` inside one request — is the
+            usual cause, and it reads as a single slow request rather than as pool exhaustion.
+            Also check whether a Space cold start is holding a connection open while the
+            driver negotiates.
+
+      - alert: IBDSyntheticCheckoutFailed
+        # The only rule that can catch "everything looks fine and nobody can pay". Every other
+        # metric in this file describes our process; this describes the outcome. It is set by
+        # .github/workflows/synthetic-checkout.yml, which runs a real sandbox checkout daily
+        # from *outside* the Space — so it also proves the Space is reachable, and it does not
+        # depend on Grafana Cloud being up.
+        expr: ibd_synthetic_checkout_success == 0
+        for: 30m
+        labels:
+          severity: critical
+          spec: 043/6.4
+        annotations:
+          summary: "End-to-end synthetic checkout FAILED — customers may be unable to pay"
+          description: >-
+            A real sandbox checkout (create order → intent → pay → confirm) did not succeed. No
+            other signal covers this: the API can be healthy, fast and error-free while a
+            misconfigured key or a broken 3DS flow makes payment impossible. `for: 30m` so one
+            sandbox hiccup is not a page.
+          investigate: >-
+            Run the workflow manually (Actions → synthetic-checkout → Run workflow) and read
+            its log — it names the failing step. If the order is created but payment fails,
+            check the XPay keys and `XPAY_MODE` pins; if payment succeeds but confirmation
+            fails, the webhook path is broken and `XPayWebhookApplyFailures` should also be
+            firing. **Treat this as a payment outage and page immediately** — it is the one
+            alert where paging first and explaining later is the right call.
+
