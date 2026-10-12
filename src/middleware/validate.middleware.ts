@@ -4,7 +4,17 @@ import { ValidationError } from '@utils/errors.js';
 
 /**
  * Zod validation middleware factory
- * Validates request body, query, or params against Zod schemas
+ * Validates request body, query, or params against Zod schemas.
+ *
+ * **The body is replaced with the schema's cleaned output**, so handlers only ever see fields the
+ * schema declares, with its defaults, trimming and transforms applied (e.g. order phone numbers in
+ * `+92…` form). Unknown fields are dropped (Zod object default) — this closes mass-assignment holes
+ * such as an extra `userId` reaching a Prisma `create`. Because of this, **a handler can read only
+ * what its schema declares**: add a field to the schema before reading it from `req.body`.
+ *
+ * Query and params are validated but deliberately **left as the raw strings** the services expect:
+ * Zod's `coerce.boolean()` turns `"false"` into `true`, and several services compare against the
+ * literal strings (`includeInactive !== 'true'`), so substituting coerced values would change behaviour.
  */
 export const validate = (schemas: {
   body?: ZodTypeAny;
@@ -15,7 +25,7 @@ export const validate = (schemas: {
     try {
       // Validate body if schema provided
       if (schemas.body) {
-        await schemas.body.parseAsync(req.body);
+        req.body = await schemas.body.parseAsync(req.body);
       }
 
       // Validate query if schema provided

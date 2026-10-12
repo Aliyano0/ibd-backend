@@ -1,5 +1,6 @@
 import jwt, { type SignOptions } from 'jsonwebtoken';
 import type { AuthUser } from '@/src/types/express.js';
+import type { UserRole } from '@/src/types/common.types.js';
 import { UnauthorizedError } from '@utils/errors.js';
 import { TOKEN_EXPIRY } from '@utils/constants.js';
 
@@ -63,7 +64,7 @@ export const verifyAccessToken = (token: string): AuthUser => {
     return {
       id: decoded.userId,
       email: decoded.email,
-      role: decoded.role as 'USER' | 'ADMIN',
+      role: decoded.role as UserRole,
     };
   } catch (error) {
     if (error instanceof jwt.TokenExpiredError) {
@@ -83,7 +84,7 @@ export const verifyRefreshToken = (token: string): AuthUser => {
     return {
       id: decoded.userId,
       email: decoded.email,
-      role: decoded.role as 'USER' | 'ADMIN',
+      role: decoded.role as UserRole,
     };
   } catch (error) {
     if (error instanceof jwt.TokenExpiredError) {

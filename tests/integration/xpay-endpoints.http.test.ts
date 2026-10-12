@@ -57,6 +57,7 @@ import paymentRoutes from '@routes/payment.routes.js';
 import csrfRoutes from '@routes/csrf.routes.js';
 import webhookRoutes from '@routes/webhook.routes.js';
 import { announceSkippedDbSuite, dbTestsAvailable, describeDb } from '../helpers/db-availability.js';
+import { generateDisplayNumber } from '@utils/order-number.js';
 
 jest.setTimeout(90_000);
 announceSkippedDbSuite('xpay-endpoints.http');
@@ -317,6 +318,7 @@ const createOrderFixture = async (
 
   const order = await prisma.order.create({
     data: {
+      displayNumber: generateDisplayNumber(),
       orderNumber: `${ORDER_PREFIX}${attemptCounter}`,
       status: orderStatus,
       paymentStatus,

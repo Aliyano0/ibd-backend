@@ -38,6 +38,7 @@ import {
   PaymentGatewayUnavailableError,
 } from "@utils/payment-errors.js";
 import { ERROR_CODES } from "@utils/constants.js";
+import { generateDisplayNumber } from '@utils/order-number.js';
 import {
   announceSkippedDbSuite,
   dbTestsAvailable,
@@ -182,6 +183,7 @@ const createFixture = async (
 
   const order = await prisma.order.create({
     data: {
+      displayNumber: generateDisplayNumber(),
       orderNumber,
       status: orderStatus,
       paymentStatus,

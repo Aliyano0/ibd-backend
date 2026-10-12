@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { giftMessageSchema } from '@utils/gift-wrap.js';
 
 // ═══════════════════════════════════════════════════════════════
 // Phone Number Normalization
@@ -90,6 +91,9 @@ export const createOrderSchema = z.object({
     productId: z.string().min(1, 'Product ID is required'),
     variantId: z.string().optional(),
     quantity: z.number().int().positive('Quantity must be positive'),
+    // Optional gift wrap for this line (spec 047) — the fee is applied by the server
+    giftWrap: z.boolean().optional(),
+    giftMessage: giftMessageSchema,
   })).optional(),
 
   // Optional account creation during checkout
@@ -135,6 +139,11 @@ export const updateOrderStatusSchema = z.object({
   notes: z.string().optional(),
 });
 
+/** Staff mark a gift-wrapped line as wrapped (or undo it) — spec 047 */
+export const markItemWrappedSchema = z.object({
+  wrapped: z.boolean(),
+});
+
 export const cancelOrderSchema = z.object({
   reason: z.string().min(1, 'Cancellation reason is required'),
 });
@@ -157,6 +166,8 @@ export const orderQuerySchema = z.object({
     .enum(['PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'REFUNDED', 'PAYMENT_REJECTED'])
     .optional(),
   userId: z.string().optional(),
+  /** `pending` = a gift-wrapped line still to wrap; `any` = has gift wrap at all, done or not (spec 047) */
+  giftWrap: z.enum(['pending', 'any']).optional(),
   startDate: z.coerce.date().optional(),
   endDate: z.coerce.date().optional(),
   sortBy: z.string().optional().default('createdAt'),

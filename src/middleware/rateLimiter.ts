@@ -39,6 +39,57 @@ export const guestOrderTrackingLimiter = rateLimit({
 });
 
 /**
+ * Second guard for guest order tracking (spec 046): per *email address*, counting only failures.
+ * The short order number is guessable in principle (576,000 codes), so the lookup is also limited per
+ * target email — an attacker rotating IPs cannot keep guessing codes against one customer's address.
+ * Successful lookups do not count, so a customer who finds their order is never locked out.
+ */
+export const guestOrderTrackingEmailLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: 10, // 10 failed lookups per email per hour
+  keyGenerator: (req) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    // No usable email → fall back to a shared bucket; the per-IP limiter and the validator handle that case.
+    return email ? `track-email:${email}` : 'track-email:none';
+  },
+  validate: { keyGeneratorIpFallback: false },
+  message: rateLimitBody(
+    'Too many order tracking attempts for this email. Please try again in an hour, or message us on WhatsApp.',
+    60 * 60 * 1000
+  ),
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+});
+
+/**
+ * Rate limiters for bulk-order / school-list inquiries (spec 045).
+ * An hourly burst limit plus a daily cap: the form is public and sends the owner an email,
+ * so it must not be usable to flood their inbox.
+ */
+export const inquiryLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  max: 5,
+  message: rateLimitBody(
+    'Too many requests. Please try again in an hour, or message us on WhatsApp.',
+    60 * 60 * 1000
+  ),
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+export const inquiryDailyLimiter = rateLimit({
+  windowMs: 24 * 60 * 60 * 1000, // 24 hours
+  max: 20,
+  message: rateLimitBody(
+    'Daily request limit reached. Please message us on WhatsApp instead.',
+    24 * 60 * 60 * 1000
+  ),
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+/**
  * Rate limiter for guest order creation
  * Prevents spam and abuse
  */

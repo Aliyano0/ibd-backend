@@ -25,6 +25,8 @@ import paymentRoutes from '@routes/payment.routes.js';
 import reviewRoutes from '@routes/review.routes.js';
 import promoCodeRoutes from '@routes/promoCode.routes.js';
 import shippingMethodRoutes from '@routes/shippingMethod.routes.js';
+import inquiryRoutes from '@routes/inquiry.routes.js';
+import storeSettingsRoutes from '@routes/store-settings.routes.js';
 import csrfRoutes from '@routes/csrf.routes.js';
 import adminRoutes from '@routes/admin.routes.js';
 import webhookRoutes from '@routes/webhook.routes.js';
@@ -146,6 +148,10 @@ export const createApp = (): Express => {
 
   // Shipping method routes
   app.use(`${apiPrefix}/shipping-methods`, shippingMethodRoutes);
+
+  // Bulk-order / school-list inquiries (spec 045)
+  app.use(`${apiPrefix}/inquiries`, inquiryRoutes);
+  app.use(`${apiPrefix}/store-settings`, storeSettingsRoutes);
 
   // Admin routes
   app.use(`${apiPrefix}/admin`, adminRoutes);

@@ -265,6 +265,10 @@ describeDb("XPAY_ONLINE and COD order placement (spec 041 §14.2)", () => {
 
     const order = await createOrder(orderPayload("COD", guestEmail));
 
+    // Every order gets a short customer-facing number "IBD-QK418" (spec 046), distinct from the long secret reference.
+    expect(order.displayNumber).toMatch(/^IBD-[A-HJ-NP-Z]{2}\d{3}$/);
+    expect(order.displayNumber).not.toBe(order.orderNumber);
+
     // COD is confirmed at placement — the contrast that makes the assertions above meaningful.
     expect(order.status).toBe("CONFIRMED");
     expect(await prisma.payment.count({ where: { orderId: order.id } })).toBe(

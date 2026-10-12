@@ -27,6 +27,7 @@ import express from "express";
 import cookieParser from "cookie-parser";
 import request from "supertest";
 import { jest } from "@jest/globals";
+import { generateDisplayNumber } from '@utils/order-number.js';
 
 import {
   announceSkippedDbSuite,
@@ -163,6 +164,7 @@ const createOrderFixture = async () => {
 
   const order = await prisma.order.create({
     data: {
+      displayNumber: generateDisplayNumber(),
       orderNumber: `${ORDER_PREFIX}${counter}`,
       status: "PENDING",
       paymentStatus: "PENDING",

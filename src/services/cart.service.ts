@@ -1,6 +1,8 @@
 import { prisma } from '@config/database.js';
 import { BadRequestError, NotFoundError } from '@utils/errors.js';
+import type { Prisma } from '@prisma/client';
 import type { AddToCartData, UpdateCartItemData } from '@validators/cart.validator.js';
+import { assertGiftWrapAllowed, getGiftWrapContext, isWrapStillAllowed, feeForLine } from '@services/gift-wrap.service.js';
 
 // ============================================
 // CART SERVICES
@@ -23,6 +25,7 @@ export const getOrCreateCart = async (userId: string) => {
               price: true,
               stockQuantity: true,
               isActive: true,
+              giftWrapAvailable: true,
               images: {
                 take: 1,
                 orderBy: { displayOrder: 'asc' },
@@ -58,6 +61,7 @@ export const getOrCreateCart = async (userId: string) => {
                 price: true,
                 stockQuantity: true,
                 isActive: true,
+                giftWrapAvailable: true,
                 images: {
                   take: 1,
                   orderBy: { displayOrder: 'asc' },
@@ -88,10 +92,12 @@ export const getOrCreateCart = async (userId: string) => {
  */
 export const getCart = async (userId: string) => {
   const cart = await getOrCreateCart(userId);
+  const wrapCtx = await getGiftWrapContext();
 
   // Calculate cart totals
   let subtotal = 0;
   let totalItems = 0;
+  let giftWrapTotal = 0;
 
   // Fetch variant details for items that have variants
   const itemsWithVariants = await Promise.all(
@@ -125,8 +131,16 @@ export const getCart = async (userId: string) => {
       subtotal += itemTotal;
       totalItems += item.quantity;
 
+      // A stored wrap choice only counts while the feature is on and the product allows it (spec 047)
+      const wrapped = isWrapStillAllowed(wrapCtx, item.product, item.giftWrap);
+      const giftWrapFee = feeForLine(wrapCtx, wrapped);
+      giftWrapTotal += giftWrapFee;
+
       return {
         ...item,
+        giftWrap: wrapped,
+        giftMessage: wrapped ? item.giftMessage : null,
+        giftWrapFee,
         product: {
           ...item.product,
           price: Number(item.product.price),
@@ -158,6 +172,7 @@ export const getCart = async (userId: string) => {
     summary: {
       subtotal,
       totalItems,
+      giftWrapTotal,
     },
   };
 };
@@ -185,6 +200,10 @@ export const addToCart = async (userId: string, data: AddToCartData) => {
       `Insufficient stock. Only ${product.stockQuantity} items available`,
     );
   }
+
+  // Gift wrap (spec 047): refuse clearly when the feature is off or the product does not allow it
+  const wantsWrap = data.giftWrap === true;
+  if (wantsWrap) assertGiftWrapAllowed(await getGiftWrapContext(), product);
 
   // Verify variant if provided
   if (data.variantId) {
@@ -243,7 +262,11 @@ export const addToCart = async (userId: string, data: AddToCartData) => {
 
     await prisma.cartItem.update({
       where: { id: existingItem.id },
-      data: { quantity: newQuantity },
+      data: {
+        quantity: newQuantity,
+        // Asking for wrap on a line that already exists wraps the line (one fee); not asking leaves it as it was
+        ...(wantsWrap && { giftWrap: true, giftMessage: data.giftMessage ?? null }),
+      },
     });
   } else {
     // Add new item to cart
@@ -253,6 +276,8 @@ export const addToCart = async (userId: string, data: AddToCartData) => {
         productId: data.productId,
         variantId: data.variantId || null,
         quantity: data.quantity,
+        giftWrap: wantsWrap,
+        giftMessage: wantsWrap ? (data.giftMessage ?? null) : null,
       },
     });
   }
@@ -287,33 +312,49 @@ export const updateCartItem = async (
     throw new NotFoundError('Cart item not found');
   }
 
-  // Check stock availability
-  if (cartItem.variantId) {
-    const variant = await prisma.productVariant.findUnique({
-      where: { id: cartItem.variantId },
-    });
+  // Check stock availability (only when the quantity is changing)
+  if (data.quantity !== undefined) {
+    if (cartItem.variantId) {
+      const variant = await prisma.productVariant.findUnique({
+        where: { id: cartItem.variantId },
+      });
 
-    if (!variant) {
-      throw new NotFoundError('Product variant not found');
-    }
+      if (!variant) {
+        throw new NotFoundError('Product variant not found');
+      }
 
-    if (variant.stockQuantity < data.quantity) {
-      throw new BadRequestError(
-        `Insufficient stock. Only ${variant.stockQuantity} items available`,
-      );
-    }
-  } else {
-    if (cartItem.product.stockQuantity < data.quantity) {
-      throw new BadRequestError(
-        `Insufficient stock. Only ${cartItem.product.stockQuantity} items available`,
-      );
+      if (variant.stockQuantity < data.quantity) {
+        throw new BadRequestError(
+          `Insufficient stock. Only ${variant.stockQuantity} items available`,
+        );
+      }
+    } else {
+      if (cartItem.product.stockQuantity < data.quantity) {
+        throw new BadRequestError(
+          `Insufficient stock. Only ${cartItem.product.stockQuantity} items available`,
+        );
+      }
     }
   }
 
-  // Update quantity
+  const updates: Prisma.CartItemUpdateInput = {};
+  if (data.quantity !== undefined) updates.quantity = data.quantity;
+
+  // Gift wrap (spec 047): one wrap per line. Turning it off also clears the message.
+  if (data.giftWrap === true) {
+    assertGiftWrapAllowed(await getGiftWrapContext(), cartItem.product);
+    updates.giftWrap = true;
+    if (data.giftMessage !== undefined) updates.giftMessage = data.giftMessage;
+  } else if (data.giftWrap === false) {
+    updates.giftWrap = false;
+    updates.giftMessage = null;
+  } else if (data.giftMessage !== undefined && cartItem.giftWrap) {
+    updates.giftMessage = data.giftMessage;
+  }
+
   await prisma.cartItem.update({
     where: { id: cartItemId },
-    data: { quantity: data.quantity },
+    data: updates,
   });
 
   // Return updated cart

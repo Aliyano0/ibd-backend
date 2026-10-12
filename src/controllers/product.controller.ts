@@ -6,6 +6,7 @@ import {
 } from '@services/product.service.optimized.js';
 import { sendSuccess, sendCreated } from '@utils/response.js';
 import { getStringParam } from '@utils/request.js';
+import { isAdminRequest, isStaffRequest } from '@utils/admin-request.js';
 import { NotFoundError } from '@utils/errors.js';
 
 // ============================================
@@ -31,7 +32,7 @@ export const getCategories = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const result = await productService.getCategories(req.query as any);
+    const result = await productService.getCategories(req.query as any, isAdminRequest(req));
     sendSuccess(res, result);
   } catch (error) {
     next(error);
@@ -45,7 +46,7 @@ export const getCategoryById = async (
 ): Promise<void> => {
   try {
     const id = getStringParam(req.params.id, 'category ID');
-    const category = await productService.getCategoryById(id);
+    const category = await productService.getCategoryById(id, isAdminRequest(req));
     sendSuccess(res, category);
   } catch (error) {
     next(error);
@@ -59,7 +60,7 @@ export const getCategoryBySlug = async (
 ): Promise<void> => {
   try {
     const slug = getStringParam(req.params.slug, 'category slug');
-    const category = await productService.getCategoryBySlug(slug);
+    const category = await productService.getCategoryBySlug(slug, isAdminRequest(req));
     sendSuccess(res, category);
   } catch (error) {
     next(error);
@@ -117,7 +118,15 @@ export const getProducts = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const result = await getProductsOptimized(req.query as any);
+    // `includeInactive` lists soft-deleted products, so only an authenticated admin may use it. For
+    // everyone else it is dropped before the query is built (and before the cache key is computed),
+    // so a visitor can neither see those products nor fill a cache entry with them.
+    const query: Record<string, unknown> = { ...req.query };
+    if (!isStaffRequest(req)) {
+      delete query.includeInactive;
+    }
+
+    const result = await getProductsOptimized(query as any);
     sendSuccess(res, result);
   } catch (error) {
     next(error);
@@ -131,7 +140,7 @@ export const getProductById = async (
 ): Promise<void> => {
   try {
     const id = getStringParam(req.params.id, 'product ID');
-    const product = await productService.getProductById(id);
+    const product = await productService.getProductById(id, isStaffRequest(req));
     sendSuccess(res, product);
   } catch (error) {
     next(error);
@@ -145,9 +154,10 @@ export const getProductBySlug = async (
 ): Promise<void> => {
   try {
     const slug = getStringParam(req.params.slug, 'product slug');
-    const product = await getProductBySlugOptimized(slug);
+    const product = (await getProductBySlugOptimized(slug)) as { isActive?: boolean } | null;
 
-    if (!product) {
+    // The slug lookup is cached and includes `isActive`; hide a deleted product from everyone but admins.
+    if (!product || (!product.isActive && !isStaffRequest(req))) {
       throw new NotFoundError('Product not found');
     }
 
@@ -212,7 +222,11 @@ export const getVariantsByProduct = async (
     const isActiveParam = req.query.isActive;
     const isActive =
       isActiveParam === 'true' ? true : isActiveParam === 'false' ? false : undefined;
-    const variants = await productService.getVariantsByProduct(productId, isActive);
+    const variants = await productService.getVariantsByProduct(
+      productId,
+      isActive,
+      isAdminRequest(req),
+    );
     // Wrap in { variants } to match the API contract: { success, data: { variants: [...] } }
     sendSuccess(res, { variants });
   } catch (error) {
@@ -286,7 +300,7 @@ export const getVariantImages = async (
 ): Promise<void> => {
   try {
     const variantId = getStringParam(req.params.variantId, 'variant ID');
-    const images = await productService.getVariantImages(variantId);
+    const images = await productService.getVariantImages(variantId, isAdminRequest(req));
     sendSuccess(res, images);
   } catch (error) {
     next(error);
@@ -409,7 +423,7 @@ export const getProductImages = async (
 ): Promise<void> => {
   try {
     const productId = getStringParam(req.params.productId, 'product ID');
-    const images = await productService.getProductImages(productId);
+    const images = await productService.getProductImages(productId, isAdminRequest(req));
     sendSuccess(res, images);
   } catch (error) {
     next(error);
@@ -468,7 +482,7 @@ export const getSpecifications = async (
 ): Promise<void> => {
   try {
     const productId = getStringParam(req.params.productId, 'product ID');
-    const specifications = await productService.getSpecifications(productId);
+    const specifications = await productService.getSpecifications(productId, isAdminRequest(req));
     sendSuccess(res, specifications);
   } catch (error) {
     next(error);
@@ -590,7 +604,12 @@ export const getProductsByCategory = async (
     const categoryId = getStringParam(req.params.id, 'category ID');
     const page = parseInt(req.query.page as string) || 1;
     const limit = parseInt(req.query.limit as string) || 20;
-    const result = await productService.getProductsByCategory(categoryId, page, limit);
+    const result = await productService.getProductsByCategory(
+      categoryId,
+      page,
+      limit,
+      isAdminRequest(req),
+    );
     sendSuccess(res, result);
   } catch (error) {
     next(error);
@@ -606,7 +625,12 @@ export const getProductsByCategorySlug = async (
     const slug = getStringParam(req.params.slug, 'category slug');
     const page = parseInt(req.query.page as string) || 1;
     const limit = parseInt(req.query.limit as string) || 20;
-    const result = await productService.getProductsByCategorySlug(slug, page, limit);
+    const result = await productService.getProductsByCategorySlug(
+      slug,
+      page,
+      limit,
+      isAdminRequest(req),
+    );
     sendSuccess(res, result);
   } catch (error) {
     next(error);
@@ -695,7 +719,8 @@ export const deleteProductImageWithCloudinary = async (
 
     // Get image details to extract publicId
     if (productId) {
-      const images = await productService.getProductImages(productId);
+      // Admin-only route (it deletes), so hidden products must still be reachable here.
+      const images = await productService.getProductImages(productId, true);
       const imageToDelete = images.find((img) => img.id === id);
 
       if (imageToDelete) {
@@ -729,7 +754,7 @@ export const checkStock = async (
 ): Promise<void> => {
   try {
     const id = getStringParam(req.params.id, 'product ID');
-    const product = await productService.getProductById(id);
+    const product = await productService.getProductById(id, isStaffRequest(req));
 
     if (!product) {
       throw new NotFoundError('Product not found');

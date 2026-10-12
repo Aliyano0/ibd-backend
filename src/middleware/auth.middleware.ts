@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from 'express';
 import { UnauthorizedError, ForbiddenError } from '@utils/errors.js';
 import { verifyAccessToken } from '@config/jwt.js';
 import type { UserRole } from '@/src/types/common.types.js';
+import { STAFF_ROLES } from '@utils/constants.js';
 
 /**
  * Authentication middleware
@@ -84,6 +85,25 @@ export const optionalAuthenticate = async (
     // Silently fail for optional auth
     next();
   }
+};
+
+/**
+ * Staff authorization middleware (spec 048)
+ * Requires an authenticated ADMIN or MODERATOR. Use it only on routes a moderator is meant to reach
+ * (dashboard, orders, payment verification); everything else stays on `requireAdmin`.
+ */
+export const requireStaff = (req: Request, _res: Response, next: NextFunction): void => {
+  if (!req.user) {
+    next(new UnauthorizedError('Authentication required'));
+    return;
+  }
+
+  if (!STAFF_ROLES.includes(req.user.role)) {
+    next(new ForbiddenError('Staff access required'));
+    return;
+  }
+
+  next();
 };
 
 /**

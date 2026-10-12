@@ -1,5 +1,22 @@
 import { z } from 'zod';
 
+/**
+ * A category photo must live on our own Cloudinary account (spec 045 Part B). Pinning the host stops
+ * the admin form being used to point storefront images at arbitrary third-party URLs.
+ */
+const cloudinaryImageUrl = z
+  .string()
+  .url('Image must be a valid URL')
+  .max(500)
+  .refine(
+    (u) => {
+      const cloud = process.env.CLOUDINARY_CLOUD_NAME;
+      const prefix = cloud ? `https://res.cloudinary.com/${cloud}/` : 'https://res.cloudinary.com/';
+      return u.startsWith(prefix);
+    },
+    'Image must be hosted on our Cloudinary account',
+  );
+
 // Category Validators
 export const createCategorySchema = z.object({
   name: z.string().min(2, 'Category name must be at least 2 characters'),
@@ -8,6 +25,7 @@ export const createCategorySchema = z.object({
     .min(2)
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Slug must be lowercase with hyphens only'),
   description: z.string().optional(),
+  imageUrl: cloudinaryImageUrl.nullable().optional(),
   parentId: z.string().optional(),
   displayOrder: z.number().int().min(0).default(0),
   isActive: z.boolean().default(true),
@@ -21,6 +39,7 @@ export const updateCategorySchema = z.object({
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
     .optional(),
   description: z.string().optional(),
+  imageUrl: cloudinaryImageUrl.nullable().optional(),
   parentId: z.string().nullable().optional(),
   displayOrder: z.number().int().min(0).optional(),
   isActive: z.boolean().optional(),
@@ -46,6 +65,8 @@ export const createProductSchema = z.object({
   isNewArrival: z.boolean().default(false),
   locallyManufactured: z.boolean().default(false),
   isActive: z.boolean().default(true),
+  // Can customers add gift wrap to this product? (spec 047)
+  giftWrapAvailable: z.boolean().default(true),
 });
 
 export const updateProductSchema = z.object({
@@ -68,6 +89,7 @@ export const updateProductSchema = z.object({
   isNewArrival: z.boolean().optional(),
   locallyManufactured: z.boolean().optional(),
   isActive: z.boolean().optional(),
+  giftWrapAvailable: z.boolean().optional(),
 });
 
 // Product Variant Attribute Schema

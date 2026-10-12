@@ -2,6 +2,8 @@ import type { Request, Response, NextFunction } from 'express';
 import * as orderService from '@services/order.service.js';
 import { sendSuccess, sendCreated } from '@utils/response.js';
 import { getStringParam } from '@utils/request.js';
+import { isStaffRequest } from '@utils/admin-request.js';
+import { ForbiddenError } from '@utils/errors.js';
 import { orderQuerySchema } from '@validators/order.validator.js';
 import logger from '@utils/logger.js';
 
@@ -96,7 +98,8 @@ export const getOrderById = async (
   try {
     const orderId = getStringParam(req.params.orderId, 'order ID');
     const userId = req.user!.id;
-    const isAdmin = req.user!.role === 'ADMIN';
+    // Staff (admin or moderator) may open any customer's order (spec 048)
+    const isAdmin = isStaffRequest(req);
     const order = await orderService.getOrderById(orderId, userId, isAdmin);
     sendSuccess(res, order);
   } catch (error) {
@@ -114,8 +117,30 @@ export const updateOrderStatus = async (
 ): Promise<void> => {
   try {
     const orderId = getStringParam(req.params.orderId, 'order ID');
+    // Refunds are an admin decision (spec 048): a moderator can confirm, ship, deliver or cancel, not refund.
+    if (req.body.status === 'REFUNDED' && req.user?.role !== 'ADMIN') {
+      throw new ForbiddenError('Only an admin can mark an order as refunded');
+    }
     const order = await orderService.updateOrderStatus(orderId, req.body);
     sendSuccess(res, order, 'Order status updated successfully');
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Mark a gift-wrapped line as wrapped / not wrapped (admin only — spec 047).
+ */
+export const setOrderItemWrapped = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const orderId = getStringParam(req.params.orderId, 'order ID');
+    const itemId = getStringParam(req.params.itemId, 'item ID');
+    const item = await orderService.setOrderItemWrapped(orderId, itemId, Boolean(req.body.wrapped));
+    sendSuccess(res, item, 'Gift wrap status updated');
   } catch (error) {
     next(error);
   }
@@ -131,6 +156,9 @@ export const updateOrderPaymentStatus = async (
 ): Promise<void> => {
   try {
     const orderId = getStringParam(req.params.orderId, 'order ID');
+    if (req.body.paymentStatus === 'REFUNDED' && req.user?.role !== 'ADMIN') {
+      throw new ForbiddenError('Only an admin can mark a payment as refunded');
+    }
     const order = await orderService.updateOrderPaymentStatus(orderId, req.body);
     sendSuccess(res, order, 'Payment status updated successfully');
   } catch (error) {
@@ -149,7 +177,7 @@ export const cancelOrder = async (
   try {
     const orderId = getStringParam(req.params.orderId, 'order ID');
     const userId = req.user!.id;
-    const isAdmin = req.user!.role === 'ADMIN';
+    const isAdmin = isStaffRequest(req);
     const order = await orderService.cancelOrder(orderId, userId, req.body, isAdmin);
     sendSuccess(res, order, 'Order cancelled successfully');
   } catch (error) {

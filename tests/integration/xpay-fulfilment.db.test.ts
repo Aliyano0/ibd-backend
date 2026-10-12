@@ -39,6 +39,7 @@ import {
   type XPayWebhookPayload,
 } from '@services/xpay.service.js';
 import { announceSkippedDbSuite, dbTestsAvailable, describeDb } from '../helpers/db-availability.js';
+import { generateDisplayNumber } from '@utils/order-number.js';
 
 // Spec 041 §10 (gaps G-1 + G-2): the paid and amount-mismatch transitions now also
 // send notifications, detached so they cannot delay the webhook response.
@@ -106,6 +107,7 @@ const createXPayOrder = async (options: {
 
   const order = await prisma.order.create({
     data: {
+      displayNumber: generateDisplayNumber(),
       orderNumber: `${ORDER_PREFIX}${attemptCounter}`,
       status: orderStatus,
       paymentStatus,

@@ -204,10 +204,20 @@ export const createAddress = async (
     });
   }
 
+  // Name every field. This used to be `{ userId, ...data }`, so an extra `userId` in the request
+  // body replaced the caller's own id and planted an address in someone else's account.
   const address = await prisma.address.create({
     data: {
       userId,
-      ...data,
+      fullName: data.fullName,
+      phoneNumber: data.phoneNumber,
+      addressLine1: data.addressLine1,
+      addressLine2: data.addressLine2 ?? null,
+      city: data.city,
+      state: data.state,
+      postalCode: data.postalCode,
+      country: data.country,
+      isDefault: data.isDefault ?? false,
     },
   });
 

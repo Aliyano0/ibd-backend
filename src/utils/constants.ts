@@ -89,7 +89,11 @@ export const ERROR_CODES = {
 export const USER_ROLES = {
   USER: 'USER',
   ADMIN: 'ADMIN',
+  MODERATOR: 'MODERATOR',
 } as const;
+
+/** Roles that may enter the admin area (spec 048). Narrower rights are enforced per route. */
+export const STAFF_ROLES: readonly string[] = [USER_ROLES.ADMIN, USER_ROLES.MODERATOR];
 
 export const ORDER_STATUS = {
   PENDING: 'PENDING',

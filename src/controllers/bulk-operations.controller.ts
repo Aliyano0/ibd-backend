@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import { prisma } from '@config/database.js';
 import { sendSuccess, sendError } from '@utils/response.js';
+import { isAdminRequest } from '@utils/admin-request.js';
 import { HTTP_STATUS, ERROR_CODES } from '@utils/constants.js';
 import type {
   BulkCreateVariantsData,
@@ -212,15 +213,21 @@ export const bulkDeleteVariants = async (
  * GET /api/v1/admin/categories/tree-view
  */
 export const getCategoryTreeView = async (
-  _req: Request,
+  req: Request,
   res: Response,
   next: NextFunction
 ): Promise<void> => {
   try {
+    // Hidden categories are for admins who ask for them (`?includeInactive=true` with an admin token);
+    // visitors only ever get active top-level categories and active children.
+    const includeInactive = isAdminRequest(req) && req.query.includeInactive === 'true';
+    const activeOnly = includeInactive ? {} : { isActive: true };
+
     const categories = await prisma.category.findMany({
-      where: { parentId: null },
+      where: { parentId: null, ...activeOnly },
       include: {
         children: {
+          where: activeOnly,
           orderBy: { displayOrder: 'asc' },
           include: {
             _count: {

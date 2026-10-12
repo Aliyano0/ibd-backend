@@ -9,6 +9,11 @@ export const dashboardStatsQuerySchema = z.object({
 
 export type DashboardStatsQuery = z.infer<typeof dashboardStatsQuerySchema>;
 
+// Dashboard overview (spec 048): trend length in days
+export const dashboardOverviewQuerySchema = z.object({
+  days: z.enum(['7', '30']).optional().default('7'),
+});
+
 // Reports query parameters
 export const reportsQuerySchema = z.object({
   type: z.enum(['sales', 'inventory', 'customers']),
@@ -25,7 +30,7 @@ export const userListQuerySchema = z.object({
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(20),
   search: z.string().optional(),
-  role: z.enum(['USER', 'ADMIN']).optional(),
+  role: z.enum(['USER', 'ADMIN', 'MODERATOR']).optional(),
   isActive: z.coerce.boolean().optional(),
   sortBy: z.string().optional().default('createdAt'),
   sortOrder: z.enum(['asc', 'desc']).optional().default('desc'),
@@ -35,7 +40,7 @@ export type UserListQuery = z.infer<typeof userListQuerySchema>;
 
 // Update user role
 export const updateUserRoleSchema = z.object({
-  role: z.enum(['USER', 'ADMIN']),
+  role: z.enum(['USER', 'ADMIN', 'MODERATOR']),
 });
 
 export type UpdateUserRoleData = z.infer<typeof updateUserRoleSchema>;

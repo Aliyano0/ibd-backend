@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { giftMessageSchema } from '@utils/gift-wrap.js';
 
 // ═══════════════════════════════════════════════════════════════
 // Bank/Wallet Transfer Payment Validators (Spec 023)
@@ -102,6 +103,9 @@ export const createDraftOrderSchema = z
           productId: z.string().min(1, 'Product ID is required'),
           variantId: z.string().optional(),
           quantity: z.number().int().positive('Quantity must be positive'),
+          // Gift wrap choice (spec 047) — re-checked against the current switch and fee on resume
+          giftWrap: z.boolean().optional(),
+          giftMessage: giftMessageSchema,
         }),
       )
       .min(1, 'At least one item is required'),

@@ -13,6 +13,7 @@ import {
   sendPaymentRejectedEmail,
 } from './email.service.js';
 import { getSignedReceiptUrl } from './receipt-url.service.js';
+import { emailGiftWrap } from '@services/gift-wrap.service.js';
 
 // ============================================
 // ADMIN PAYMENT VERIFICATION SERVICES (Spec 023)
@@ -107,6 +108,7 @@ export const getPendingVerifications = async (query: PendingVerificationQueryDat
     orders: orders.map((order) => ({
       id: order.id,
       orderNumber: order.orderNumber,
+      displayNumber: order.displayNumber,
       customer: {
         id: order.user?.id ?? null,
         fullName: getCustomerName(order),
@@ -237,6 +239,7 @@ export const verifyPayment = async (
               quantity: item.quantity,
               unitPrice: Number(item.unitPrice),
               totalPrice: Number(item.totalPrice),
+              giftWrap: emailGiftWrap(item),
             })),
             subtotal: Number(fullOrder.subtotal),
             shippingCost: Number(fullOrder.shippingCost),
@@ -255,6 +258,7 @@ export const verifyPayment = async (
           await sendAdminOrderNotification({
             orderId: fullOrder.id,
             orderNumber: fullOrder.orderNumber,
+            displayNumber: fullOrder.displayNumber,
             orderDate: fullOrder.createdAt.toLocaleDateString('en-US', {
               year: 'numeric',
               month: 'long',
@@ -285,9 +289,11 @@ export const verifyPayment = async (
                 totalPrice: Number(item.totalPrice),
                 variantName: item.variantName,
                 variantAttributes,
+                giftWrap: emailGiftWrap(item),
               };
             }),
             subtotal: Number(fullOrder.subtotal),
+            giftWrapTotal: Number(fullOrder.giftWrapTotal),
             total: Number(fullOrder.total),
             paymentMethod: fullOrder.paymentMethod,
             shippingAddress: {
@@ -381,6 +387,7 @@ export const getVerificationHistory = async (query: VerificationHistoryQueryData
       paymentId: payment.id,
       orderId: payment.orderId,
       orderNumber: payment.order.orderNumber,
+      displayNumber: payment.order.displayNumber,
       customer: {
         id: payment.order.user?.id ?? null,
         fullName: getCustomerName(payment.order),

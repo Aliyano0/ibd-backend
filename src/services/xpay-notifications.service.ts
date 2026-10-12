@@ -38,6 +38,7 @@ const loadNotifiableOrder = (orderId: string) =>
     select: {
       id: true,
       orderNumber: true,
+      displayNumber: true,
       userId: true,
       guestEmail: true,
       shippingAddress: true,
@@ -73,7 +74,7 @@ export const notifyPaymentFailed = async (params: { orderId: string }): Promise<
     }
 
     await sendXPayPaymentFailedEmail(
-      { orderNumber: order.orderNumber, userId: order.userId },
+      { orderNumber: order.orderNumber, displayNumber: order.displayNumber, userId: order.userId },
       { customerEmail: recipient.email, customerName: recipient.name },
     );
 
@@ -120,7 +121,7 @@ export const notifyOrderAbandoned = async (params: { orderId: string }): Promise
     }
 
     await sendXPayPaymentExpiredEmail(
-      { orderNumber: order.orderNumber, userId: order.userId },
+      { orderNumber: order.orderNumber, displayNumber: order.displayNumber, userId: order.userId },
       { customerEmail: recipient.email, customerName: recipient.name },
     );
 
@@ -169,6 +170,7 @@ export const notifyAmountMismatch = async (params: {
     await sendXPayAmountMismatchAlertEmail({
       orderId: order.id,
       orderNumber: order.orderNumber,
+      displayNumber: order.displayNumber,
       reference: params.reference,
       paymentIntentId: params.paymentIntentId,
       reportedAmount: params.reportedAmount,

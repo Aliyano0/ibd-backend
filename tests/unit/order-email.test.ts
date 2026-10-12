@@ -80,8 +80,22 @@ describe('buildOrderReceiptData (spec 041 §10)', () => {
         totalPrice: 1000,
         variantName: 'Paperback',
         variantAttributes: { format: 'Paperback', language: 'English' },
+        giftWrap: null,
       },
     ]);
+    expect(data.giftWrapTotal).toBe(0);
+  });
+
+  it('carries a gift-wrapped line with its fee and message, and the wrap total (spec 047)', () => {
+    const data = buildOrderReceiptData(
+      makeOrder({
+        giftWrapTotal: '200.00',
+        items: [{ ...makeOrder().items[0]!, giftWrap: true, giftWrapFee: '200.00', giftMessage: 'Happy birthday!' }],
+      }),
+      identity,
+    );
+    expect(data.items[0]!.giftWrap).toEqual({ fee: 200, message: 'Happy birthday!' });
+    expect(data.giftWrapTotal).toBe(200);
   });
 
   it('accepts an already-parsed address as well as the stored string', () => {

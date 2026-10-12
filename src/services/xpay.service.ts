@@ -144,6 +144,8 @@ export interface XPayCreateIntentResult {
 export interface XPayPaymentStatusView {
   orderId: string;
   orderNumber: string;
+  /** Short customer-facing number (spec 046); `orderNumber` stays the long secret reference. */
+  displayNumber: string | null;
   orderStatus: string;
   paymentStatus: string;
   piStatus: string | null;
@@ -1141,6 +1143,7 @@ const buildStatusView = (
   order: {
     id: string;
     orderNumber: string;
+    displayNumber?: string | null;
     status: string;
     paymentStatus: string;
   },
@@ -1195,6 +1198,7 @@ const buildStatusView = (
   return {
     orderId: order.id,
     orderNumber: order.orderNumber,
+    displayNumber: order.displayNumber ?? null,
     orderStatus: order.status,
     paymentStatus: order.paymentStatus,
     piStatus,

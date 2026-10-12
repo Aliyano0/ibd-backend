@@ -181,6 +181,7 @@ export const createCategory = async (data: CreateCategoryData) => {
       name: data.name,
       slug: data.slug,
       description: data.description || null,
+      imageUrl: data.imageUrl || null,
       parentId: data.parentId || null,
       displayOrder: data.displayOrder,
       isActive: data.isActive,
@@ -205,7 +206,11 @@ export const createCategory = async (data: CreateCategoryData) => {
   return category;
 };
 
-export const getCategories = async (query: CategoryQuery) => {
+/**
+ * `includeInactive` is for admins only (the controller decides); by default hidden categories are never
+ * listed, whatever `?isActive=` says.
+ */
+export const getCategories = async (query: CategoryQuery, includeInactive = false) => {
   const page = parseInt(query.page) || 1;
   const limit = parseInt(query.limit) || 10;
   const skip = (page - 1) * limit;
@@ -216,7 +221,9 @@ export const getCategories = async (query: CategoryQuery) => {
     where.parentId = query.parentId;
   }
 
-  if (query.isActive !== undefined) {
+  if (!includeInactive) {
+    where.isActive = true;
+  } else if (query.isActive !== undefined) {
     where.isActive = query.isActive === 'true';
   }
 
@@ -256,7 +263,7 @@ export const getCategories = async (query: CategoryQuery) => {
   };
 };
 
-export const getCategoryById = async (id: string) => {
+export const getCategoryById = async (id: string, includeInactive = false) => {
   const category = await prisma.category.findUnique({
     where: { id },
     include: {
@@ -268,6 +275,8 @@ export const getCategoryById = async (id: string) => {
         },
       },
       children: {
+        // A visitor must not learn about hidden sub-categories either.
+        where: includeInactive ? {} : { isActive: true },
         select: {
           id: true,
           name: true,
@@ -283,14 +292,15 @@ export const getCategoryById = async (id: string) => {
     },
   });
 
-  if (!category) {
+  // A hidden category looks exactly like one that does not exist.
+  if (!category || (!category.isActive && !includeInactive)) {
     throw new NotFoundError('Category not found');
   }
 
   return category;
 };
 
-export const getCategoryBySlug = async (slug: string) => {
+export const getCategoryBySlug = async (slug: string, includeInactive = false) => {
   const category = await prisma.category.findUnique({
     where: { slug },
     include: {
@@ -302,6 +312,8 @@ export const getCategoryBySlug = async (slug: string) => {
         },
       },
       children: {
+        // A visitor must not learn about hidden sub-categories either.
+        where: includeInactive ? {} : { isActive: true },
         select: {
           id: true,
           name: true,
@@ -317,7 +329,8 @@ export const getCategoryBySlug = async (slug: string) => {
     },
   });
 
-  if (!category) {
+  // A hidden category looks exactly like one that does not exist.
+  if (!category || (!category.isActive && !includeInactive)) {
     throw new NotFoundError('Category not found');
   }
 
@@ -363,6 +376,7 @@ export const updateCategory = async (id: string, data: UpdateCategoryData) => {
   if (data.name !== undefined) updateData.name = data.name;
   if (data.slug !== undefined) updateData.slug = data.slug;
   if (data.description !== undefined) updateData.description = data.description;
+  if (data.imageUrl !== undefined) updateData.imageUrl = data.imageUrl; // null clears the photo
   if (data.parentId !== undefined) {
     updateData.parent = data.parentId ? { connect: { id: data.parentId } } : { disconnect: true };
   }
@@ -480,6 +494,7 @@ export const createProduct = async (data: CreateProductData) => {
       isFeatured: data.isFeatured,
       isNewArrival: data.isNewArrival,
       locallyManufactured: data.locallyManufactured,
+      giftWrapAvailable: data.giftWrapAvailable,
       isActive: data.isActive,
       categories: {
         create: data.categoryIds.map((categoryId) => ({
@@ -657,7 +672,7 @@ export const getProducts = async (query: ProductQuery) => {
   };
 };
 
-export const getProductById = async (id: string) => {
+export const getProductById = async (id: string, includeInactive = false) => {
   const product = await prisma.product.findUnique({
     where: { id },
     include: {
@@ -684,7 +699,8 @@ export const getProductById = async (id: string) => {
     },
   });
 
-  if (!product) {
+  // A hidden (soft-deleted) product looks exactly like one that does not exist.
+  if (!product || (!product.isActive && !includeInactive)) {
     throw new NotFoundError('Product not found');
   }
 
@@ -784,6 +800,7 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
   if (data.isFeatured !== undefined) updateData.isFeatured = data.isFeatured;
   if (data.isNewArrival !== undefined) updateData.isNewArrival = data.isNewArrival;
   if (data.locallyManufactured !== undefined) updateData.locallyManufactured = data.locallyManufactured;
+  if (data.giftWrapAvailable !== undefined) updateData.giftWrapAvailable = data.giftWrapAvailable;
   if (data.isActive !== undefined) updateData.isActive = data.isActive;
 
   // Handle category updates if provided
@@ -920,19 +937,24 @@ export const createVariant = async (data: CreateVariantData) => {
   return variant;
 };
 
-export const getVariantsByProduct = async (productId: string, isActive?: boolean) => {
+export const getVariantsByProduct = async (
+  productId: string,
+  isActive?: boolean,
+  includeInactive = false,
+) => {
   const product = await prisma.product.findUnique({
     where: { id: productId },
   });
 
-  if (!product) {
+  if (!product || (!product.isActive && !includeInactive)) {
     throw new NotFoundError('Product not found');
   }
 
   const variants = await prisma.productVariant.findMany({
     where: {
       productId,
-      ...(isActive !== undefined ? { isActive } : {}),
+      // Visitors only ever get active variants; `?isActive=` is honoured for admins.
+      ...(!includeInactive ? { isActive: true } : isActive !== undefined ? { isActive } : {}),
     },
     orderBy: { createdAt: 'asc' },
   });
@@ -1136,12 +1158,13 @@ export const addVariantImage = async (data: AddVariantImageData) => {
   return image;
 };
 
-export const getVariantImages = async (variantId: string) => {
+export const getVariantImages = async (variantId: string, includeInactive = false) => {
   const variant = await prisma.productVariant.findUnique({
     where: { id: variantId },
+    include: { product: { select: { isActive: true } } },
   });
 
-  if (!variant) {
+  if (!variant || (!includeInactive && (!variant.isActive || !variant.product.isActive))) {
     throw new NotFoundError('Variant not found');
   }
 
@@ -1211,12 +1234,12 @@ export const addProductImage = async (data: AddProductImageData) => {
   return image;
 };
 
-export const getProductImages = async (productId: string) => {
+export const getProductImages = async (productId: string, includeInactive = false) => {
   const product = await prisma.product.findUnique({
     where: { id: productId },
   });
 
-  if (!product) {
+  if (!product || (!product.isActive && !includeInactive)) {
     throw new NotFoundError('Product not found');
   }
 
@@ -1285,12 +1308,12 @@ export const addSpecification = async (data: AddSpecificationData) => {
   return specification;
 };
 
-export const getSpecifications = async (productId: string) => {
+export const getSpecifications = async (productId: string, includeInactive = false) => {
   const product = await prisma.product.findUnique({
     where: { id: productId },
   });
 
-  if (!product) {
+  if (!product || (!product.isActive && !includeInactive)) {
     throw new NotFoundError('Product not found');
   }
 
@@ -1538,7 +1561,8 @@ export const getLocallyManufacturedProducts = async (limit: number = 10) => {
 export const getProductsByCategory = async (
   categoryId: string,
   page: number = 1,
-  limit: number = 20
+  limit: number = 20,
+  includeInactive = false
 ) => {
   const skip = (page - 1) * limit;
 
@@ -1546,10 +1570,12 @@ export const getProductsByCategory = async (
   // matches products tagged with its children
   const found = await prisma.category.findUnique({
     where: { id: categoryId },
-    include: { children: { select: { id: true } } },
+    include: {
+      children: { where: includeInactive ? {} : { isActive: true }, select: { id: true } },
+    },
   });
 
-  if (!found) {
+  if (!found || (!found.isActive && !includeInactive)) {
     throw new NotFoundError('Category not found');
   }
 
@@ -1628,7 +1654,8 @@ export const getProductsByCategory = async (
 export const getProductsByCategorySlug = async (
   categorySlug: string,
   page: number = 1,
-  limit: number = 20
+  limit: number = 20,
+  includeInactive = false
 ) => {
   const skip = (page - 1) * limit;
 
@@ -1636,10 +1663,12 @@ export const getProductsByCategorySlug = async (
   // matches products tagged with its children
   const found = await prisma.category.findUnique({
     where: { slug: categorySlug },
-    include: { children: { select: { id: true } } },
+    include: {
+      children: { where: includeInactive ? {} : { isActive: true }, select: { id: true } },
+    },
   });
 
-  if (!found) {
+  if (!found || (!found.isActive && !includeInactive)) {
     throw new NotFoundError('Category not found');
   }
 

@@ -360,6 +360,7 @@ export const getPromoCodeStats = async (id: string) => {
         select: {
           id: true,
           orderNumber: true,
+          displayNumber: true,
           discountAmount: true,
           total: true,
           createdAt: true,
@@ -406,6 +407,7 @@ export const getPromoCodeStats = async (id: string) => {
     },
     recentOrders: promoCode.orders.map(order => ({
       orderNumber: order.orderNumber,
+      displayNumber: order.displayNumber,
       discountAmount: Number(order.discountAmount),
       total: Number(order.total),
       createdAt: order.createdAt,

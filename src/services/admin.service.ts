@@ -418,6 +418,17 @@ export const updateUserRole = async (userId: string, data: UpdateUserRoleData) =
     throw new NotFoundError('User not found');
   }
 
+  // Never leave the shop without an active admin: demoting the last one would lock everyone out of Users,
+  // Features and Shipping with no way back except the database (spec 048).
+  if (user.role === 'ADMIN' && data.role !== 'ADMIN') {
+    const otherActiveAdmins = await prisma.user.count({
+      where: { role: 'ADMIN', isActive: true, id: { not: userId } },
+    });
+    if (otherActiveAdmins < 1) {
+      throw new ForbiddenError('Cannot change the role of the last active admin');
+    }
+  }
+
   // Update user role
   const updatedUser = await prisma.user.update({
     where: { id: userId },
@@ -580,6 +591,7 @@ export const generateSalesReport = async (query: ReportsQuery) => {
     orders: orders.map((order) => ({
       id: order.id,
       orderNumber: order.orderNumber,
+      displayNumber: order.displayNumber,
       status: order.status,
       paymentMethod: order.paymentMethod,
       totalAmount: Number(order.total),

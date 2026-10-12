@@ -21,6 +21,9 @@ import {
 import { validatePromoCode } from "./promoCode.service.js";
 import { buildOrderReceiptData } from "./order-email.service.js";
 import logger from "@utils/logger.js";
+import { generateUniqueDisplayNumber, normalizeDisplayNumber } from "@utils/order-number.js";
+import { cleanGiftMessage, WRAP_TODO_ORDER_STATUSES, wrapTodoItemWhere } from "@utils/gift-wrap.js";
+import { assertGiftWrapAllowed, emailGiftWrap, feeForLine, getGiftWrapContext, isWrapStillAllowed } from "@services/gift-wrap.service.js";
 import { cloudinary } from "@config/cloudinary.js";
 import { verifyReceiptToken } from "./receipt-token.service.js";
 import {
@@ -56,6 +59,13 @@ const ORDER_PAYMENT_SELECT: Prisma.PaymentSelect = {
 /**
  * Create order from user's cart (authenticated) or request body (guest)
  */
+
+/**
+ * Addresses are stored as a JSON *string* by `createOrder`, but a row written some other way (fixtures, scripts)
+ * can hold a JSON object. Accept both, so one such row cannot make an entire order list answer 500.
+ */
+const parseAddress = (value: unknown): unknown => (typeof value === "string" ? JSON.parse(value) : value);
+
 export const createOrder = async (data: CreateOrderData, userId?: string) => {
   const isGuest = !userId;
 
@@ -81,8 +91,13 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
     sku: string;
     variantName: string | null;
     variantAttributes: Record<string, string> | null;
+    giftWrap: boolean;
+    giftWrapFee: number;
+    giftMessage: string | null;
   }> = [];
   let subtotal = 0;
+  // Gift wrap (spec 047): the switch and the fee come from the server's settings, never from the request
+  const wrapCtx = await getGiftWrapContext();
   let cartId: string | null = null;
 
   if (isGuest) {
@@ -142,6 +157,10 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
       const totalPrice = unitPrice * item.quantity;
       subtotal += totalPrice;
 
+      // A guest explicitly asked for wrap on this line: refuse clearly if it is not allowed
+      const wrapped = item.giftWrap === true;
+      if (wrapped) assertGiftWrapAllowed(wrapCtx, product);
+
       orderItems.push({
         productId: item.productId,
         variantId: item.variantId || null,
@@ -152,6 +171,9 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
         sku: variant ? variant.sku : product.sku,
         variantName,
         variantAttributes,
+        giftWrap: wrapped,
+        giftWrapFee: feeForLine(wrapCtx, wrapped),
+        giftMessage: wrapped ? cleanGiftMessage(item.giftMessage) : null,
       });
     }
   } else {
@@ -230,6 +252,9 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
       const totalPrice = unitPrice * item.quantity;
       subtotal += totalPrice;
 
+      // A choice stored in the cart only counts while the feature is on and the product allows it
+      const wrapped = isWrapStillAllowed(wrapCtx, item.product, item.giftWrap);
+
       orderItems.push({
         productId: item.productId,
         variantId: item.variantId,
@@ -240,6 +265,9 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
         sku: variant ? variant.sku : item.product.sku,
         variantName,
         variantAttributes,
+        giftWrap: wrapped,
+        giftWrapFee: feeForLine(wrapCtx, wrapped),
+        giftMessage: wrapped ? cleanGiftMessage(item.giftMessage) : null,
       });
     }
   }
@@ -355,9 +383,11 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
     }
   }
 
-  // Calculate final total
+  // Calculate final total. Gift wrap is its own amount: it is part of what the customer pays, but the promo discount
+  // and the free-delivery threshold above were worked out on goods only (owner decision, spec 047).
   const tax = 0;
-  const calculatedTotal = subtotal + shippingCost + tax - discountAmount;
+  const giftWrapTotal = orderItems.reduce((sum, item) => sum + item.giftWrapFee, 0);
+  const calculatedTotal = subtotal + shippingCost + tax - discountAmount + giftWrapTotal;
 
   // Verify expected total if provided (price mismatch detection)
   if (data.expectedTotal !== undefined) {
@@ -415,9 +445,18 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
       logger.info(`New user account created during checkout: ${newUser.id}`);
     }
 
+    // Short customer-facing number "IBD-QK418" (spec 046). Drawn here, before the insert, because a unique-violation
+    // inside a Postgres transaction would abort it; the unique index still guarantees no two orders share a code.
+    const { code: displayNumber, attempts: displayNumberAttempts } = await generateUniqueDisplayNumber(tx);
+    if (displayNumberAttempts > 5) {
+      // Needing many draws means the code space is filling up — time to lengthen the code (spec 046 §3).
+      logger.warn('[OrderNumber] Many collisions drawing an order number', { attempts: displayNumberAttempts });
+    }
+
     // Create order - COD orders are auto-confirmed, others pending
     const newOrder = await tx.order.create({
       data: {
+        displayNumber,
         userId: newUserId ?? null,
         guestEmail:
           isGuest && !data.createAccount ? (data.guestEmail ?? null) : null,
@@ -431,6 +470,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
         discountAmount,
         taxAmount: tax,
         total: calculatedTotal,
+        giftWrapTotal,
         promoCodeId: promoCodeId ?? null,
         shippingMethodId: shippingMethodId ?? null,
         shippingAddress: JSON.stringify(data.shippingAddress),
@@ -447,6 +487,9 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
             quantity: item.quantity,
             unitPrice: item.unitPrice,
             totalPrice: item.totalPrice,
+            giftWrap: item.giftWrap,
+            giftWrapFee: item.giftWrapFee,
+            giftMessage: item.giftMessage,
           })),
         },
       },
@@ -660,6 +703,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
           quantity: item.quantity,
           unitPrice: Number(item.unitPrice),
           totalPrice: Number(item.totalPrice),
+          giftWrap: emailGiftWrap(item),
         })),
       };
 
@@ -725,8 +769,8 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
   // Parse addresses back to objects for response
   return {
     ...order,
-    shippingAddress: JSON.parse(order.shippingAddress as string),
-    billingAddress: JSON.parse(order.billingAddress as string),
+    shippingAddress: parseAddress(order.shippingAddress),
+    billingAddress: parseAddress(order.billingAddress),
   };
 };
 
@@ -782,8 +826,8 @@ export const getUserOrders = async (userId: string, query: OrderQueryData) => {
   // Parse addresses
   const ordersWithParsedAddresses = orders.map((order) => ({
     ...order,
-    shippingAddress: JSON.parse(order.shippingAddress as string),
-    billingAddress: JSON.parse(order.billingAddress as string),
+    shippingAddress: parseAddress(order.shippingAddress),
+    billingAddress: parseAddress(order.billingAddress),
   }));
 
   return {
@@ -806,6 +850,7 @@ export const getAllOrders = async (query: OrderQueryData) => {
     limit = 10,
     status,
     userId,
+    giftWrap,
     startDate,
     endDate,
     sortBy = "createdAt",
@@ -823,6 +868,21 @@ export const getAllOrders = async (query: OrderQueryData) => {
 
   if (userId) {
     where.userId = userId;
+  }
+
+  if (giftWrap === "pending") {
+    // Same rule as the dashboard's "gift wraps to do" count; an explicit status filter still has to match
+    where.status = status
+      ? (WRAP_TODO_ORDER_STATUSES as readonly string[]).includes(status)
+        ? status
+        : { in: [] }
+      : { in: [...WRAP_TODO_ORDER_STATUSES] };
+    where.items = { some: { ...wrapTodoItemWhere } };
+  }
+
+  if (giftWrap === "any") {
+    // History: every order that was placed with gift wrap, wrapped or not, whatever its status
+    where.items = { some: { giftWrap: true } };
   }
 
   if (startDate || endDate) {
@@ -873,8 +933,8 @@ export const getAllOrders = async (query: OrderQueryData) => {
   // Parse addresses
   const ordersWithParsedAddresses = orders.map((order) => ({
     ...order,
-    shippingAddress: JSON.parse(order.shippingAddress as string),
-    billingAddress: JSON.parse(order.billingAddress as string),
+    shippingAddress: parseAddress(order.shippingAddress),
+    billingAddress: parseAddress(order.billingAddress),
   }));
 
   return {
@@ -939,8 +999,8 @@ export const getOrderById = async (
   // Parse addresses
   return {
     ...order,
-    shippingAddress: JSON.parse(order.shippingAddress as string),
-    billingAddress: JSON.parse(order.billingAddress as string),
+    shippingAddress: parseAddress(order.shippingAddress),
+    billingAddress: parseAddress(order.billingAddress),
   };
 };
 
@@ -1055,6 +1115,7 @@ export const updateOrderStatus = async (
               quantity: item.quantity,
               unitPrice: Number(item.unitPrice),
               totalPrice: Number(item.totalPrice),
+              giftWrap: emailGiftWrap(item),
             })),
             shippingAddress: shippingAddr,
             trackingNumber: updatedOrder.trackingNumber,
@@ -1241,15 +1302,47 @@ export const cancelOrder = async (
 };
 
 /**
+ * Staff mark a gift-wrapped line as wrapped, or undo it (admin only — spec 047).
+ * Once a line is wrapped it cannot be taken back, and cancelling the order no longer returns its wrap fee,
+ * so the timestamp is the record both rules rely on.
+ */
+export const setOrderItemWrapped = async (orderId: string, itemId: string, wrapped: boolean) => {
+  const item = await prisma.orderItem.findFirst({ where: { id: itemId, orderId } });
+  if (!item) {
+    throw new NotFoundError("Order item not found");
+  }
+  if (!item.giftWrap) {
+    throw new BadRequestError("This item was not ordered with gift wrap");
+  }
+  const updated = await prisma.orderItem.update({
+    where: { id: itemId },
+    data: { wrappedAt: wrapped ? new Date() : null },
+  });
+  logger.info("[GiftWrap] Item wrapped state changed", { orderId, itemId, wrapped });
+  return {
+    id: updated.id,
+    giftWrap: updated.giftWrap,
+    giftWrapFee: Number(updated.giftWrapFee),
+    giftMessage: updated.giftMessage,
+    wrappedAt: updated.wrappedAt,
+  };
+};
+
+/**
  * Track guest order by email and order number
  */
 export const trackGuestOrder = async (email: string, orderNumber: string) => {
+  // The customer types the short number from their email ("IBD-QK418", any case, with or without "IBD-" / "#");
+  // older orders and email deep links use the long reference. Either way the email must also match.
+  const shortNumber = normalizeDisplayNumber(orderNumber);
+  const reference = shortNumber ? { displayNumber: shortNumber } : { orderNumber: orderNumber.trim() };
+
   const order = await prisma.order.findFirst({
     where: {
-      orderNumber,
+      ...reference,
       OR: [
-        { guestEmail: email },
-        { user: { email } }, // Also allow tracking converted orders
+        { guestEmail: { equals: email.trim(), mode: "insensitive" } },
+        { user: { email: { equals: email.trim(), mode: "insensitive" } } }, // Also allow tracking converted orders
       ],
     },
     include: {
@@ -1279,6 +1372,7 @@ export const trackGuestOrder = async (email: string, orderNumber: string) => {
   return {
     id: order.id,
     orderNumber: order.orderNumber,
+    displayNumber: order.displayNumber,
     status: order.status,
     paymentMethod: order.paymentMethod,
     items: order.items.map((item) => ({
@@ -1288,10 +1382,14 @@ export const trackGuestOrder = async (email: string, orderNumber: string) => {
       quantity: item.quantity,
       unitPrice: Number(item.unitPrice),
       totalPrice: Number(item.totalPrice),
+      giftWrap: item.giftWrap,
+      giftWrapFee: Number(item.giftWrapFee),
+      giftMessage: item.giftMessage,
       product: item.product,
     })),
-    shippingAddress: JSON.parse(order.shippingAddress as string),
+    shippingAddress: parseAddress(order.shippingAddress),
     subtotal: Number(order.subtotal),
+    giftWrapTotal: Number(order.giftWrapTotal),
     total: Number(order.total),
     trackingNumber: order.trackingNumber,
     estimatedDelivery: order.estimatedDelivery,

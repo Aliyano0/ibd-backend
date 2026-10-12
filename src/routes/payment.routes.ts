@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import * as paymentController from '@controllers/payment.controller.js';
 import * as draftOrderController from '@controllers/draft-order.controller.js';
-import { authenticate, requireAdmin, optionalAuthenticate } from '@middleware/auth.middleware.js';
+import { authenticate, requireStaff, optionalAuthenticate } from '@middleware/auth.middleware.js';
 import { optionalCsrfProtection } from '@middleware/csrf.middleware.js';
 import { validateBody, validateQuery, validateParams } from '@middleware/validate.middleware.js';
 import { uploadReceipt } from '@middleware/upload.middleware.js';
@@ -94,7 +94,7 @@ router.get(
 router.get(
   '/admin/orders/pending-verification',
   authenticate,
-  requireAdmin,
+  requireStaff,
   validateQuery(pendingVerificationQuerySchema),
   paymentController.getPendingVerificationOrders,
 );
@@ -102,7 +102,7 @@ router.get(
 router.post(
   '/admin/orders/:orderId/verify-payment',
   authenticate,
-  requireAdmin,
+  requireStaff,
   validateBody(verifyPaymentSchema),
   paymentController.verifyPaymentController,
 );
@@ -110,7 +110,7 @@ router.post(
 router.get(
   '/admin/orders/verification-history',
   authenticate,
-  requireAdmin,
+  requireStaff,
   validateQuery(verificationHistoryQuerySchema),
   paymentController.getVerificationHistoryController,
 );

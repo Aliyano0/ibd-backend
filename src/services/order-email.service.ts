@@ -22,6 +22,7 @@ import { prisma } from '@config/database.js';
 import { sendAdminOrderNotification, sendOrderReceiptEmail } from './email.service.js';
 import type { OrderReceiptData } from './email.service.js';
 import logger from '@utils/logger.js';
+import { emailGiftWrap } from '@services/gift-wrap.service.js';
 
 /**
  * The slice of an `Order` a receipt needs.
@@ -32,6 +33,7 @@ import logger from '@utils/logger.js';
 export interface OrderReceiptSource {
   id: string;
   orderNumber: string;
+  displayNumber?: string | null;
   createdAt: Date;
   userId: string | null;
   paymentMethod: string;
@@ -51,7 +53,11 @@ export interface OrderReceiptSource {
     totalPrice: unknown;
     variantName: string | null;
     variantAttributes: unknown;
+    giftWrap?: boolean | null;
+    giftWrapFee?: unknown;
+    giftMessage?: string | null;
   }>;
+  giftWrapTotal?: unknown;
 }
 
 /** Recipient details, resolved by the caller (registered customer vs guest). */
@@ -122,6 +128,7 @@ export const buildOrderReceiptData = (
   return {
     orderId: order.id,
     orderNumber: order.orderNumber,
+    displayNumber: order.displayNumber ?? null,
     orderDate: order.createdAt.toLocaleDateString('en-US', {
       year: 'numeric',
       month: 'long',
@@ -140,8 +147,10 @@ export const buildOrderReceiptData = (
       totalPrice: Number(item.totalPrice),
       variantName: item.variantName,
       variantAttributes: asVariantAttributes(item.variantAttributes),
+      giftWrap: emailGiftWrap(item),
     })),
     subtotal: Number(order.subtotal),
+    giftWrapTotal: Number(order.giftWrapTotal ?? 0),
     // Threshold-dependent: order.service.ts charges `conditionalCost` below
     // `freeShippingThreshold` and 0 at or above it, so this is 0 or a real amount and
     // never absent on a persisted order. `null` (pre-migration rows) is left undefined

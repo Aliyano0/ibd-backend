@@ -35,6 +35,7 @@ import {
   sweepAbandonedOrders,
 } from '@jobs/xpay-reconciliation.job.js';
 import { announceSkippedDbSuite, dbTestsAvailable, describeDb } from '../helpers/db-availability.js';
+import { generateDisplayNumber } from '@utils/order-number.js';
 
 // Spec 041 §10 (gaps G-1 + G-2): the abandoned-order transition now also triggers the
 // customer notification, detached.
@@ -93,6 +94,7 @@ const createAbandonedOrder = async (options: {
 
   const order = await prisma.order.create({
     data: {
+      displayNumber: generateDisplayNumber(),
       orderNumber: `${ORDER_PREFIX}${counter}`,
       status: 'PENDING',
       paymentStatus: orderPaymentStatus,

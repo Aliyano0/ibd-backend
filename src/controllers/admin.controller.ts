@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from 'express';
 import * as adminService from '@services/admin.service.js';
 import { sendSuccess } from '@utils/response.js';
 import { getStringParam } from '@utils/request.js';
+import { getDashboardOverview as getOverview } from '@services/dashboard-overview.service.js';
 import type {
   DashboardStatsQuery,
   ReportsQuery,
@@ -10,6 +11,22 @@ import type {
   UpdateUserStatusData,
   LowStockQuery,
 } from '@validators/admin.validator.js';
+
+/**
+ * Dashboard overview — needs-attention counts, today, trend, recent orders (admin + moderator, spec 048)
+ */
+export const getDashboardOverview = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const days = (req.query as { days?: string }).days === '30' ? 30 : 7;
+    sendSuccess(res, await getOverview(days));
+  } catch (error) {
+    next(error);
+  }
+};
 
 /**
  * Get dashboard statistics

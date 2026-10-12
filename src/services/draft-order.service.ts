@@ -7,6 +7,7 @@ import { generateResumeToken, hashToken } from './receipt-token.service.js';
 import { validatePromoCode } from './promoCode.service.js';
 import { sendAbandonedCartEmail } from './email.service.js';
 import { describeError } from '@utils/describe-error.js';
+import { feeForLine, getGiftWrapContext, isWrapStillAllowed } from '@services/gift-wrap.service.js';
 
 // ============================================
 // DRAFT ORDER SERVICES (Spec 023 — abandoned checkout recovery)
@@ -18,6 +19,8 @@ interface DraftItem {
   productId: string;
   variantId?: string;
   quantity: number;
+  giftWrap?: boolean;
+  giftMessage?: string | null;
 }
 
 /**
@@ -164,9 +167,14 @@ export const resumeDraft = async (token: string) => {
     unitPrice: number;
     lineTotal: number;
     available: boolean;
+    giftWrap: boolean;
+    giftWrapFee: number;
+    giftMessage: string | null;
   }> = [];
 
   let subtotal = 0;
+  let giftWrapTotal = 0;
+  const wrapCtx = await getGiftWrapContext();
 
   for (const item of items) {
     const product = await prisma.product.findUnique({
@@ -208,6 +216,13 @@ export const resumeDraft = async (token: string) => {
       });
     }
 
+    // A saved wrap choice is kept only while the feature is on and the product still allows it (spec 047)
+    const wrapped = isWrapStillAllowed(wrapCtx, product, item.giftWrap === true);
+    const giftWrapFee = feeForLine(wrapCtx, wrapped);
+    if (item.giftWrap === true && !wrapped) {
+      changes.push({ type: 'giftWrap', productId: item.productId, message: `Gift wrap is no longer available for ${product.name}` });
+    }
+
     revalidatedItems.push({
       productId: item.productId,
       variantId: item.variantId ?? null,
@@ -216,9 +231,13 @@ export const resumeDraft = async (token: string) => {
       unitPrice,
       lineTotal,
       available,
+      giftWrap: wrapped,
+      giftWrapFee,
+      giftMessage: wrapped ? (item.giftMessage ?? null) : null,
     });
 
     subtotal += lineTotal;
+    giftWrapTotal += giftWrapFee;
     void snapshotPrice;
   }
 
@@ -255,7 +274,8 @@ export const resumeDraft = async (token: string) => {
     }
   }
 
-  const total = subtotal + shippingCost - discountAmount;
+  // Gift wrap is added on top: the discount and the free-delivery amount above are on goods only (spec 047)
+  const total = subtotal + shippingCost - discountAmount + giftWrapTotal;
 
   return {
     draftOrder: {
@@ -275,6 +295,7 @@ export const resumeDraft = async (token: string) => {
       subtotal,
       shippingCost,
       discountAmount,
+      giftWrapTotal,
       total,
     },
     changes,
@@ -283,7 +304,7 @@ export const resumeDraft = async (token: string) => {
 
 /** Change report entries returned on resume */
 export interface ResumeChange {
-  type: 'price' | 'stock' | 'unavailable' | 'promo' | 'shipping';
+  type: 'price' | 'stock' | 'unavailable' | 'promo' | 'shipping' | 'giftWrap';
   productId?: string | undefined;
   variantId?: string | undefined;
   available?: boolean | undefined;

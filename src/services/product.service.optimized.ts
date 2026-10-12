@@ -38,6 +38,11 @@ export const getProductsOptimized = async (query: ProductQuery) => {
     search: query.search,
     isFeatured: query.isFeatured,
     isNewArrival: query.isNewArrival,
+    // Every filter the query applies below must be part of the key. These two were missing, so a
+    // locally-made list and an include-inactive list were served to the plain public list (and
+    // vice versa) for the 5-minute TTL — see tests/unit/product-list-cache-key.test.ts.
+    locallyManufactured: query.locallyManufactured,
+    includeInactive: query.includeInactive,
     sortBy: query.sortBy,
     minPrice: query.minPrice,
     maxPrice: query.maxPrice,
@@ -231,6 +236,7 @@ export const getProductsOptimized = async (query: ProductQuery) => {
         isFeatured: true,
         isNewArrival: true,
         locallyManufactured: true,
+        giftWrapAvailable: true,
         isActive: true,
         averageRating: true,
         totalReviews: true,
@@ -320,6 +326,7 @@ export const getProductBySlugOptimized = async (slug: string) => {
       isFeatured: true,
       isNewArrival: true,
       locallyManufactured: true,
+      giftWrapAvailable: true,
       isActive: true,
       averageRating: true,
       totalReviews: true,
