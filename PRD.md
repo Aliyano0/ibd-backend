@@ -219,6 +219,20 @@ Iqbal Book Depot is an e-commerce platform specializing in stationery items and 
 - **FR-ORDER-022:** Invoice includes: order details, itemized list, prices, tax, total, business information, customer information
 - **FR-ORDER-023:** Users can download invoice from order history
 - **FR-ORDER-024:** Admins can regenerate invoices if needed
+- **FR-ORDER-025:** Every order has a short customer-facing number in the form `IBD-QK418` (prefix `IBD-`, two upper-case letters, three digits). It is random, unique, never uses the letters I or O (mistaken for 1 and 0 when read aloud), and is what customers and staff see in emails, the website and the admin screens. The long unguessable `orderNumber` stays as the secret reference. (Spec 046.)
+- **FR-ORDER-026:** Guests can track an order with their email plus the short number (any case, with or without `IBD-` or `#`); the long reference still works for orders placed before short numbers existed. A wrong number and a wrong email give the same generic answer.
+- **FR-ORDER-027:** Guest order tracking is rate-limited per IP (5 per 15 minutes) and per target email (10 failed lookups per hour; successful lookups do not count)
+- **FR-ORDER-028:** Customers can add gift wrap to a product line (one fee per line, whatever the quantity) with an optional printed message of up to 120 characters, when the Gift wrap feature is on and the product allows it. The fee comes from the shop settings, is applied by the server, and is shown separately from the goods. (Spec 047.)
+- **FR-ORDER-029:** The gift-wrap fee is stored on its own (`giftWrapTotal`, per-line snapshot) and does not count towards promo discounts or the free-delivery threshold.
+- **FR-ORDER-030:** A wrapped item is not returnable; the gift-wrap fee is refunded if the order is cancelled before the item is wrapped. Staff mark a line as wrapped in the admin order screen; the policy is shown before purchase, in the terms, shipping & returns and the FAQ.
+- **FR-ORDER-031:** Order emails show the wrap, its fee and the message (escaped) so the packer sees what to print.
+
+- **FR-FEATURE-001:** Optional features are controlled by on/off switches stored in the database and managed in Admin → Features; every feature is off until the owner switches it on. (Spec 047.)
+- **FR-FEATURE-002:** Numeric settings of a feature (e.g. the gift-wrap fee) are editable in the same screen within allowed limits; changes apply within a minute.
+- **FR-FEATURE-003:** The storefront reads the switches from a public settings endpoint and treats a missing answer as "off".
+- **FR-ADMIN-020:** A MODERATOR role exists beside ADMIN. A moderator can see the dashboard, list and open orders, change order status (not refund), verify bank-transfer payments and mark gift wraps; they cannot manage products, categories, users, shipping, promo codes, features or refunds. Customers never reach the admin area. Enforced on the server for every route. (Spec 048.)
+- **FR-ADMIN-021:** The last active admin cannot be demoted or deactivated.
+- **FR-ADMIN-022:** The admin dashboard shows what needs attention now (receipts to verify, confirmed orders waiting, gift wraps to do, low/out-of-stock), today against yesterday, a 7/30-day sales trend, the latest orders, best sellers and low stock, using Karachi days; registered accounts and guest orders are shown separately.
 
 ---
 
@@ -314,6 +328,20 @@ Iqbal Book Depot is an e-commerce platform specializing in stationery items and 
 - **FR-SYS-014:** Secure file storage (cloud storage or local with proper permissions)
 - **FR-SYS-015:** File size limits and type validation
 - **FR-SYS-016:** Support multiple image uploads per product (max 5)
+
+### 3.11 Business Inquiries — Bulk Orders & School Lists
+
+Offices, schools and businesses (section 2.2) need to ask for a quote for large orders. Most customers
+in Pakistan prefer WhatsApp, so the website offers WhatsApp first and a short form as the quieter second
+route. (Spec 045.)
+
+- **FR-INQ-001:** Any visitor (guest or registered) can submit a bulk-order or school-list inquiry with their name, phone number, a description of what they need, and optionally email, approximate quantity and delivery area
+- **FR-INQ-002:** The phone number is normalised to international digits so it can be used directly as a WhatsApp link
+- **FR-INQ-003:** Each inquiry is stored, and the shop owner is emailed a notification; a failed email must not lose the inquiry or fail the customer's request
+- **FR-INQ-004:** The endpoint is public but protected: CSRF token, per-IP rate limits (5 per hour, 20 per day), and a hidden honeypot field that silently discards bot submissions
+- **FR-INQ-005:** Customer contact details are never written to application logs, and the submitter's IP address is stored only as a salted hash
+- **FR-INQ-006:** No file attachments in this version — customers send school lists as photos or PDFs on WhatsApp
+- **FR-INQ-007:** A category may carry an optional photo (Cloudinary URL) used by the homepage quick-category tiles
 
 ---
 
@@ -826,6 +854,11 @@ PUT    /api/v1/admin/reviews/:id/approval - Approve/reject review (review modera
 ```
 GET    /api/v1/health                     - Health check endpoint
 GET    /api/v1/health/db                  - Database health check
+```
+
+### 5.13 Inquiries
+```
+POST   /api/v1/inquiries                  - Submit a bulk-order / school-list inquiry (public, CSRF + rate limited)
 ```
 
 ---

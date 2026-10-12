@@ -297,6 +297,13 @@ See [DOCKER.md](./DOCKER.md) for complete Docker documentation.
 - Slug-based routing for SEO
 - Display order for custom sorting
 - Active/inactive status
+- Optional `imageUrl` (Cloudinary) for the homepage quick-category tiles (spec 045)
+
+#### Inquiry
+- A customer's bulk-order or school-list request submitted from the website form (spec 045)
+- Type (`BULK_ORDER` / `SCHOOL_LIST`), status (`NEW` / `CONTACTED` / `CLOSED`), name, phone (international digits), optional email, message, quantity, delivery area
+- `source` records which button was used; `ipHash` is a salted hash — the raw IP is never stored
+- No file attachments (customers send lists on WhatsApp)
 
 #### ProductCategory (Join Table)
 - Many-to-many relationship between products and categories
@@ -310,6 +317,7 @@ See [DOCKER.md](./DOCKER.md) for complete Docker documentation.
 
 #### Order & OrderItem
 - Order processing and tracking
+- Two numbers per order (spec 046): `orderNumber` (long unguessable cuid — links, payment proof, never shown when a short one exists) and `displayNumber` (`IBD-QK418` — random, unique, no I/O letters — what people read and type)
 - Payment method support
 - Status tracking (pending, processing, shipped, delivered)
 - Shipping address
@@ -493,6 +501,7 @@ Get paginated list of products.
 - `maxPrice`: Maximum price filter
 - `sort`: Sort field (price, name, createdAt)
 - `order`: Sort order (asc, desc)
+- `includeInactive`: Include soft-deleted products (true/false) — **admin only**: honoured only with a valid admin `Authorization: Bearer` token, ignored for everyone else (spec 045 §7.1)
 - **Variant Attribute Filters** (filters products with matching variant attributes):
   - `size`: Filter by size (e.g., A4, A5, Letter, Legal)
   - `color`: Filter by color (e.g., Red, Blue, Green, Black)
@@ -963,6 +972,25 @@ Cancel an order (only if status is PENDING).
 
 **Headers:** `Authorization: Bearer <access_token>`
 
+### Order Numbers & Guest Tracking (spec 046)
+
+Orders carry **two** numbers: `displayNumber` (`IBD-QK418`, shown everywhere a person reads it) and `orderNumber` (long cuid, kept as the secret reference for payment proof). `displayNumber` is drawn at random when the order is created (24 letters × 24 letters × 1,000; I and O excluded) and a unique index guarantees no duplicates.
+
+#### POST /orders/track
+Public. Body `{ "email", "orderNumber" }` where `orderNumber` may be the short number in any form (`IBD-QK418`, `ibd-qk418`, `#qk418`, `QK 418`) or the long reference of an older order. The email is matched case-insensitively against the guest email or the account email. A miss — wrong number, wrong email, nonexistent order — always returns the same `404 "Order not found or email does not match"`. Rate limits: 5 requests / 15 min per IP, and 10 *failed* lookups / hour per email (`429 RATE_LIMIT_EXCEEDED`). The response contains `displayNumber` and `orderNumber`.
+
+Order, payment-verification and promo-code responses include `displayNumber` next to `orderNumber`. The full contract is in `specs/046-short-order-numbers-API.md`.
+
+### Feature Switches & Gift Wrap (spec 047)
+
+Optional features have on/off switches stored in the `store_settings` table and managed by admins in Admin → Features (`GET /admin/features`, `PATCH /admin/features/:id`); the storefront reads `GET /store-settings` (switches + gift-wrap fee). The registry is `src/config/features.ts` — a future add-on is one new entry. Everything defaults to OFF; reads are cached 15 s and cleared on every change.
+
+**Gift wrap**: `giftWrap`/`giftMessage` on cart items, draft items and guest order items; the server applies the fee (one per product line, from the setting) and stores it as `OrderItem.giftWrapFee` (snapshot) and `Order.giftWrapTotal` (added to the total, excluded from promo discounts and the free-delivery threshold). Products opt out with `giftWrapAvailable=false`. When the switch is off or the product disallows it, a stored choice is ignored and an explicit request is rejected (400). Staff mark lines wrapped with `PATCH /admin/orders/:orderId/items/:itemId/wrapped` (`wrappedAt`). Order emails show the wrap and the HTML-escaped message. Full contract: `specs/047-feature-switches-and-gift-wrap-API.md`.
+
+### MODERATOR Role & Dashboard Overview (spec 048)
+
+`UserRole` has `MODERATOR` (migration `20261012100000_moderator_role`). Staff routes (dashboard stats/overview, reports, low stock, orders list/status/payment-status, payment verification, wrap marking) accept ADMIN **or** MODERATOR (`requireStaff`, `requireRole('ADMIN','MODERATOR')`, declared before the admin-only gate in `admin.routes.ts`); everything else stays ADMIN-only. A moderator cannot mark refunds. The last active admin cannot be demoted. `GET /admin/dashboard/overview?days=7|30` returns needs-attention counts (all-time), today vs yesterday, a daily trend, latest orders, best sellers and low stock — **Karachi days** (UTC+5). Tolerant address parsing keeps one malformed order row from breaking the order list. Full contract: `specs/048-moderator-role-and-dashboard-overview-API.md`. **Gift-wrap filter (spec 047 addendum):** `GET /admin/orders?giftWrap=pending` lists orders with a gift wrap still to do (Confirmed/Processing), `giftWrap=any` every order placed with gift wrap; the same rule feeds the dashboard's `giftWrapsToDo` count.
+
 ### Review Endpoints
 
 #### GET /reviews/product/:productId
@@ -1204,6 +1232,39 @@ Update category.
 Delete category.
 
 **Headers:** `Authorization: Bearer <access_token>`
+
+**Inactive records (spec 045 §7.2):** inactive products, variants and categories are returned only to a valid admin token; everyone else gets 404 (lists omit them).
+
+**Request bodies (spec 045 §8):** the validation middleware replaces `req.body` with the schema's cleaned output — unknown fields are dropped and defaults/transforms applied; query and params stay raw.
+
+**Category photo (spec 045):** create/update accept an optional `imageUrl` — a URL on our own Cloudinary account (`https://res.cloudinary.com/<cloud>/…`); `null` clears it. It is returned by `GET /categories` and `GET /categories/tree-view`.
+
+---
+
+### Inquiry Endpoints (spec 045)
+
+#### POST /inquiries
+Submit a bulk-order or school-list inquiry. **Public** (no login) — protected by a CSRF token pair (`X-XSRF-TOKEN` + `X-XSRF-SIGNATURE`, from `GET /csrf-token`), per-IP rate limits (5 per hour, 20 per day) and a hidden honeypot field.
+
+**Request body:**
+```json
+{
+  "type": "BULK_ORDER",
+  "name": "Ahmed Khan",
+  "phone": "0333 235 9864",
+  "email": "ahmed@example.com",
+  "message": "50 reams of A4 paper for our office",
+  "quantity": "50 reams",
+  "deliveryArea": "Landhi, Karachi",
+  "source": "bulk-order-page",
+  "website": ""
+}
+```
+`type`, `name`, `phone`, `message` are required. `website` is the honeypot — leave it empty.
+
+**Responses:** `201` `{ success: true, data: { id }, message }` · `403` missing/invalid CSRF · `422` `VALIDATION_ERROR` with per-field `details` · `429` `RATE_LIMIT_EXCEEDED` with `retryAfter` seconds.
+
+The full contract, rules and examples are in `specs/045-homepage-support-apis-API.md`.
 
 ---
 
