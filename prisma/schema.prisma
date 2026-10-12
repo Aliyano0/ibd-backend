@@ -95,6 +95,8 @@ model Category {
   name              String            @unique
   slug              String            @unique
   description       String?
+  /// Optional photo shown on the homepage quick-category tiles (spec 045 Part B). Cloudinary URL.
+  imageUrl          String?
   parentId          String?
   displayOrder      Int               @default(0)
   isActive          Boolean           @default(true)
@@ -132,6 +134,8 @@ model Product {
   badges              String[]               @default([])
   hasVariants         Boolean                @default(false)
   defaultVariantId    String?
+  /// Can customers add gift wrap to this product? On by default; switched off for bulky/cheap items (spec 047).
+  giftWrapAvailable   Boolean                @default(true) @map("gift_wrap_available")
   cartItems           CartItem[]
   inventoryLogs       InventoryLog[]
   orderItems          OrderItem[]
@@ -287,6 +291,9 @@ model CartItem {
   productId String
   variantId String?
   quantity  Int      @default(1)
+  /// One gift wrap per line whatever the quantity (spec 047); the fee is applied at order time, never stored here.
+  giftWrap    Boolean  @default(false) @map("gift_wrap")
+  giftMessage String?  @map("gift_message")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
@@ -378,6 +385,9 @@ model ShippingMethod {
 model Order {
   id                String          @id @default(cuid())
   orderNumber       String          @unique @default(cuid())
+  /// Short customer-facing number "IBD-QK418" (spec 046): random, upper-case, no I/O. `orderNumber` above stays the
+  /// long unguessable reference (email links, payment proof); this one is what people read, type and say aloud.
+  displayNumber     String          @unique @map("display_number")
   userId            String?
   status            OrderStatus     @default(PENDING)
   paymentMethod     PaymentMethod
@@ -405,6 +415,8 @@ model Order {
   shippingMethodId  String?         @map("shipping_method_id")
   promoCodeId       String?         @map("promo_code_id")
   discountAmount    Decimal         @default(0) @map("discount_amount") @db.Decimal(10, 2)
+  /// Sum of the line gift-wrap fees (spec 047). Part of `total`, but NOT of the free-delivery amount, which is goods only.
+  giftWrapTotal     Decimal         @default(0) @map("gift_wrap_total") @db.Decimal(10, 2)
   invoice           Invoice?
   items             OrderItem[]
   promoCode         PromoCode?      @relation(fields: [promoCodeId], references: [id])
@@ -437,6 +449,12 @@ model OrderItem {
   quantity          Int
   unitPrice         Decimal  @db.Decimal(10, 2)
   totalPrice        Decimal  @db.Decimal(10, 2)
+  /// Gift wrap (spec 047): one fee per line. `giftWrapFee` is the fee charged at purchase time (a snapshot, so a later
+  /// change of the fee never alters old orders); `wrappedAt` is set by staff when the line has been wrapped.
+  giftWrap          Boolean  @default(false) @map("gift_wrap")
+  giftWrapFee       Decimal  @default(0) @map("gift_wrap_fee") @db.Decimal(10, 2)
+  giftMessage       String?  @map("gift_message")
+  wrappedAt         DateTime? @map("wrapped_at")
   createdAt         DateTime @default(now())
   order             Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   product           Product  @relation(fields: [productId], references: [id])
@@ -673,6 +691,8 @@ model EmailLog {
 enum UserRole {
   USER
   ADMIN
+  /// Staff: dashboard + order handling, no catalogue / settings / user management (spec 048)
+  MODERATOR
 }
 
 enum AddressType {
@@ -731,6 +751,8 @@ enum EmailType {
   /// Spec 041 — XPay: the order was abandoned before payment completed and the
   /// hold has been released. Links to "complete payment", not "start over".
   PAYMENT_EXPIRED
+  /// Spec 045 — a customer submitted a bulk-order / school-list inquiry; sent to the shop owner.
+  INQUIRY_NOTIFICATION
 }
 
 enum EmailStatus {
@@ -741,4 +763,55 @@ enum EmailStatus {
   BOUNCED
   FAILED
   COMPLAINED
+}
+
+// ============================================
+// INQUIRIES (spec 045 — bulk orders & school lists)
+// ============================================
+
+enum InquiryType {
+  BULK_ORDER
+  SCHOOL_LIST
+}
+
+enum InquiryStatus {
+  NEW
+  CONTACTED
+  CLOSED
+}
+
+/// A customer's request for a bulk-order or school-list quote, submitted from the homepage form.
+/// Most customers use WhatsApp instead, so this table is the quieter second route.
+/// No file attachments in v1 (customers send lists on WhatsApp).
+model Inquiry {
+  id           String        @id @default(cuid())
+  type         InquiryType
+  status       InquiryStatus @default(NEW)
+  name         String
+  /// Digits only, international form (e.g. 923331234567) — also what a wa.me link needs.
+  phone        String
+  email        String?
+  message      String
+  quantity     String?
+  deliveryArea String?
+  /// Which button the customer used: "hero-bulk" | "hero-school" | "home-band" | "bulk-order-page"
+  source       String?
+  /// Salted hash of the submitter's IP, for abuse analysis only — never the raw address.
+  ipHash       String?
+  adminNote    String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([status, createdAt])
+  @@index([type])
+  @@map("inquiries")
+}
+
+/// Small key/value store for shop-wide settings the owner can change without a deploy (spec 047: the gift-wrap fee).
+model StoreSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("store_settings")
 }
