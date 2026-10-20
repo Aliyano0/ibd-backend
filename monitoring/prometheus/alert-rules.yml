@@ -285,7 +285,7 @@ groups:
       interval: 1m
       rules:
         - alert: IBDAbandonedCartJobNotRunning
-          expr: time() - max(ibd_job_last_success_timestamp_seconds{task="abandoned-cart-email"}) > 7200
+          expr: time() - max(ibd_job_last_success_timestamp_seconds{task="abandoned-cart-email"}) > 21600
           for: 10m
           labels:
             severity: critical
@@ -293,7 +293,7 @@ groups:
           annotations:
             description: No successful run for {{ $value | humanizeDuration }}. **Revenue impact:** customers abandoning a cart are no longer being emailed, and nothing else notices.
             investigate: '`increase(ibd_job_runs_total{task="abandoned-cart-email", result="error"}[24h])` distinguishes repeated failure from a cron that stopped firing — a run counter flat across the whole window means the schedule itself is not firing. Check `JOBS_ENABLED` (a deliberate `false` reports as permanently stale, which is intended), then the node-cron registration in src/jobs/index.ts.'
-            summary: Abandoned-cart job has not succeeded in 2+ hours (hourly job)
+            summary: Abandoned-cart job has not succeeded in 6+ hours (runs every 3 h)
         - alert: IBDCleanupJobNotRunning
           expr: time() - max(ibd_job_last_success_timestamp_seconds{task="cleanup"}) > 93600
           for: 30m

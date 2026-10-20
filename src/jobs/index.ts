@@ -1,6 +1,7 @@
 import cron from "node-cron";
 import { runDetached } from "@utils/detached.js";
 import { withJobMetrics } from "@utils/job-metrics.js";
+import { gateXPaySweep } from "@utils/xpay-work.js";
 import logger from "@utils/logger.js";
 import { abandonedCartEmailJob } from "./abandoned-cart-email.job.js";
 import { cleanupJob } from "./cleanup.job.js";
@@ -49,8 +50,10 @@ export const initializeJobs = (): void => {
   // `withJobMetrics` re-throws after counting, so `runDetached` below still sees the failure —
   // the count never replaces the log.
 
-  // Abandoned cart recovery emails — every hour
-  cron.schedule("0 * * * *", () => {
+  // Abandoned cart recovery emails — every 3 hours, on the hour (spec 049 §5). Drafts only become
+  // eligible 6 h after their last edit, so an hourly poll mostly found nothing while holding the Neon
+  // compute awake; 3 h delays an email by at most 3 h. 00/06/12/18 coincide with the XPay idle checks.
+  cron.schedule("0 */3 * * *", () => {
     runDetached("job.abandoned-cart-email", withJobMetrics("abandoned-cart-email", abandonedCartEmailJob));
   });
 
@@ -60,6 +63,10 @@ export const initializeJobs = (): void => {
   });
 
   // ── XPay reconciliation (Spec 041 §8.3) ───────────────────────────────
+  //
+  // The three sweeps below are wrapped in `gateXPaySweep` (spec 049 §5): the cron still fires on
+  // schedule, but a tick with no possible XPay work returns before querying, so an idle or
+  // not-yet-live XPay no longer keeps the Neon compute awake around the clock.
   // XPay documents no webhook ordering or delivery guarantee, so these sweeps are
   // what make a lost notification survivable. Separate schedules because they
   // answer different questions and cost different amounts of provider traffic.
@@ -69,18 +76,18 @@ export const initializeJobs = (): void => {
 
   // Lost-webhook safety net: resolve attempts left non-terminal.
   cron.schedule("*/10 * * * *", () => {
-    runDetached("job.xpay.reconcile-intents", withJobMetrics("xpay.reconcile-intents", reconcileStrandedIntents));
+    runDetached("job.xpay.reconcile-intents", withJobMetrics("xpay.reconcile-intents", gateXPaySweep("reconcile-intents", reconcileStrandedIntents)));
   });
 
   // Replay ledger rows that were accepted but never applied (the ledger is our
   // dead-letter queue).
   cron.schedule("*/15 * * * *", () => {
-    runDetached("job.xpay.replay-notifications", withJobMetrics("xpay.replay-notifications", replayUnprocessedNotifications));
+    runDetached("job.xpay.replay-notifications", withJobMetrics("xpay.replay-notifications", gateXPaySweep("replay-notifications", replayUnprocessedNotifications)));
   });
 
   // Close orders nobody is going to pay, and release their stock.
   cron.schedule("*/15 * * * *", () => {
-    runDetached("job.xpay.sweep-abandoned", withJobMetrics("xpay.sweep-abandoned", sweepAbandonedOrders));
+    runDetached("job.xpay.sweep-abandoned", withJobMetrics("xpay.sweep-abandoned", gateXPaySweep("sweep-abandoned", sweepAbandonedOrders)));
   });
 
   // D5 — daily money-reconciliation digest (Spec 041 §12.7). After the 2 AM
@@ -108,6 +115,6 @@ export const initializeJobs = (): void => {
 
   initialized = true;
   logger.info(
-    "Scheduled jobs initialized (abandoned-cart hourly, cleanup daily 2AM, XPay reconcile 10m/replay 15m/sweep 15m, XPay report daily 3AM, monitoring digest daily 3:05AM)",
+    "Scheduled jobs initialized (abandoned-cart every 3h, cleanup daily 2AM, XPay reconcile 10m/replay 15m/sweep 15m, XPay report daily 3AM, monitoring digest daily 3:05AM)",
   );
 };

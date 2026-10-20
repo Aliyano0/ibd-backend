@@ -57,6 +57,7 @@ import {
   NotFoundError,
 } from "@utils/errors.js";
 import { xpayMetrics, funnelMetrics } from "@utils/metrics.js";
+import { markXPayWork } from "@utils/xpay-work.js";
 import logger from "@utils/logger.js";
 import {
   AlreadyPaidError,
@@ -1036,6 +1037,7 @@ export const createIntentForOrder = async (
     });
 
     xpayMetrics.intentCreate.inc({ result: "success" });
+    markXPayWork();
 
     // Spec 043 §6.2 — the funnel's *started* leg, placed on the successful intent path rather
     // than at order creation. That is deliberate: a checkout that never reached a payment intent
@@ -1061,6 +1063,7 @@ export const createIntentForOrder = async (
     // Failure counter and duration observation sit together, here, so the §13 p95 also
     // covers the slow failures — the outcome a waiting customer feels most.
     xpayMetrics.intentCreate.inc({ result: "failure" });
+    markXPayWork(); // an attempt row may exist even though the call failed
     xpayMetrics.intentCreateDuration.observe(
       (Date.now() - attemptStartedAt) / 1000,
     );
@@ -2514,6 +2517,7 @@ export const ingestXPayWebhookEvent = async (
   // denominator for the delivery-health rules, so it counts duplicates and unappliable events
   // too — "received but never applied" is precisely the gap worth alerting on.
   xpayMetrics.webhookReceived.inc();
+  markXPayWork();
 
   // Correlate first (read-only) so the ledger row carries the order id and the
   // application step does not repeat the lookup.

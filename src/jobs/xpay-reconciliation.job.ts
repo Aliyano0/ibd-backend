@@ -43,6 +43,7 @@ import { alertOps } from '@services/ops-alert.service.js';
 import { describeError } from '@utils/describe-error.js';
 import { runDetached } from '@utils/detached.js';
 import { xpayMetrics } from '@utils/metrics.js';
+import { markXPayWork } from '@utils/xpay-work.js';
 import logger from '@utils/logger.js';
 
 const breakerIsOpen = (): boolean => xpayBreaker.snapshot().state === 'OPEN';
@@ -116,6 +117,7 @@ const reconcileStrandedIntentsImpl = async (): Promise<void> => {
   });
 
   if (attempts.length === 0) return;
+  markXPayWork(); // work remains: keep the fast schedule until it drains
 
   let fulfilled = 0;
   let failed = 0;
@@ -213,6 +215,7 @@ const replayUnprocessedNotificationsImpl = async (): Promise<void> => {
   });
 
   if (rows.length === 0) return;
+  markXPayWork();
 
   let applied = 0;
   let stillFailing = 0;
@@ -349,6 +352,7 @@ const sweepAbandonedOrdersImpl = async (): Promise<void> => {
   });
 
   if (candidates.length === 0) return;
+  markXPayWork();
 
   let cancelled = 0;
   let skippedLive = 0;

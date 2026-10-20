@@ -618,7 +618,7 @@ Content: cart summary (from the draft's `items` JSON with product names), **resu
 
 Directory exists (empty). Add `node-cron@^3.0.3` to `package.json` dependencies.
 
-### `src/jobs/abandoned-cart-email.job.ts` — hourly (`0 * * * *`)
+### `src/jobs/abandoned-cart-email.job.ts` — ~~hourly (`0 * * * *`)~~ every 3 h (`0 */3 * * *`) since 2026-10-20, spec 049
 
 ```typescript
 const cutoff = Date.now() - HOURS(ABANDONED_CART_EMAIL_DELAY_HOURS /* 6 */);

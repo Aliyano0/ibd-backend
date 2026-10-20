@@ -26,6 +26,7 @@ import { cleanGiftMessage, WRAP_TODO_ORDER_STATUSES, wrapTodoItemWhere } from "@
 import { assertGiftWrapAllowed, emailGiftWrap, feeForLine, getGiftWrapContext, isWrapStillAllowed } from "@services/gift-wrap.service.js";
 import { cloudinary } from "@config/cloudinary.js";
 import { verifyReceiptToken } from "./receipt-token.service.js";
+import { markXPayWork } from "@utils/xpay-work.js";
 import {
   sendOrderPendingVerificationEmail,
   sendAdminPaymentReceiptEmail,
@@ -610,6 +611,8 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
     // PaymentIntent exists yet, and creating one is a deliberate, user-triggered
     // action, never a side-effect of placing the order.
     if (data.paymentMethod === "XPAY_ONLINE") {
+      // Stock is held for this order until it is paid or the abandoned-order sweep closes it.
+      markXPayWork();
       await tx.payment.create({
         data: {
           orderId: newOrder.id,
