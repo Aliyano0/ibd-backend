@@ -67,18 +67,36 @@ Then **Connections → Add new connection → Metrics Endpoint**: URL = the `/me
 `ibd-backend`, auth = Bearer + token → Test → Save. After ~2 minutes in **Explore**:
 `count({__name__=~"xpay_.+"}) > 0` and `up{job=~".*ibd-backend"} == 1`.
 
-## Import the rules
+## Import / update the rules
+
+Rules imported through `/api/convert/` are **provisioned** (`converted_prometheus`): the Grafana UI shows them
+read-only and cannot delete them. Update them with `mimirtool rules sync` — diff-based, so an unchanged file prints
+`0 Groups Created, 0 Groups Updated` and a changed group prints `1 Groups Updated`.
 
 ```bash
-export MIMIR_ADDRESS=<grafana-stack-url>/api/convert/
-export MIMIR_AUTH_TOKEN=<service-account-token>      # role Admin
+cd monitoring/prometheus
+export MIMIR_ADDRESS=https://valiantshore1701.grafana.net/api/convert/
+export MIMIR_AUTH_TOKEN=<service-account-token>      # role Admin; kept in the gitignored .env as MIMIR_AUTH_TOKEN
 export MIMIR_TENANT_ID=1
-# plus header X-Grafana-Alerting-Datasource-UID=<Prometheus data source UID>
-mimirtool rules load monitoring/prometheus/alert-rules.yml
+mimirtool rules sync alert-rules.yml \
+  --extra-headers "X-Grafana-Alerting-Datasource-UID=grafanacloud-prom" \
+  --concurrency 1
 ```
 
-Validate the file first with `node scripts/verify-alert-rules.cjs`. Manual fallback: recreate each rule in the
-UI from its `expr`. Then prove delivery with a throwaway rule `vector(1)` and delete it.
+**Do not pass `X-Grafana-Alerting-Folder-UID`.** That header names the *parent* folder, so the file's namespace
+(`alert-rules`) is created as a nested sub-folder and the whole rule set is duplicated (42 → 84 rules, double
+emails). This happened on 2026-10-20. Keep the file named `alert-rules.yml`: the file name is the folder name, and
+that is how `sync` finds the existing rules.
+
+Fresh start (e.g. a duplicated import): delete the folder and its rules through the API, then re-run `sync`:
+
+```bash
+curl -X DELETE -H "Authorization: Bearer $MIMIR_AUTH_TOKEN" \
+  "https://valiantshore1701.grafana.net/api/folders/<folder-uid>?forceDeleteRules=true"
+```
+
+Validate the file first with `node scripts/verify-alert-rules.cjs`, and afterwards confirm `GET /api/v1/provisioning/alert-rules`
+returns exactly 42 rules in one folder. Then prove delivery with a throwaway rule `vector(1)` and delete it.
 
 ## Rollback to the local stack
 
