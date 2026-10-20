@@ -42,6 +42,7 @@ import { prisma } from '@config/database.js';
 import { XPAY_CONFIG } from '@config/xpay.js';
 import { describeError } from '@utils/describe-error.js';
 import logger from '@utils/logger.js';
+import { msSinceDbActivity, withoutDbActivity } from '@utils/db-activity.js';
 
 export const metricsRegistry = new Registry();
 
@@ -145,51 +146,100 @@ export const xpayMetrics = {
 
 // ── Derived gauges — §13's "standing condition" rows ─────────────────────────
 //
-// `collect()` runs on every scrape, so these stay truthful even when nothing has
-// happened for hours, which is exactly when they matter. Each one swallows its own
-// failure: a database hiccup must degrade one series, never the whole scrape — a
-// `/metrics` endpoint that 500s during an incident blinds every alert at once.
+// Each one swallows its own failure: a database hiccup must degrade one series, never the
+// whole scrape — a `/metrics` endpoint that 500s during an incident blinds every alert at once.
+//
+// **A scrape must not wake the database.** These used to query on every scrape. Grafana Cloud
+// scrapes every 60 s and Neon suspends compute after 5 idle minutes, so the compute never slept
+// and burned the free tier's compute hours around the clock. `dbGauge` serves a cached value and
+// refreshes it only when
+//   · the database was used moments ago (it is awake anyway, so the query is free), or
+//   · the cache is older than `DB_GAUGE_MAX_AGE_MS` (a staleness bound, so a quiet database still
+//     gets re-checked), or
+//   · nothing has been cached yet (first scrape of this process).
+// Standing conditions only change when something writes, and writes keep the database awake, so
+// the cached value is current whenever it can have moved. `ibd_db_gauges_age_seconds` exposes
+// how stale the oldest one is.
+
+/** Longest a derived gauge may go without a refresh, even when the database is idle. */
+const DB_GAUGE_MAX_AGE_MS =
+  (Number.parseInt(process.env.METRICS_DB_GAUGE_MAX_AGE_SECONDS ?? '', 10) || 7200) * 1000;
+
+/** "Used moments ago": the refresh extends Neon's idle timer by at most this much. */
+const DB_HOT_WINDOW_MS = 45_000;
+
+/** Don't re-query more often than this even when the database is busy. */
+const DB_GAUGE_MIN_REFRESH_MS = 60_000;
+
+const dbGaugeRefreshedAt: Array<() => number> = [];
+
+const dbGauge = (name: string, help: string, label: string, query: () => Promise<number>): void => {
+  let cached: number | undefined;
+  let refreshedAt = 0;
+  dbGaugeRefreshedAt.push(() => refreshedAt);
+
+  new Gauge({
+    name,
+    help,
+    registers: [metricsRegistry],
+    async collect() {
+      const age = Date.now() - refreshedAt;
+      const due =
+        cached === undefined ||
+        age >= DB_GAUGE_MAX_AGE_MS ||
+        (age >= DB_GAUGE_MIN_REFRESH_MS && msSinceDbActivity() < DB_HOT_WINDOW_MS);
+
+      if (due) {
+        try {
+          cached = await withoutDbActivity(query);
+          refreshedAt = Date.now();
+        } catch (error) {
+          logger.warn(`Metrics: ${label} gauge could not be derived`, {
+            error: describeError(error),
+          });
+        }
+      }
+
+      // On failure the previous value (if any) is kept rather than dropping the series: an absent
+      // series would read as "healthy" to rules written as `gauge > 0`.
+      if (cached !== undefined) this.set(cached);
+    },
+  });
+};
 
 new Gauge({
-  name: 'xpay_pending_older_than_2h',
-  help: 'Non-terminal PaymentIntents older than 2 h — stuck payments (0 is healthy)',
+  name: 'ibd_db_gauges_age_seconds',
+  help: 'Age of the stalest database-derived gauge. Large values mean the database has been idle (by design).',
   registers: [metricsRegistry],
-  async collect() {
-    try {
-      const count = await prisma.payment.count({
-        where: {
-          paymentStatus: 'PENDING',
-          xpayPaymentIntentId: { not: null },
-          createdAt: { lt: new Date(Date.now() - 2 * 3_600_000) },
-        },
-      });
-      this.set(count);
-    } catch (error) {
-      logger.warn('Metrics: pending-older-than-2h gauge could not be derived', {
-        error: describeError(error),
-      });
-    }
+  collect() {
+    const stalest = Math.min(...dbGaugeRefreshedAt.map((read) => read()));
+    if (Number.isFinite(stalest) && stalest > 0) this.set((Date.now() - stalest) / 1000);
   },
 });
 
-new Gauge({
-  name: 'xpay_webhook_dead_letter_backlog',
-  help:
-    'Ledger rows accepted but never applied after max attempts — an unfulfilled paid order (0 is healthy)',
-  registers: [metricsRegistry],
-  async collect() {
-    try {
-      const count = await prisma.processedWebhookEvent.count({
-        where: { processedAt: null, attempts: { gte: XPAY_CONFIG.webhookMaxAttempts } },
-      });
-      this.set(count);
-    } catch (error) {
-      logger.warn('Metrics: dead-letter backlog gauge could not be derived', {
-        error: describeError(error),
-      });
-    }
-  },
-});
+dbGauge(
+  'xpay_pending_older_than_2h',
+  'Non-terminal PaymentIntents older than 2 h — stuck payments (0 is healthy)',
+  'pending-older-than-2h',
+  () =>
+    prisma.payment.count({
+      where: {
+        paymentStatus: 'PENDING',
+        xpayPaymentIntentId: { not: null },
+        createdAt: { lt: new Date(Date.now() - 2 * 3_600_000) },
+      },
+    }),
+);
+
+dbGauge(
+  'xpay_webhook_dead_letter_backlog',
+  'Ledger rows accepted but never applied after max attempts — an unfulfilled paid order (0 is healthy)',
+  'dead-letter backlog',
+  () =>
+    prisma.processedWebhookEvent.count({
+      where: { processedAt: null, attempts: { gte: XPAY_CONFIG.webhookMaxAttempts } },
+    }),
+);
 
 /**
  * Business signals (spec 043 §6) — derived on scrape, following the same pattern as the two
@@ -202,23 +252,12 @@ new Gauge({
  * per-SKU detail belongs in a Grafana table or a query, not in a label.
  */
 
-new Gauge({
-  name: 'ibd_inventory_out_of_stock',
-  help: 'Active products at zero stock — pure lost revenue with no other signal (0 is healthy)',
-  registers: [metricsRegistry],
-  async collect() {
-    try {
-      const count = await prisma.product.count({
-        where: { isActive: true, stockQuantity: { lte: 0 } },
-      });
-      this.set(count);
-    } catch (error) {
-      logger.warn('Metrics: out-of-stock gauge could not be derived', {
-        error: describeError(error),
-      });
-    }
-  },
-});
+dbGauge(
+  'ibd_inventory_out_of_stock',
+  'Active products at zero stock — pure lost revenue with no other signal (0 is healthy)',
+  'out-of-stock',
+  () => prisma.product.count({ where: { isActive: true, stockQuantity: { lte: 0 } } }),
+);
 
 /**
  * Low stock needs a **raw** count, because the threshold is per-product
@@ -227,26 +266,20 @@ new Gauge({
  * through the client. The table is `products` (`@@map`), and the value is bound as a parameter
  * rather than interpolated.
  */
-new Gauge({
-  name: 'ibd_inventory_low_stock',
-  help: 'Active products at or below their own lowStockThreshold (default 10) — the reorder list size',
-  registers: [metricsRegistry],
-  async collect() {
-    try {
-      const rows = await prisma.$queryRaw<Array<{ count: bigint }>>`
-        SELECT COUNT(*)::bigint AS count
-        FROM "products"
-        WHERE "isActive" = true
-          AND "stockQuantity" <= "lowStockThreshold"
-      `;
-      this.set(Number(rows[0]?.count ?? 0));
-    } catch (error) {
-      logger.warn('Metrics: low-stock gauge could not be derived', {
-        error: describeError(error),
-      });
-    }
+dbGauge(
+  'ibd_inventory_low_stock',
+  'Active products at or below their own lowStockThreshold (default 10) — the reorder list size',
+  'low-stock',
+  async () => {
+    const rows = await prisma.$queryRaw<Array<{ count: bigint }>>`
+      SELECT COUNT(*)::bigint AS count
+      FROM "products"
+      WHERE "isActive" = true
+        AND "stockQuantity" <= "lowStockThreshold"
+    `;
+    return Number(rows[0]?.count ?? 0);
   },
-});
+);
 
 /**
  * Checkout funnel (043 §6.2). Counters incremented at existing call sites — no new query, no new

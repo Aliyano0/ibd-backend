@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import logger from '@utils/logger.js';
+import { markDbActivity } from '@utils/db-activity.js';
 
 /**
  * Prisma Client Singleton
@@ -79,6 +80,9 @@ class DatabaseClient {
         connectionTimeoutMillis: 10000, // Wait 10s for new connection
         allowExitOnIdle: false, // Keep pool alive
       });
+
+      // Lets the metrics scrape tell "database is awake anyway" from "scraping would wake it".
+      this.pool.on('acquire', markDbActivity);
 
       // Create PostgreSQL adapter
       const adapter = new PrismaPg(this.pool);

@@ -47,6 +47,11 @@ Prometheus/Alertmanager/Grafana stack is parked in `reference/` for rollback onl
    treats a 401 as "no alerts" (spec 042 §7, not implemented). Leave it off; Grafana Cloud emails replace it.
 5. **Route labels.** HTTP rules use `route="checkout"` etc. These work only from the build containing the
    2026-10-08 route-group fix (spec 043); an older build labels everything `other`.
+6. **A scrape must never query Neon directly.** A 60 s scrape against a database that suspends after 5 idle
+   minutes keeps the compute awake 24/7 and drains the free compute hours (spec 049). The four DB-derived
+   gauges are served from a cache (`dbGauge` in `src/utils/metrics.ts`) refreshed only when the database is
+   already awake or the cache is 2 h old, so `ibd_inventory_*` / `xpay_pending_older_than_2h` can lag when the
+   shop is quiet — `ibd_db_gauges_age_seconds` shows by how much. Lengthening the scrape interval is not a fix.
 
 ## Connect it
 
