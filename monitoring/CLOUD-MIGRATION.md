@@ -98,6 +98,26 @@ curl -X DELETE -H "Authorization: Bearer $MIMIR_AUTH_TOKEN" \
 Validate the file first with `node scripts/verify-alert-rules.cjs`, and afterwards confirm `GET /api/v1/provisioning/alert-rules`
 returns exactly 42 rules in one folder. Then prove delivery with a throwaway rule `vector(1)` and delete it.
 
+## Paused (2026-10-22)
+
+All 42 alert rules in Grafana Cloud were re-imported **paused** to save Neon compute-hours while the plan is near its
+limit. Provisioned rules cannot be paused from the UI or the provisioning API (`provenanceMismatch`), and `rules sync`
+does not treat a pause as a change, so the working method is delete-and-reimport with the paused header:
+
+```bash
+# paused import (what was done) — after deleting the `alert-rules` folder via the API, see above
+mimirtool rules sync alert-rules.yml --concurrency 1 \
+  --extra-headers "X-Grafana-Alerting-Datasource-UID=grafanacloud-prom" \
+  --extra-headers "X-Grafana-Alerting-Alert-Rules-Paused=true"
+```
+
+**To resume:** delete the folder (`DELETE /api/folders/<uid>?forceDeleteRules=true`) and run the same `sync` command
+**without** the `Alert-Rules-Paused` header; re-enable the Metrics Endpoint scrape in **Connections → Metrics Endpoint**;
+confirm 42 rules and `paused: 0` via `GET /api/v1/provisioning/alert-rules`.
+
+While paused nothing alerts: not payments, not a stopped cron, not an unreachable Space. Keep UptimeRobot on
+`/api/v1/health` (it does not touch the database).
+
 ## Rollback to the local stack
 
 ```bash
