@@ -34,3 +34,11 @@ Full offline unit set (2026-11-08): **43 suites pass**. Four DB-backed suites un
 | M2 | Admin edits a product name, then open its page | New name shows (the edit cleared both caches) |
 | M3 | Neon → Monitoring, 24 h after backend 050 **and** frontend 047 are deployed | Long suspended stretches while the site is browsed; no 10-minute wake cycle |
 | M4 | Place a test order (sandbox / bank transfer), then open the product page | Stock figure reflects the order on the next visit |
+
+## Phase 2 (2026-11-09): `imageCount`
+| # | Case | Result |
+|---|---|---|
+| B1 | `getVariantsByProduct` returns `imageCount` per variant and no raw `_count`; JSON attributes still parsed (`tests/unit/variant-image-count.test.ts`) | ✅ |
+| B2 | The count comes from the same `findMany` (`include: { _count: { select: { images: true } } }`), one query | ✅ |
+| B3 | `inactive-visibility.test.ts` still passes (16/16 together with B1–B2) | ✅ |
+| B4 | Local server, dev DB, one temporary photo on Whiteboard 2x3: variants answer `imageCount` 1 / 0 / 0 (row removed afterwards) | ✅ |

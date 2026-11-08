@@ -1,6 +1,6 @@
 # 050 — Public catalogue cache: browsing must not keep Neon awake
 
-**Status**: ✅ **Implemented 2026-11-08** (uncommitted, not deployed)
+**Status**: ✅ **Phase 1 implemented 2026-11-08** (committed `9f6eea1`, not deployed) · ✅ **Phase 2 implemented 2026-11-09** (uncommitted)
 **Docs:** [API](./050-public-catalogue-cache-API.md) · [test cases](./050-public-catalogue-cache-TEST-CASES.md) · [progress](./050-Progress.md)
 **Related:** [049](./049-metrics-scrape-neon-autosuspend.md) (scrape and cron jobs), frontend spec `ibd-frontend/specs/047-vercel-usage-and-storefront-caching.md`
 
@@ -53,6 +53,11 @@ The abandoned-order sweep (`xpay-reconciliation.job.ts`) puts stock back from a 
 - A change made outside the API (a script, Prisma Studio, a manual SQL edit): up to 1 h (TTL); the category tree until the next API write or a restart.
 - The process is single-instance on the Space; a second instance would have its own cache. Each instance's own writes clear only its own cache, so other instances could stay stale for up to 1 h. Revisit (shared cache, or broadcast) if the API is ever scaled out.
 
+### 3.5 Phase 2 (2026-11-09): variant photo count
+`GET /products/:productId/variants` now returns **`imageCount`** on each variant, from `include: { _count: { select: { images: true } } }` in the same query (the raw `_count` is not exposed). The storefront fetches a variant's photos only when `imageCount > 0` (frontend 047 §4.7). Before, the product page asked for every selected variant's images and never displayed them, and Quick View asked even for variants with none.
+
+The answer is cached like every other public read and cleared by any write, including a variant photo upload.
+
 ## 4. Expected effect
 A product view that reaches the API is answered from memory. Neon wakes only for real work (login, cart, checkout, admin, and the scheduled jobs from 049) and for the first read after each write. Combined with frontend 047, which stops most requests reaching the API at all, the 10-minute cycle should disappear.
 
@@ -67,8 +72,11 @@ A product view that reaches the API is answered from memory. Neon wakes only for
 | `src/app.ts` | `clearPublicCacheOnWrite` mounted after the rate limiter, before the routes |
 | `src/jobs/xpay-reconciliation.job.ts` | clears the cache after an abandoned-order restock commits |
 | `tests/unit/public-cache.test.ts` | **new**: 13 cases |
+| `src/services/product.service.ts` | Phase 2: `getVariantsByProduct` adds `imageCount` |
+| `tests/unit/variant-image-count.test.ts` | **new**: 2 cases |
 
 ## 6. Change log
 | Date | Change |
 |---|---|
 | 2026-11-08 | Spec written and implemented (Phase 1). |
+| 2026-11-09 | Phase 2: `imageCount` on variants (§3.5). |

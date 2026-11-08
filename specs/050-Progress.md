@@ -6,7 +6,8 @@
 | 2. Write-side invalidation | ✅ done | 2026-11-08 | `clearPublicCacheOnWrite` in `app.ts`; also clears the `products:*` / `categories:*` service caches |
 | 3. Non-HTTP writes | ✅ done | 2026-11-08 | Abandoned-order sweep clears the cache after its restock commits |
 | 4. Tests | ✅ done | 2026-11-08 | 13 unit cases; local server check L1–L4 (see test cases) |
-| 5. Deploy and verify on the Space | ⏳ owner | — | Push `main` to GitHub + `space`, then M1–M4. Deploy together with frontend 047 for the full effect |
+| 5. Phase 2: `imageCount` on variants | ✅ done | 2026-11-09 | `getVariantsByProduct` + 2 unit cases; used by frontend 047 Phase 10 |
+| 6. Deploy and verify on the Space | ⏳ owner | — | Push `main` to GitHub + `space`, then M1–M4. Deploy **before** frontend 047, so the frontend never caches variants without `imageCount` |
 
 ## Open notes
 - The cache is per process. The Space runs one instance; revisit if the API is scaled out (spec §3.4).
