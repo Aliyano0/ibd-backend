@@ -957,11 +957,15 @@ export const getVariantsByProduct = async (
       ...(!includeInactive ? { isActive: true } : isActive !== undefined ? { isActive } : {}),
     },
     orderBy: { createdAt: 'asc' },
+    // Spec 050 Phase 2: how many photos each variant has, so the storefront asks for a variant's
+    // images only when there are some (one COUNT in the same query, instead of a request per variant).
+    include: { _count: { select: { images: true } } },
   });
 
-  // Parse attributes JSON string back to object
-  return variants.map(variant => ({
+  // Parse attributes JSON string back to object; expose the photo count as `imageCount`
+  return variants.map(({ _count, ...variant }) => ({
     ...variant,
+    imageCount: _count.images,
     attributes: typeof variant.attributes === 'string'
       ? JSON.parse(variant.attributes)
       : variant.attributes,
