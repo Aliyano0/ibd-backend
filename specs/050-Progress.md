@@ -1,0 +1,13 @@
+# 050 — Progress
+
+| Phase | Status | Date | Notes |
+|---|---|---|---|
+| 1. Read-side cache on public GETs | ✅ done | 2026-11-08 | `src/utils/public-cache.ts`; product, shipping and store-settings routes wrapped; tree-view cached until the next write; `/products/:id/stock` deliberately uncached |
+| 2. Write-side invalidation | ✅ done | 2026-11-08 | `clearPublicCacheOnWrite` in `app.ts`; also clears the `products:*` / `categories:*` service caches |
+| 3. Non-HTTP writes | ✅ done | 2026-11-08 | Abandoned-order sweep clears the cache after its restock commits |
+| 4. Tests | ✅ done | 2026-11-08 | 13 unit cases; local server check L1–L4 (see test cases) |
+| 5. Deploy and verify on the Space | ⏳ owner | — | Push `main` to GitHub + `space`, then M1–M4. Deploy together with frontend 047 for the full effect |
+
+## Open notes
+- The cache is per process. The Space runs one instance; revisit if the API is scaled out (spec §3.4).
+- `src/utils/cache.ts` starts a 5-minute `setInterval` at import that is never `unref`'d, so Jest waits for it unless run with `--forceExit`. Pre-existing; not changed here.
