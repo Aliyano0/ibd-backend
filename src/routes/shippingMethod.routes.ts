@@ -2,6 +2,7 @@ import { Router } from 'express';
 import * as shippingMethodController from '@controllers/shippingMethod.controller.js';
 import { authenticate, authorize } from '@middleware/auth.middleware.js';
 import { validateBody } from '@middleware/validate.middleware.js';
+import { cachePublicResponse } from '@utils/public-cache.js';
 import {
   createShippingMethodSchema,
   updateShippingMethodSchema,
@@ -16,9 +17,9 @@ const router = Router();
 /**
  * @route   GET /api/v1/shipping-methods
  * @desc    Get active shipping methods
- * @access  Public
+ * @access  Public (served from the public cache, spec 050)
  */
-router.get('/', shippingMethodController.getActiveShippingMethods);
+router.get('/', cachePublicResponse(), shippingMethodController.getActiveShippingMethods);
 
 /**
  * @route   GET /api/v1/shipping-methods/:id

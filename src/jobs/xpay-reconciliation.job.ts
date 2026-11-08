@@ -22,6 +22,7 @@
 import { prisma } from '@config/database.js';
 import { XPAY_CONFIG } from '@config/xpay.js';
 import { restockOrderItems } from '@services/order-stock.service.js';
+import { invalidatePublicCache } from '@utils/public-cache.js';
 import { xpayBreaker } from '@services/xpay.client.js';
 import {
   XPAY_NON_TERMINAL_PI_STATUSES,
@@ -484,6 +485,10 @@ const sweepAbandonedOrdersImpl = async (): Promise<void> => {
 
       if (didCancel) {
         cancelled += 1;
+
+        // Spec 050: stock went back on sale. This runs outside any HTTP request, so the write hook
+        // cannot see it; clear the public catalogue cache here, after the commit, instead.
+        invalidatePublicCache('xpay.sweep-abandoned restock');
 
         // §10 — the customer is told their hold was released. Detached for the same
         // reason as the webhook path: a sweep must never fail because mail did.

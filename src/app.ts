@@ -14,6 +14,7 @@ import {
 import { apiRateLimiter } from '@middleware/rateLimit.middleware.js';
 import { captureRawBody } from '@middleware/raw-body.middleware.js';
 import { httpMetrics } from '@utils/http-metrics.middleware.js';
+import { clearPublicCacheOnWrite } from '@utils/public-cache.js';
 import { APP_CONFIG } from '@utils/constants.js';
 import healthRoutes from '@routes/health.routes.js';
 import authRoutes from '@routes/auth.routes.js';
@@ -108,6 +109,10 @@ export const createApp = (): Express => {
   // other enumeration floods are bounded. The endpoint-specific limiters (auth,
   // receipts, drafts, guest tracking) layer on top of this for tighter caps.
   app.use(apiPrefix, apiRateLimiter);
+
+  // Spec 050: a successful write (admin edit, order, review…) empties the public catalogue cache,
+  // so the next storefront read sees the change. Logins, carts and profile writes are exempt.
+  app.use(clearPublicCacheOnWrite(apiPrefix));
 
   // Health check routes
   app.use(`${apiPrefix}/health`, healthRoutes);
