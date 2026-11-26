@@ -1,7 +1,7 @@
-import type { Request, Response, NextFunction } from 'express';
-import * as inquiryService from '@services/inquiry.service.js';
-import type { CreateInquiryInput } from '@validators/inquiry.validator.js';
-import { sendCreated } from '@utils/response.js';
+import type { Request, Response, NextFunction } from "express";
+import * as inquiryService from "@services/inquiry.service.js";
+import type { CreateInquiryInput } from "@validators/inquiry.validator.js";
+import { sendCreated } from "@utils/response.js";
 
 /**
  * Submit a bulk-order / school-list inquiry (public endpoint — spec 045).
@@ -19,7 +19,7 @@ export const createInquiry = async (
     sendCreated(
       res,
       { id },
-      'Thank you! We have your request and will reply on WhatsApp or by email.',
+      "Thank you! We have your request and will reply on WhatsApp or by email.",
     );
   } catch (error) {
     next(error);

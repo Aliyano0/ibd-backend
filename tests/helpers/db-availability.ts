@@ -13,10 +13,11 @@
  * `DIRECT_URL` counts as configured too, because `database.ts` falls back to it, so a
  * deployment or CI that defines only the direct URL still runs the DB suites.
  */
-const PLACEHOLDER_MARKER = 'not-configured';
+const PLACEHOLDER_MARKER = "not-configured";
 
 /** The URL a DB-backed suite will connect with. Empty when nothing is configured. */
-export const testDatabaseUrl = (): string => process.env.DATABASE_URL || process.env.DIRECT_URL || '';
+export const testDatabaseUrl = (): string =>
+  process.env.DATABASE_URL || process.env.DIRECT_URL || "";
 
 /** True when the configured URL is our "no database here" placeholder. */
 export const isPlaceholderDatabase = (url = testDatabaseUrl()): boolean =>
@@ -34,10 +35,9 @@ export const describeDb = dbTestsAvailable() ? describe : describe.skip;
 /** Loud one-liner so a skipped suite is visible rather than silently green. */
 export const announceSkippedDbSuite = (suite: string): void => {
   if (!dbTestsAvailable()) {
-    // eslint-disable-next-line no-console
     console.warn(
       `[${suite}] SKIPPED: no test database configured. Set DATABASE_URL (or DIRECT_URL) ` +
-        'to run these DB-backed suites.',
+        "to run these DB-backed suites.",
     );
   }
 };

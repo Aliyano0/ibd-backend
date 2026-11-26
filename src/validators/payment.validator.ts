@@ -1,11 +1,11 @@
-import { z } from 'zod';
-import { giftMessageSchema } from '@utils/gift-wrap.js';
+import { z } from "zod";
+import { giftMessageSchema } from "@utils/gift-wrap.js";
 
 // ═══════════════════════════════════════════════════════════════
 // Bank/Wallet Transfer Payment Validators (Spec 023)
 // ═══════════════════════════════════════════════════════════════
 
-export const PAYMENT_ACCOUNTS = ['bank', 'easypaisa', 'jazzcash', 'nayapay'] as const;
+export const PAYMENT_ACCOUNTS = ["bank", "easypaisa", "jazzcash", "nayapay"] as const;
 export type PaymentAccount = (typeof PAYMENT_ACCOUNTS)[number];
 
 /**
@@ -14,16 +14,16 @@ export type PaymentAccount = (typeof PAYMENT_ACCOUNTS)[number];
  */
 export const reUploadReceiptSchema = z
   .object({
-    receiptToken: z.string().min(1, 'Receipt token is required'),
-    guestEmail: z.string().email('Valid email is required').optional(), // required for guest ownership (enforced in controller)
+    receiptToken: z.string().min(1, "Receipt token is required"),
+    guestEmail: z.string().email("Valid email is required").optional(), // required for guest ownership (enforced in controller)
     _honeypot: z.string().optional(),
   })
   .superRefine((data, ctx) => {
     if (data._honeypot) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['_honeypot'],
-        message: 'Invalid submission',
+        path: ["_honeypot"],
+        message: "Invalid submission",
       });
     }
   });
@@ -40,8 +40,8 @@ export const verifyPaymentSchema = z
     if (!data.approved && !data.rejectionReason) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['rejectionReason'],
-        message: 'Rejection reason is required when rejecting a payment',
+        path: ["rejectionReason"],
+        message: "Rejection reason is required when rejecting a payment",
       });
     }
   });
@@ -52,8 +52,8 @@ export const verifyPaymentSchema = z
 export const pendingVerificationQuerySchema = z.object({
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(20),
-  sortBy: z.enum(['newest', 'oldest', 'amount']).optional().default('newest'),
-  timeRange: z.enum(['today', 'week', 'month', 'all']).optional().default('all'),
+  sortBy: z.enum(["newest", "oldest", "amount"]).optional().default("newest"),
+  timeRange: z.enum(["today", "week", "month", "all"]).optional().default("all"),
 });
 
 /**
@@ -62,7 +62,7 @@ export const pendingVerificationQuerySchema = z.object({
 export const verificationHistoryQuerySchema = z.object({
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(20),
-  status: z.enum(['approved', 'rejected', 'all']).optional().default('all'),
+  status: z.enum(["approved", "rejected", "all"]).optional().default("all"),
   dateFrom: z.coerce.date().optional(),
   dateTo: z.coerce.date().optional(),
 });
@@ -73,43 +73,43 @@ export const verificationHistoryQuerySchema = z.object({
  */
 export const createDraftOrderSchema = z
   .object({
-    guestEmail: z.string().email('Valid email is required').optional(),
+    guestEmail: z.string().email("Valid email is required").optional(),
     shippingAddress: z.object({
-      fullName: z.string().min(1, 'Full name is required'),
-      phoneNumber: z.string().min(1, 'Phone number is required'),
-      addressLine1: z.string().min(1, 'Address line 1 is required'),
+      fullName: z.string().min(1, "Full name is required"),
+      phoneNumber: z.string().min(1, "Phone number is required"),
+      addressLine1: z.string().min(1, "Address line 1 is required"),
       addressLine2: z.string().optional(),
-      city: z.string().min(1, 'City is required'),
-      state: z.string().min(1, 'State is required'),
-      postalCode: z.string().min(1, 'Postal code is required'),
-      country: z.string().default('Pakistan'),
+      city: z.string().min(1, "City is required"),
+      state: z.string().min(1, "State is required"),
+      postalCode: z.string().min(1, "Postal code is required"),
+      country: z.string().default("Pakistan"),
     }),
     billingAddress: z
       .object({
-        fullName: z.string().min(1, 'Full name is required'),
-        phoneNumber: z.string().min(1, 'Phone number is required'),
-        addressLine1: z.string().min(1, 'Address line 1 is required'),
+        fullName: z.string().min(1, "Full name is required"),
+        phoneNumber: z.string().min(1, "Phone number is required"),
+        addressLine1: z.string().min(1, "Address line 1 is required"),
         addressLine2: z.string().optional(),
-        city: z.string().min(1, 'City is required'),
-        state: z.string().min(1, 'State is required'),
-        postalCode: z.string().min(1, 'Postal code is required'),
-        country: z.string().default('Pakistan'),
+        city: z.string().min(1, "City is required"),
+        state: z.string().min(1, "State is required"),
+        postalCode: z.string().min(1, "Postal code is required"),
+        country: z.string().default("Pakistan"),
       })
       .optional(),
     sameAsShipping: z.boolean().optional().default(false),
     items: z
       .array(
         z.object({
-          productId: z.string().min(1, 'Product ID is required'),
+          productId: z.string().min(1, "Product ID is required"),
           variantId: z.string().optional(),
-          quantity: z.number().int().positive('Quantity must be positive'),
+          quantity: z.number().int().positive("Quantity must be positive"),
           // Gift wrap choice (spec 047) — re-checked against the current switch and fee on resume
           giftWrap: z.boolean().optional(),
           giftMessage: giftMessageSchema,
         }),
       )
-      .min(1, 'At least one item is required'),
-    paymentMethod: z.enum(['COD', 'BANK_TRANSFER']),
+      .min(1, "At least one item is required"),
+    paymentMethod: z.enum(["COD", "BANK_TRANSFER"]),
     paymentAccountSelected: z.enum(PAYMENT_ACCOUNTS).optional(),
     subtotal: z.number().nonnegative(),
     shippingCost: z.number().nonnegative().optional().default(0),
@@ -123,8 +123,8 @@ export const createDraftOrderSchema = z
     if (data._honeypot) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['_honeypot'],
-        message: 'Invalid submission',
+        path: ["_honeypot"],
+        message: "Invalid submission",
       });
     }
   });
@@ -157,23 +157,23 @@ export type CreateDraftOrderData = z.infer<typeof createDraftOrderSchema>;
  */
 export const xpayCreateIntentSchema = z
   .object({
-    orderId: z.string().trim().min(1, 'Order ID is required'),
+    orderId: z.string().trim().min(1, "Order ID is required"),
     // SDK-side method naming, mapped to the API value server-side (§2.7). The
     // enum is the complete SDK vocabulary; which of them we *offer* is decided by
     // the registry (embedded + enabled), not by this schema.
     paymentMethod: z
-      .enum(['card', 'jazzcash', 'easypaisa', 'googlepay', 'bnpl', 'rtp', 'dqr'])
-      .default('card'),
-    guestEmail: z.string().trim().email('A valid email address is required').optional(),
-    orderNumber: z.string().trim().min(1, 'Order number is required').max(64).optional(),
+      .enum(["card", "jazzcash", "easypaisa", "googlepay", "bnpl", "rtp", "dqr"])
+      .default("card"),
+    guestEmail: z.string().trim().email("A valid email address is required").optional(),
+    orderNumber: z.string().trim().min(1, "Order number is required").max(64).optional(),
     _honeypot: z.string().optional(),
   })
   .superRefine((data, ctx) => {
     if (data._honeypot) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['_honeypot'],
-        message: 'Invalid submission',
+        path: ["_honeypot"],
+        message: "Invalid submission",
       });
     }
 
@@ -183,15 +183,15 @@ export const xpayCreateIntentSchema = z
     if (data.guestEmail && !data.orderNumber) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['orderNumber'],
-        message: 'Order number is required for guest payments',
+        path: ["orderNumber"],
+        message: "Order number is required for guest payments",
       });
     }
     if (data.orderNumber && !data.guestEmail) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['guestEmail'],
-        message: 'Email is required for guest payments',
+        path: ["guestEmail"],
+        message: "Email is required for guest payments",
       });
     }
   });
@@ -199,13 +199,11 @@ export const xpayCreateIntentSchema = z
 export const xpayIntentIdParamSchema = z.object({
   // Rejecting malformed PI ids at the edge keeps junk out of the attempt lookup
   // and out of the logs.
-  paymentIntentId: z
-    .string()
-    .regex(/^xpay_pi_[A-Za-z0-9_-]+$/, 'Invalid payment intent id'),
+  paymentIntentId: z.string().regex(/^xpay_pi_[A-Za-z0-9_-]+$/, "Invalid payment intent id"),
 });
 
 export const xpayOrderIdParamSchema = z.object({
-  orderId: z.string().trim().min(1, 'Order ID is required'),
+  orderId: z.string().trim().min(1, "Order ID is required"),
 });
 
 /**
@@ -213,17 +211,11 @@ export const xpayOrderIdParamSchema = z.object({
  * call a pure database read, which is what makes the status endpoints cheap and
  * immune to a gateway outage.
  */
-const refreshFlag = z
-  .enum(['1', 'true', '0', 'false'])
-  .optional();
+const refreshFlag = z.enum(["1", "true", "0", "false"]).optional();
 
 /** The guest ownership proof pair, worded identically in every schema that takes it. */
-const guestEmailField = z
-  .string()
-  .trim()
-  .email('A valid email address is required')
-  .optional();
-const orderNumberField = z.string().trim().min(1, 'Order number is required').max(64).optional();
+const guestEmailField = z.string().trim().email("A valid email address is required").optional();
+const orderNumberField = z.string().trim().min(1, "Order number is required").max(64).optional();
 
 /**
  * §5.2 — status by **PaymentIntent**. The email alone is the proof: the PI id this
@@ -255,15 +247,15 @@ export const xpayOrderStatusQuerySchema = z
     if (data.guestEmail && !data.orderNumber) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['orderNumber'],
-        message: 'Order number is required for guest status requests',
+        path: ["orderNumber"],
+        message: "Order number is required for guest status requests",
       });
     }
     if (data.orderNumber && !data.guestEmail) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['guestEmail'],
-        message: 'Email is required for guest status requests',
+        path: ["guestEmail"],
+        message: "Email is required for guest status requests",
       });
     }
   });
@@ -283,7 +275,7 @@ export type XPayOrderIdParamData = z.infer<typeof xpayOrderIdParamSchema>;
  * be used to probe which addresses have an active saved checkout.
  */
 export const sendDraftLinkSchema = z.object({
-  email: z.string().trim().email('A valid email address is required'),
+  email: z.string().trim().email("A valid email address is required"),
   _honeypot: z.string().optional(),
 });
 

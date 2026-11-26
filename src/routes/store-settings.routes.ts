@@ -1,6 +1,6 @@
-import { Router } from 'express';
-import * as controller from '@controllers/store-settings.controller.js';
-import { cachePublicResponse } from '@utils/public-cache.js';
+import { Router } from "express";
+import * as controller from "@controllers/store-settings.controller.js";
+import { cachePublicResponse } from "@utils/public-cache.js";
 
 const router = Router();
 
@@ -10,6 +10,6 @@ const router = Router();
  * @access  Public (no personal data). Served from the public cache (spec 050); a save in
  *          Admin → Features clears it, so the change shows on the next request.
  */
-router.get('/', cachePublicResponse(), controller.getPublicSettings);
+router.get("/", cachePublicResponse(), controller.getPublicSettings);
 
 export default router;

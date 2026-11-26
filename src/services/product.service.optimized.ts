@@ -8,10 +8,10 @@
  * 4. Query result minimization
  */
 
-import { prisma } from '@config/database.js';
-import { cache, cacheKeys, invalidateProductCache } from '@utils/cache.js';
-import type { Prisma } from '@prisma/client';
-import type { ProductQuery } from '@validators/product.validator.js';
+import { prisma } from "@config/database.js";
+import { cache, cacheKeys, invalidateProductCache } from "@utils/cache.js";
+import type { Prisma } from "@prisma/client";
+import type { ProductQuery } from "@validators/product.validator.js";
 
 // Cache TTLs (in seconds)
 const CACHE_TTL = {
@@ -68,7 +68,7 @@ export const getProductsOptimized = async (query: ProductQuery) => {
   const where: Prisma.ProductWhereInput = {};
 
   // Only filter by isActive if includeInactive is not set to 'true'
-  if (query.includeInactive !== 'true') {
+  if (query.includeInactive !== "true") {
     where.isActive = true;
   }
 
@@ -78,7 +78,7 @@ export const getProductsOptimized = async (query: ProductQuery) => {
   const requestedCategoryIds: string[] = [];
   if (query.categoryId) requestedCategoryIds.push(query.categoryId);
   if (query.categoryIds) {
-    for (const id of query.categoryIds.split(',')) {
+    for (const id of query.categoryIds.split(",")) {
       const trimmed = id.trim();
       if (trimmed) requestedCategoryIds.push(trimmed);
     }
@@ -103,22 +103,22 @@ export const getProductsOptimized = async (query: ProductQuery) => {
 
   if (query.search) {
     where.OR = [
-      { name: { contains: query.search, mode: 'insensitive' } },
-      { description: { contains: query.search, mode: 'insensitive' } },
-      { sku: { contains: query.search, mode: 'insensitive' } },
+      { name: { contains: query.search, mode: "insensitive" } },
+      { description: { contains: query.search, mode: "insensitive" } },
+      { sku: { contains: query.search, mode: "insensitive" } },
     ];
   }
 
   if (query.isFeatured !== undefined) {
-    where.isFeatured = query.isFeatured === 'true';
+    where.isFeatured = query.isFeatured === "true";
   }
 
   if (query.isNewArrival !== undefined) {
-    where.isNewArrival = query.isNewArrival === 'true';
+    where.isNewArrival = query.isNewArrival === "true";
   }
 
   if (query.locallyManufactured !== undefined) {
-    where.locallyManufactured = query.locallyManufactured === 'true';
+    where.locallyManufactured = query.locallyManufactured === "true";
   }
 
   if (query.minPrice || query.maxPrice) {
@@ -127,57 +127,63 @@ export const getProductsOptimized = async (query: ProductQuery) => {
     if (query.maxPrice) where.price.lte = parseFloat(query.maxPrice);
   }
 
-  if (query.inStock === 'true') {
+  if (query.inStock === "true") {
     where.stockQuantity = { gt: 0 };
   }
 
   // Variant attribute filters
   // Filter products that have at least one variant matching the specified attributes
-  if (query.size || query.color || query.bindingType || query.paperQuality ||
-      query.pageCount || query.material || query.packSize) {
-
+  if (
+    query.size ||
+    query.color ||
+    query.bindingType ||
+    query.paperQuality ||
+    query.pageCount ||
+    query.material ||
+    query.packSize
+  ) {
     // Build variant attribute conditions
     const attributeConditions: any[] = [];
 
     if (query.size) {
       attributeConditions.push({
-        attributes: { contains: `"size":"${query.size}"` }
+        attributes: { contains: `"size":"${query.size}"` },
       });
     }
 
     if (query.color) {
       attributeConditions.push({
-        attributes: { contains: `"color":"${query.color}"` }
+        attributes: { contains: `"color":"${query.color}"` },
       });
     }
 
     if (query.bindingType) {
       attributeConditions.push({
-        attributes: { contains: `"bindingType":"${query.bindingType}"` }
+        attributes: { contains: `"bindingType":"${query.bindingType}"` },
       });
     }
 
     if (query.paperQuality) {
       attributeConditions.push({
-        attributes: { contains: `"paperQuality":"${query.paperQuality}"` }
+        attributes: { contains: `"paperQuality":"${query.paperQuality}"` },
       });
     }
 
     if (query.pageCount) {
       attributeConditions.push({
-        attributes: { contains: `"pageCount":${query.pageCount}` }
+        attributes: { contains: `"pageCount":${query.pageCount}` },
       });
     }
 
     if (query.material) {
       attributeConditions.push({
-        attributes: { contains: `"material":"${query.material}"` }
+        attributes: { contains: `"material":"${query.material}"` },
       });
     }
 
     if (query.packSize) {
       attributeConditions.push({
-        attributes: { contains: `"packSize":${query.packSize}` }
+        attributes: { contains: `"packSize":${query.packSize}` },
       });
     }
 
@@ -186,30 +192,30 @@ export const getProductsOptimized = async (query: ProductQuery) => {
       where.variants = {
         some: {
           isActive: true,
-          AND: attributeConditions
-        }
+          AND: attributeConditions,
+        },
       };
     }
   }
 
   // Order by
-  let orderBy: Prisma.ProductOrderByWithRelationInput = { createdAt: 'desc' };
+  let orderBy: Prisma.ProductOrderByWithRelationInput = { createdAt: "desc" };
   if (query.sortBy) {
     switch (query.sortBy) {
-      case 'price_asc':
-        orderBy = { price: 'asc' };
+      case "price_asc":
+        orderBy = { price: "asc" };
         break;
-      case 'price_desc':
-        orderBy = { price: 'desc' };
+      case "price_desc":
+        orderBy = { price: "desc" };
         break;
-      case 'newest':
-        orderBy = { createdAt: 'desc' };
+      case "newest":
+        orderBy = { createdAt: "desc" };
         break;
-      case 'popular':
-        orderBy = { totalReviews: 'desc' };
+      case "popular":
+        orderBy = { totalReviews: "desc" };
         break;
-      case 'rating':
-        orderBy = { averageRating: 'desc' };
+      case "rating":
+        orderBy = { averageRating: "desc" };
         break;
     }
   }
@@ -260,7 +266,7 @@ export const getProductsOptimized = async (query: ProductQuery) => {
         // Only fetch first image (for listing view)
         images: {
           take: 1,
-          orderBy: { displayOrder: 'asc' },
+          orderBy: { displayOrder: "asc" },
           select: {
             id: true,
             url: true,
@@ -369,7 +375,7 @@ export const getProductBySlugOptimized = async (slug: string) => {
       },
       // All images for detail page
       images: {
-        orderBy: { displayOrder: 'asc' },
+        orderBy: { displayOrder: "asc" },
         select: {
           id: true,
           productId: true,
@@ -422,12 +428,12 @@ export const getTopSellerIdsOptimized = async (limit: number = 10): Promise<stri
   // Fetch from database
   const topProducts = await prisma.product.findMany({
     where: { isActive: true },
-    orderBy: { totalReviews: 'desc' },
+    orderBy: { totalReviews: "desc" },
     take: limit,
     select: { id: true },
   });
 
-  const ids = topProducts.map(p => p.id);
+  const ids = topProducts.map((p) => p.id);
 
   // Cache for 1 hour
   cache.set(cacheKey, ids, CACHE_TTL.TOP_SELLERS);

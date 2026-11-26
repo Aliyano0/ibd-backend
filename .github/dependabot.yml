@@ -1,0 +1,54 @@
+# Weekly update pull requests (spec 051 foundation), the same policy as the eventplanner repositories: a release is
+# adopted only once it is at least two weeks old (cooldown). Security updates are not delayed by the cooldown.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    ignore:
+      # The Node types follow the Node major we run (24, .nvmrc and the Dockerfile); a newer major comes with a Node upgrade.
+      - dependency-name: "@types/node"
+        versions: [">=25"]
+      # TypeScript 7 comes through its own review once typescript-eslint and ts-jest support it.
+      - dependency-name: "typescript"
+        versions: [">=7"]
+      # Prisma 8 is a release candidate; take it only as a stable major, with a migration review.
+      - dependency-name: "prisma"
+        versions: [">=8"]
+      - dependency-name: "@prisma/*"
+        versions: [">=8"]
+      # Held majors: each needs its own migration and a look at the code that uses it.
+      - dependency-name: "googleapis"
+        versions: [">=174"]
+      - dependency-name: "dotenv"
+        versions: [">=17"]
+      - dependency-name: "node-cron"
+        versions: [">=4"]
+      - dependency-name: "@types/jest"
+        versions: [">=30"]
+      - dependency-name: "@types/supertest"
+        versions: [">=7"]
+    # Minor and patch updates arrive as one pull request; each major stays its own, since it needs a review.
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    ignore:
+      # Stay on the Node major in .nvmrc.
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]

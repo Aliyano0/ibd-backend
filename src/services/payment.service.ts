@@ -1,19 +1,19 @@
-import { prisma } from '@config/database.js';
-import { BadRequestError, NotFoundError, ConflictError } from '@utils/errors.js';
-import logger from '@utils/logger.js';
-import type { Prisma } from '@prisma/client';
+import { prisma } from "@config/database.js";
+import { BadRequestError, NotFoundError, ConflictError } from "@utils/errors.js";
+import logger from "@utils/logger.js";
+import type { Prisma } from "@prisma/client";
 import type {
   PendingVerificationQueryData,
   VerificationHistoryQueryData,
-} from '@validators/payment.validator.js';
+} from "@validators/payment.validator.js";
 import {
   sendAdminPaymentReceiptEmail,
   sendAdminOrderNotification,
   sendPaymentApprovedEmail,
   sendPaymentRejectedEmail,
-} from './email.service.js';
-import { getSignedReceiptUrl } from './receipt-url.service.js';
-import { emailGiftWrap } from '@services/gift-wrap.service.js';
+} from "./email.service.js";
+import { getSignedReceiptUrl } from "./receipt-url.service.js";
+import { emailGiftWrap } from "@services/gift-wrap.service.js";
 
 // ============================================
 // ADMIN PAYMENT VERIFICATION SERVICES (Spec 023)
@@ -32,36 +32,36 @@ const getCustomerName = (order: {
     return order.user.fullName;
   }
   try {
-    const addr = typeof order.shippingAddress === 'string'
-      ? (JSON.parse(order.shippingAddress) as { fullName?: string })
-      : (order.shippingAddress as { fullName?: string });
+    const addr =
+      typeof order.shippingAddress === "string"
+        ? (JSON.parse(order.shippingAddress) as { fullName?: string })
+        : (order.shippingAddress as { fullName?: string });
     if (addr?.fullName) {
       return addr.fullName;
     }
   } catch {
     // fall through
   }
-  return order.guestEmail ?? 'Guest customer';
+  return order.guestEmail ?? "Guest customer";
 };
 
-const isPdfReceipt = (publicId: string): boolean =>
-  publicId.toLowerCase().endsWith('.pdf');
+const isPdfReceipt = (publicId: string): boolean => publicId.toLowerCase().endsWith(".pdf");
 
 /**
  * Get bank transfer orders awaiting verification (admin)
  */
 export const getPendingVerifications = async (query: PendingVerificationQueryData) => {
-  const { page = 1, limit = 20, sortBy = 'newest', timeRange = 'all' } = query;
+  const { page = 1, limit = 20, sortBy = "newest", timeRange = "all" } = query;
   const skip = (page - 1) * limit;
 
   const createdAt: Prisma.DateTimeFilter | undefined = (() => {
     const now = new Date();
     switch (timeRange) {
-      case 'today':
+      case "today":
         return { gte: new Date(now.getFullYear(), now.getMonth(), now.getDate()) };
-      case 'week':
+      case "week":
         return { gte: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000) };
-      case 'month':
+      case "month":
         return { gte: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000) };
       default:
         return undefined;
@@ -70,18 +70,18 @@ export const getPendingVerifications = async (query: PendingVerificationQueryDat
 
   const orderBy: Prisma.OrderOrderByWithRelationInput[] = (() => {
     switch (sortBy) {
-      case 'oldest':
-        return [{ createdAt: 'asc' }];
-      case 'amount':
-        return [{ total: 'desc' }];
+      case "oldest":
+        return [{ createdAt: "asc" }];
+      case "amount":
+        return [{ total: "desc" }];
       default:
-        return [{ createdAt: 'desc' }];
+        return [{ createdAt: "desc" }];
     }
   })();
 
   const where: Prisma.OrderWhereInput = {
-    status: 'PENDING',
-    paymentMethod: 'BANK_TRANSFER',
+    status: "PENDING",
+    paymentMethod: "BANK_TRANSFER",
     ...(createdAt ? { createdAt } : {}),
   };
 
@@ -120,7 +120,7 @@ export const getPendingVerifications = async (query: PendingVerificationQueryDat
       receiptUrl: order.payment?.receiptPublicId
         ? getSignedReceiptUrl(
             order.payment.receiptPublicId,
-            isPdfReceipt(order.payment.receiptPublicId) ? 'raw' : 'image',
+            isPdfReceipt(order.payment.receiptPublicId) ? "raw" : "image",
             API_URL_TTL,
           )
         : null,
@@ -157,19 +157,19 @@ export const verifyPayment = async (
   });
 
   if (!order) {
-    throw new NotFoundError('Order not found');
+    throw new NotFoundError("Order not found");
   }
 
-  if (order.paymentMethod !== 'BANK_TRANSFER') {
-    throw new BadRequestError('This order was not paid via bank transfer');
+  if (order.paymentMethod !== "BANK_TRANSFER") {
+    throw new BadRequestError("This order was not paid via bank transfer");
   }
 
-  if (order.status !== 'PENDING') {
-    throw new ConflictError('This order has already been verified');
+  if (order.status !== "PENDING") {
+    throw new ConflictError("This order has already been verified");
   }
 
   if (!data.approved && !data.rejectionReason) {
-    throw new BadRequestError('Rejection reason is required when rejecting a payment');
+    throw new BadRequestError("Rejection reason is required when rejecting a payment");
   }
 
   const verifiedAt = new Date();
@@ -178,14 +178,14 @@ export const verifyPayment = async (
     prisma.order.update({
       where: { id: orderId },
       data: {
-        status: data.approved ? 'CONFIRMED' : 'PAYMENT_REJECTED',
-        paymentStatus: data.approved ? 'PAID' : 'FAILED',
+        status: data.approved ? "CONFIRMED" : "PAYMENT_REJECTED",
+        paymentStatus: data.approved ? "PAID" : "FAILED",
       },
     }),
     prisma.payment.update({
       where: { orderId },
       data: {
-        paymentStatus: data.approved ? 'PAID' : 'FAILED',
+        paymentStatus: data.approved ? "PAID" : "FAILED",
         verifiedAt,
         verifiedBy: adminId,
         rejectedReason: data.approved ? null : data.rejectionReason!,
@@ -194,7 +194,7 @@ export const verifyPayment = async (
     }),
   ]);
 
-  logger.info('[PaymentVerification] Payment verification completed', {
+  logger.info("[PaymentVerification] Payment verification completed", {
     orderId,
     adminId,
     approved: data.approved,
@@ -222,7 +222,7 @@ export const verifyPayment = async (
                     id: true,
                     name: true,
                     slug: true,
-                    images: { take: 1, orderBy: { displayOrder: 'asc' } },
+                    images: { take: 1, orderBy: { displayOrder: "asc" } },
                   },
                 },
               },
@@ -259,23 +259,23 @@ export const verifyPayment = async (
             orderId: fullOrder.id,
             orderNumber: fullOrder.orderNumber,
             displayNumber: fullOrder.displayNumber,
-            orderDate: fullOrder.createdAt.toLocaleDateString('en-US', {
-              year: 'numeric',
-              month: 'long',
-              day: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
+            orderDate: fullOrder.createdAt.toLocaleDateString("en-US", {
+              year: "numeric",
+              month: "long",
+              day: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
             }),
             customerName,
             customerEmail,
-            userId: fullOrder.userId ?? '',
+            userId: fullOrder.userId ?? "",
             items: fullOrder.items.map((item) => {
               let variantAttributes: Record<string, string> | null = null;
               if (item.variantAttributes) {
                 try {
                   variantAttributes =
-                    typeof item.variantAttributes === 'string'
-                      ? JSON.parse(item.variantAttributes as string)
+                    typeof item.variantAttributes === "string"
+                      ? JSON.parse(item.variantAttributes)
                       : (item.variantAttributes as Record<string, string>);
                 } catch {
                   variantAttributes = item.variantAttributes as Record<string, string>;
@@ -297,13 +297,13 @@ export const verifyPayment = async (
             total: Number(fullOrder.total),
             paymentMethod: fullOrder.paymentMethod,
             shippingAddress: {
-              fullName: shippingAddr.fullName || '',
-              phoneNumber: shippingAddr.phoneNumber || '',
-              addressLine1: shippingAddr.addressLine1 || '',
+              fullName: shippingAddr.fullName || "",
+              phoneNumber: shippingAddr.phoneNumber || "",
+              addressLine1: shippingAddr.addressLine1 || "",
               addressLine2: shippingAddr.addressLine2,
-              city: shippingAddr.city || '',
-              postalCode: shippingAddr.postalCode || '',
-              country: shippingAddr.country || 'Pakistan',
+              city: shippingAddr.city || "",
+              postalCode: shippingAddr.postalCode || "",
+              country: shippingAddr.country || "Pakistan",
             },
           });
         }
@@ -336,14 +336,14 @@ export const verifyPayment = async (
  * Verification history (admin) — approved and rejected bank transfer orders
  */
 export const getVerificationHistory = async (query: VerificationHistoryQueryData) => {
-  const { page = 1, limit = 20, status = 'all', dateFrom, dateTo } = query;
+  const { page = 1, limit = 20, status = "all", dateFrom, dateTo } = query;
   const skip = (page - 1) * limit;
 
   const paymentStatusFilter =
-    status === 'approved' ? 'PAID' : status === 'rejected' ? 'FAILED' : undefined;
+    status === "approved" ? "PAID" : status === "rejected" ? "FAILED" : undefined;
 
   const where: Prisma.PaymentWhereInput = {
-    paymentMethod: 'BANK_TRANSFER',
+    paymentMethod: "BANK_TRANSFER",
     verifiedAt: { not: null },
     ...(paymentStatusFilter ? { paymentStatus: paymentStatusFilter } : {}),
     ...(dateFrom || dateTo
@@ -368,7 +368,7 @@ export const getVerificationHistory = async (query: VerificationHistoryQueryData
   const [payments, total] = await Promise.all([
     prisma.payment.findMany({
       where,
-      orderBy: { verifiedAt: 'desc' },
+      orderBy: { verifiedAt: "desc" },
       skip,
       take: limit,
       include: {
@@ -395,12 +395,12 @@ export const getVerificationHistory = async (query: VerificationHistoryQueryData
         isGuest: !payment.order.user,
       },
       amount: Number(payment.amount),
-      status: payment.paymentStatus === 'PAID' ? 'approved' : 'rejected',
+      status: payment.paymentStatus === "PAID" ? "approved" : "rejected",
       rejectedReason: payment.rejectedReason,
       receiptUrl: payment.receiptPublicId
         ? getSignedReceiptUrl(
             payment.receiptPublicId,
-            isPdfReceipt(payment.receiptPublicId) ? 'raw' : 'image',
+            isPdfReceipt(payment.receiptPublicId) ? "raw" : "image",
             API_URL_TTL,
           )
         : null,
@@ -431,7 +431,7 @@ export const notifyAdminOfReUpload = async (orderId: string): Promise<void> => {
   }
 
   const customerName = getCustomerName(order);
-  const customerEmail = order.user?.email ?? order.guestEmail ?? 'unknown';
+  const customerEmail = order.user?.email ?? order.guestEmail ?? "unknown";
 
   await sendAdminPaymentReceiptEmail(order, order.payment, {
     customerName,

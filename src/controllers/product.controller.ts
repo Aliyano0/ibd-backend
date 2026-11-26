@@ -1,13 +1,13 @@
-import type { Request, Response, NextFunction } from 'express';
-import * as productService from '@services/product.service.js';
+import type { Request, Response, NextFunction } from "express";
+import * as productService from "@services/product.service.js";
 import {
   getProductsOptimized,
-  getProductBySlugOptimized
-} from '@services/product.service.optimized.js';
-import { sendSuccess, sendCreated } from '@utils/response.js';
-import { getStringParam } from '@utils/request.js';
-import { isAdminRequest, isStaffRequest } from '@utils/admin-request.js';
-import { NotFoundError } from '@utils/errors.js';
+  getProductBySlugOptimized,
+} from "@services/product.service.optimized.js";
+import { sendSuccess, sendCreated } from "@utils/response.js";
+import { getStringParam } from "@utils/request.js";
+import { isAdminRequest, isStaffRequest } from "@utils/admin-request.js";
+import { NotFoundError } from "@utils/errors.js";
 
 // ============================================
 // CATEGORY CONTROLLERS
@@ -20,7 +20,7 @@ export const createCategory = async (
 ): Promise<void> => {
   try {
     const category = await productService.createCategory(req.body);
-    sendCreated(res, category, 'Category created successfully');
+    sendCreated(res, category, "Category created successfully");
   } catch (error) {
     next(error);
   }
@@ -45,7 +45,7 @@ export const getCategoryById = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const id = getStringParam(req.params.id, 'category ID');
+    const id = getStringParam(req.params.id, "category ID");
     const category = await productService.getCategoryById(id, isAdminRequest(req));
     sendSuccess(res, category);
   } catch (error) {
@@ -59,7 +59,7 @@ export const getCategoryBySlug = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const slug = getStringParam(req.params.slug, 'category slug');
+    const slug = getStringParam(req.params.slug, "category slug");
     const category = await productService.getCategoryBySlug(slug, isAdminRequest(req));
     sendSuccess(res, category);
   } catch (error) {
@@ -73,9 +73,9 @@ export const updateCategory = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const id = getStringParam(req.params.id, 'category ID');
+    const id = getStringParam(req.params.id, "category ID");
     const category = await productService.updateCategory(id, req.body);
-    sendSuccess(res, category, 'Category updated successfully');
+    sendSuccess(res, category, "Category updated successfully");
   } catch (error) {
     next(error);
   }
@@ -87,7 +87,7 @@ export const deleteCategory = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const id = getStringParam(req.params.id, 'category ID');
+    const id = getStringParam(req.params.id, "category ID");
     const result = await productService.deleteCategory(id);
     sendSuccess(res, result);
   } catch (error) {
@@ -106,7 +106,7 @@ export const createProduct = async (
 ): Promise<void> => {
   try {
     const product = await productService.createProduct(req.body);
-    sendCreated(res, product, 'Product created successfully');
+    sendCreated(res, product, "Product created successfully");
   } catch (error) {
     next(error);
   }
@@ -139,7 +139,7 @@ export const getProductById = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const id = getStringParam(req.params.id, 'product ID');
+    const id = getStringParam(req.params.id, "product ID");
     const product = await productService.getProductById(id, isStaffRequest(req));
     sendSuccess(res, product);
   } catch (error) {
@@ -153,12 +153,15 @@ export const getProductBySlug = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const slug = getStringParam(req.params.slug, 'product slug');
+    const slug = getStringParam(req.params.slug, "product slug");
+    // The cached lookup is typed loosely; this narrows it to the one field read below. (The lint rule is wrong here:
+    // without the assertion the property does not exist on the inferred type.)
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
     const product = (await getProductBySlugOptimized(slug)) as { isActive?: boolean } | null;
 
     // The slug lookup is cached and includes `isActive`; hide a deleted product from everyone but admins.
     if (!product || (!product.isActive && !isStaffRequest(req))) {
-      throw new NotFoundError('Product not found');
+      throw new NotFoundError("Product not found");
     }
 
     sendSuccess(res, product);
@@ -173,9 +176,9 @@ export const updateProduct = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const id = getStringParam(req.params.id, 'product ID');
+    const id = getStringParam(req.params.id, "product ID");
     const product = await productService.updateProduct(id, req.body);
-    sendSuccess(res, product, 'Product updated successfully');
+    sendSuccess(res, product, "Product updated successfully");
   } catch (error) {
     next(error);
   }
@@ -187,7 +190,7 @@ export const deleteProduct = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const id = getStringParam(req.params.id, 'product ID');
+    const id = getStringParam(req.params.id, "product ID");
     const result = await productService.deleteProduct(id);
     sendSuccess(res, result);
   } catch (error) {
@@ -206,7 +209,7 @@ export const createVariant = async (
 ): Promise<void> => {
   try {
     const variant = await productService.createVariant(req.body);
-    sendCreated(res, variant, 'Variant created successfully');
+    sendCreated(res, variant, "Variant created successfully");
   } catch (error) {
     next(error);
   }
@@ -218,10 +221,10 @@ export const getVariantsByProduct = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const productId = getStringParam(req.params.productId, 'product ID');
+    const productId = getStringParam(req.params.productId, "product ID");
     const isActiveParam = req.query.isActive;
     const isActive =
-      isActiveParam === 'true' ? true : isActiveParam === 'false' ? false : undefined;
+      isActiveParam === "true" ? true : isActiveParam === "false" ? false : undefined;
     const variants = await productService.getVariantsByProduct(
       productId,
       isActive,
@@ -240,9 +243,9 @@ export const updateVariant = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const id = getStringParam(req.params.id, 'variant ID');
+    const id = getStringParam(req.params.id, "variant ID");
     const variant = await productService.updateVariant(id, req.body);
-    sendSuccess(res, variant, 'Variant updated successfully');
+    sendSuccess(res, variant, "Variant updated successfully");
   } catch (error) {
     next(error);
   }
@@ -254,7 +257,7 @@ export const deleteVariant = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const id = getStringParam(req.params.id, 'variant ID');
+    const id = getStringParam(req.params.id, "variant ID");
     const result = await productService.deleteVariant(id);
     sendSuccess(res, result);
   } catch (error) {
@@ -268,9 +271,9 @@ export const setDefaultVariant = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const productId = getStringParam(req.params.productId, 'product ID');
+    const productId = getStringParam(req.params.productId, "product ID");
     const product = await productService.setDefaultVariant(productId, req.body);
-    sendSuccess(res, product, 'Default variant set successfully');
+    sendSuccess(res, product, "Default variant set successfully");
   } catch (error) {
     next(error);
   }
@@ -287,7 +290,7 @@ export const addVariantImage = async (
 ): Promise<void> => {
   try {
     const image = await productService.addVariantImage(req.body);
-    sendCreated(res, image, 'Variant image added successfully');
+    sendCreated(res, image, "Variant image added successfully");
   } catch (error) {
     next(error);
   }
@@ -299,7 +302,7 @@ export const getVariantImages = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const variantId = getStringParam(req.params.variantId, 'variant ID');
+    const variantId = getStringParam(req.params.variantId, "variant ID");
     const images = await productService.getVariantImages(variantId, isAdminRequest(req));
     sendSuccess(res, images);
   } catch (error) {
@@ -313,9 +316,9 @@ export const updateVariantImage = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const id = getStringParam(req.params.id, 'variant image ID');
+    const id = getStringParam(req.params.id, "variant image ID");
     const image = await productService.updateVariantImage(id, req.body);
-    sendSuccess(res, image, 'Variant image updated successfully');
+    sendSuccess(res, image, "Variant image updated successfully");
   } catch (error) {
     next(error);
   }
@@ -327,7 +330,7 @@ export const deleteVariantImage = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const id = getStringParam(req.params.id, 'variant image ID');
+    const id = getStringParam(req.params.id, "variant image ID");
     const result = await productService.deleteVariantImage(id);
     sendSuccess(res, result);
   } catch (error) {
@@ -345,22 +348,22 @@ export const uploadVariantImages = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const variantId = getStringParam(req.params.variantId, 'variant ID');
+    const variantId = getStringParam(req.params.variantId, "variant ID");
 
     // Check if files were uploaded
     if (!req.files || !Array.isArray(req.files) || req.files.length === 0) {
       res.status(400).json({
         success: false,
-        message: 'No images provided. Please upload at least one image.',
+        message: "No images provided. Please upload at least one image.",
       });
       return;
     }
 
     // Import upload service dynamically
-    const { UploadService } = await import('@services/upload.service.js');
+    const { UploadService } = await import("@services/upload.service.js");
 
     // Upload images to Cloudinary
-    const uploadResults = await UploadService.uploadMultipleImages(req.files, 'variants');
+    const uploadResults = await UploadService.uploadMultipleImages(req.files, "variants");
 
     // Save image URLs to database with AI-generated metadata
     const images = [];
@@ -368,7 +371,7 @@ export const uploadVariantImages = async (
       const uploadResult = uploadResults[i];
       if (uploadResult) {
         // Use AI-generated alt text if available, otherwise use provided or default
-        const altText = uploadResult.altText || req.body.altText || 'Variant image';
+        const altText = uploadResult.altText || req.body.altText || "Variant image";
 
         const image = await productService.addVariantImage({
           variantId,
@@ -393,7 +396,7 @@ export const uploadVariantImages = async (
       }
     }
 
-    sendCreated(res, images, 'Variant images uploaded successfully');
+    sendCreated(res, images, "Variant images uploaded successfully");
   } catch (error) {
     next(error);
   }
@@ -410,7 +413,7 @@ export const addProductImage = async (
 ): Promise<void> => {
   try {
     const image = await productService.addProductImage(req.body);
-    sendCreated(res, image, 'Image added successfully');
+    sendCreated(res, image, "Image added successfully");
   } catch (error) {
     next(error);
   }
@@ -422,7 +425,7 @@ export const getProductImages = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const productId = getStringParam(req.params.productId, 'product ID');
+    const productId = getStringParam(req.params.productId, "product ID");
     const images = await productService.getProductImages(productId, isAdminRequest(req));
     sendSuccess(res, images);
   } catch (error) {
@@ -436,9 +439,9 @@ export const updateProductImage = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const id = getStringParam(req.params.id, 'image ID');
+    const id = getStringParam(req.params.id, "image ID");
     const image = await productService.updateProductImage(id, req.body);
-    sendSuccess(res, image, 'Image updated successfully');
+    sendSuccess(res, image, "Image updated successfully");
   } catch (error) {
     next(error);
   }
@@ -450,7 +453,7 @@ export const deleteProductImage = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const id = getStringParam(req.params.id, 'image ID');
+    const id = getStringParam(req.params.id, "image ID");
     const result = await productService.deleteProductImage(id);
     sendSuccess(res, result);
   } catch (error) {
@@ -469,7 +472,7 @@ export const addSpecification = async (
 ): Promise<void> => {
   try {
     const specification = await productService.addSpecification(req.body);
-    sendCreated(res, specification, 'Specification added successfully');
+    sendCreated(res, specification, "Specification added successfully");
   } catch (error) {
     next(error);
   }
@@ -481,7 +484,7 @@ export const getSpecifications = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const productId = getStringParam(req.params.productId, 'product ID');
+    const productId = getStringParam(req.params.productId, "product ID");
     const specifications = await productService.getSpecifications(productId, isAdminRequest(req));
     sendSuccess(res, specifications);
   } catch (error) {
@@ -495,9 +498,9 @@ export const updateSpecification = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const id = getStringParam(req.params.id, 'specification ID');
+    const id = getStringParam(req.params.id, "specification ID");
     const specification = await productService.updateSpecification(id, req.body);
-    sendSuccess(res, specification, 'Specification updated successfully');
+    sendSuccess(res, specification, "Specification updated successfully");
   } catch (error) {
     next(error);
   }
@@ -509,7 +512,7 @@ export const deleteSpecification = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const id = getStringParam(req.params.id, 'specification ID');
+    const id = getStringParam(req.params.id, "specification ID");
     const result = await productService.deleteSpecification(id);
     sendSuccess(res, result);
   } catch (error) {
@@ -529,7 +532,7 @@ export const addInventoryLog = async (
   try {
     const createdBy = req.user?.id;
     const result = await productService.addInventoryLog(req.body, createdBy);
-    sendCreated(res, result, 'Inventory log added successfully');
+    sendCreated(res, result, "Inventory log added successfully");
   } catch (error) {
     next(error);
   }
@@ -541,7 +544,7 @@ export const getInventoryLogs = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const productId = getStringParam(req.params.productId, 'product ID');
+    const productId = getStringParam(req.params.productId, "product ID");
     const logs = await productService.getInventoryLogs(productId);
     sendSuccess(res, logs);
   } catch (error) {
@@ -601,7 +604,7 @@ export const getProductsByCategory = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const categoryId = getStringParam(req.params.id, 'category ID');
+    const categoryId = getStringParam(req.params.id, "category ID");
     const page = parseInt(req.query.page as string) || 1;
     const limit = parseInt(req.query.limit as string) || 20;
     const result = await productService.getProductsByCategory(
@@ -622,7 +625,7 @@ export const getProductsByCategorySlug = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const slug = getStringParam(req.params.slug, 'category slug');
+    const slug = getStringParam(req.params.slug, "category slug");
     const page = parseInt(req.query.page as string) || 1;
     const limit = parseInt(req.query.limit as string) || 20;
     const result = await productService.getProductsByCategorySlug(
@@ -651,22 +654,22 @@ export const uploadProductImages = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const productId = getStringParam(req.params.id, 'product ID');
+    const productId = getStringParam(req.params.id, "product ID");
 
     // Check if files were uploaded
     if (!req.files || !Array.isArray(req.files) || req.files.length === 0) {
       res.status(400).json({
         success: false,
-        message: 'No images provided. Please upload at least one image.',
+        message: "No images provided. Please upload at least one image.",
       });
       return;
     }
 
     // Import upload service dynamically
-    const { UploadService } = await import('@services/upload.service.js');
+    const { UploadService } = await import("@services/upload.service.js");
 
     // Upload images to Cloudinary
-    const uploadResults = await UploadService.uploadMultipleImages(req.files, 'products');
+    const uploadResults = await UploadService.uploadMultipleImages(req.files, "products");
 
     // Save image URLs to database with AI-generated metadata
     const images = [];
@@ -674,7 +677,7 @@ export const uploadProductImages = async (
       const uploadResult = uploadResults[i];
       if (uploadResult) {
         // Use AI-generated alt text if available, otherwise use provided or default
-        const altText = uploadResult.altText || req.body.altText || 'Product image';
+        const altText = uploadResult.altText || req.body.altText || "Product image";
 
         const image = await productService.addProductImage({
           productId,
@@ -699,7 +702,7 @@ export const uploadProductImages = async (
       }
     }
 
-    sendCreated(res, images, 'Product images uploaded successfully');
+    sendCreated(res, images, "Product images uploaded successfully");
   } catch (error) {
     next(error);
   }
@@ -714,8 +717,8 @@ export const deleteProductImageWithCloudinary = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const id = getStringParam(req.params.id, 'image ID');
-    const productId = typeof req.params.productId === 'string' ? req.params.productId : '';
+    const id = getStringParam(req.params.id, "image ID");
+    const productId = typeof req.params.productId === "string" ? req.params.productId : "";
 
     // Get image details to extract publicId
     if (productId) {
@@ -725,12 +728,12 @@ export const deleteProductImageWithCloudinary = async (
 
       if (imageToDelete) {
         // Extract public_id from Cloudinary URL
-        const urlParts = imageToDelete.url.split('/');
-        const publicIdWithExt = urlParts.slice(urlParts.indexOf('ibd')).join('/');
-        const publicId = publicIdWithExt.replace(/\.[^/.]+$/, ''); // Remove extension
+        const urlParts = imageToDelete.url.split("/");
+        const publicIdWithExt = urlParts.slice(urlParts.indexOf("ibd")).join("/");
+        const publicId = publicIdWithExt.replace(/\.[^/.]+$/, ""); // Remove extension
 
         // Delete from Cloudinary
-        const { UploadService } = await import('@services/upload.service.js');
+        const { UploadService } = await import("@services/upload.service.js");
         await UploadService.deleteImage(publicId);
       }
     }
@@ -753,11 +756,11 @@ export const checkStock = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const id = getStringParam(req.params.id, 'product ID');
+    const id = getStringParam(req.params.id, "product ID");
     const product = await productService.getProductById(id, isStaffRequest(req));
 
     if (!product) {
-      throw new NotFoundError('Product not found');
+      throw new NotFoundError("Product not found");
     }
 
     sendSuccess(res, {

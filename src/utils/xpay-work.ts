@@ -21,8 +21,8 @@
  * after boot, so a missed signal costs hours, never correctness.
  */
 
-import { XPAY_CONFIG } from '@config/xpay.js';
-import logger from '@utils/logger.js';
+import { XPAY_CONFIG } from "@config/xpay.js";
+import logger from "@utils/logger.js";
 
 const IDLE_CHECK_EVERY_HOURS = 6;
 

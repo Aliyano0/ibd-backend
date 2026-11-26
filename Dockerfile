@@ -1,5 +1,5 @@
 # Base image
-FROM node:20-alpine AS base
+FROM node:24-alpine AS base
 
 # Install OpenSSL for Prisma
 RUN apk add --no-cache openssl libc6-compat
@@ -27,7 +27,7 @@ RUN npm run build
 RUN npm prune --production
 
 # Production stage
-FROM node:20-alpine AS production
+FROM node:24-alpine AS production
 
 # Install OpenSSL for Prisma
 RUN apk add --no-cache openssl libc6-compat

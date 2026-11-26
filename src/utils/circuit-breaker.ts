@@ -12,7 +12,7 @@
  * coordination — see §8.4).
  */
 
-export type BreakerState = 'CLOSED' | 'OPEN' | 'HALF_OPEN';
+export type BreakerState = "CLOSED" | "OPEN" | "HALF_OPEN";
 
 export interface BreakerOptions {
   /** Identifies the breaker in logs and metrics, e.g. 'xpay' */
@@ -36,7 +36,7 @@ export class CircuitOpenError extends Error {
     public readonly retryAfterMs: number,
   ) {
     super(`Circuit breaker "${breakerName}" is open; retry in ${retryAfterMs}ms`);
-    this.name = 'CircuitOpenError';
+    this.name = "CircuitOpenError";
   }
 }
 
@@ -56,19 +56,19 @@ export const isGatewayFailure = (error: unknown): boolean => {
   };
 
   const status = e?.status ?? e?.response?.status;
-  if (typeof status === 'number') return status >= 500;
+  if (typeof status === "number") return status >= 500;
 
   const transportCodes = [
-    'ECONNRESET',
-    'ECONNREFUSED',
-    'ETIMEDOUT',
-    'EAI_AGAIN',
-    'ENOTFOUND',
-    'EPIPE',
-    'ECONNABORTED', // axios timeout
+    "ECONNRESET",
+    "ECONNREFUSED",
+    "ETIMEDOUT",
+    "EAI_AGAIN",
+    "ENOTFOUND",
+    "EPIPE",
+    "ECONNABORTED", // axios timeout
   ];
 
-  return typeof e?.code === 'string' && transportCodes.includes(e.code);
+  return typeof e?.code === "string" && transportCodes.includes(e.code);
 };
 
 export interface BreakerSnapshot {
@@ -82,15 +82,15 @@ export interface BreakerSnapshot {
 }
 
 export class CircuitBreaker {
-  private state: BreakerState = 'CLOSED';
+  private state: BreakerState = "CLOSED";
   private failures = 0;
   private successes = 0;
   private openedAt = 0;
 
   private readonly opts: Required<
-    Pick<BreakerOptions, 'name' | 'failureThreshold' | 'successThreshold' | 'cooldownMs'>
+    Pick<BreakerOptions, "name" | "failureThreshold" | "successThreshold" | "cooldownMs">
   > &
-    Pick<BreakerOptions, 'isFailure' | 'onStateChange'>;
+    Pick<BreakerOptions, "isFailure" | "onStateChange">;
 
   constructor(options: BreakerOptions) {
     this.opts = {
@@ -109,8 +109,8 @@ export class CircuitBreaker {
       state: this.state,
       failures: this.failures,
       successes: this.successes,
-      openedAt: this.state === 'OPEN' ? this.openedAt : null,
-      retryAfterMs: this.state === 'OPEN' ? this.remainingCooldown() : 0,
+      openedAt: this.state === "OPEN" ? this.openedAt : null,
+      retryAfterMs: this.state === "OPEN" ? this.remainingCooldown() : 0,
     };
   }
 
@@ -126,12 +126,12 @@ export class CircuitBreaker {
   }
 
   private onSuccess(): void {
-    if (this.state === 'HALF_OPEN') {
+    if (this.state === "HALF_OPEN") {
       this.successes += 1;
       if (this.successes >= this.opts.successThreshold) {
         this.failures = 0;
         this.successes = 0;
-        this.transition('CLOSED');
+        this.transition("CLOSED");
       }
       return;
     }
@@ -145,19 +145,19 @@ export class CircuitBreaker {
     // affect the breaker's opinion of gateway health.
     if (this.opts.isFailure && !this.opts.isFailure(error)) return;
 
-    if (this.state === 'HALF_OPEN') {
+    if (this.state === "HALF_OPEN") {
       // The probe failed — back to OPEN for another full cooldown.
       this.failures = this.opts.failureThreshold;
       this.successes = 0;
       this.openedAt = Date.now();
-      this.transition('OPEN');
+      this.transition("OPEN");
       return;
     }
 
     this.failures += 1;
     if (this.failures >= this.opts.failureThreshold) {
       this.openedAt = Date.now();
-      this.transition('OPEN');
+      this.transition("OPEN");
     }
   }
 
@@ -168,14 +168,14 @@ export class CircuitBreaker {
    * point: the caller fails fast instead of waiting on a dead gateway.
    */
   async execute<T>(fn: () => Promise<T>): Promise<T> {
-    if (this.state === 'OPEN') {
+    if (this.state === "OPEN") {
       const remaining = this.remainingCooldown();
       if (remaining > 0) {
         throw new CircuitOpenError(this.opts.name, remaining);
       }
       // Cooldown elapsed — allow a single probe.
       this.successes = 0;
-      this.transition('HALF_OPEN');
+      this.transition("HALF_OPEN");
     }
 
     try {
@@ -193,7 +193,7 @@ export class CircuitBreaker {
     this.failures = 0;
     this.successes = 0;
     this.openedAt = 0;
-    this.transition('CLOSED');
+    this.transition("CLOSED");
   }
 }
 

@@ -14,37 +14,37 @@
  * did, so the gap was latent. The database is replaced with a stub: no real DB is needed.
  */
 
-import { jest, describe, it, expect, beforeEach } from '@jest/globals';
+import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 
 // See tests/unit/xpay-sweep-containment.test.ts for why `unstable_mockModule` + a dynamic import
 // is the form that intercepts in this repo's ESM setup. The factory is self-contained on purpose.
 const findMany = jest.fn(async (args: { where: Record<string, unknown> }) => [
-  { id: 'p1', marker: JSON.stringify(args.where) },
+  { id: "p1", marker: JSON.stringify(args.where) },
 ]);
 const count = jest.fn(async () => 1);
 
-jest.unstable_mockModule('@config/database.js', () => ({
+jest.unstable_mockModule("@config/database.js", () => ({
   prisma: {
     product: { findMany: (args: any) => findMany(args), count: () => count() },
     category: { findMany: async () => [] },
   },
 }));
 
-const { getProductsOptimized } = await import('@services/product.service.optimized.js');
-const { cache } = await import('@utils/cache.js');
+const { getProductsOptimized } = await import("@services/product.service.optimized.js");
+const { cache } = await import("@utils/cache.js");
 
-const base = { page: '1', limit: '9' } as any;
+const base = { page: "1", limit: "9" } as any;
 const where = (result: any) => JSON.parse(result.products[0].marker);
 
-describe('product list cache key', () => {
+describe("product list cache key", () => {
   beforeEach(() => {
     cache.clear();
     findMany.mockClear();
     count.mockClear();
   });
 
-  it('does not serve a locally-made list for the plain list (and vice versa)', async () => {
-    const local = await getProductsOptimized({ ...base, locallyManufactured: 'true' });
+  it("does not serve a locally-made list for the plain list (and vice versa)", async () => {
+    const local = await getProductsOptimized({ ...base, locallyManufactured: "true" });
     const plain = await getProductsOptimized(base);
 
     expect(findMany).toHaveBeenCalledTimes(2); // two distinct queries, not one cached answer
@@ -52,8 +52,8 @@ describe('product list cache key', () => {
     expect(where(plain).locallyManufactured).toBeUndefined();
   });
 
-  it('does not serve an include-inactive list to the public list', async () => {
-    const withInactive = await getProductsOptimized({ ...base, includeInactive: 'true' });
+  it("does not serve an include-inactive list to the public list", async () => {
+    const withInactive = await getProductsOptimized({ ...base, includeInactive: "true" });
     const publicList = await getProductsOptimized(base);
 
     expect(findMany).toHaveBeenCalledTimes(2);
@@ -61,18 +61,18 @@ describe('product list cache key', () => {
     expect(where(publicList).isActive).toBe(true); //          the public list never does
   });
 
-  it('keeps `locallyManufactured=true` and `=false` apart', async () => {
-    const yes = await getProductsOptimized({ ...base, locallyManufactured: 'true' });
-    const no = await getProductsOptimized({ ...base, locallyManufactured: 'false' });
+  it("keeps `locallyManufactured=true` and `=false` apart", async () => {
+    const yes = await getProductsOptimized({ ...base, locallyManufactured: "true" });
+    const no = await getProductsOptimized({ ...base, locallyManufactured: "false" });
 
     expect(findMany).toHaveBeenCalledTimes(2);
     expect(where(yes).locallyManufactured).toBe(true);
     expect(where(no).locallyManufactured).toBe(false);
   });
 
-  it('still caches an identical query (the cache itself keeps working)', async () => {
-    await getProductsOptimized({ ...base, locallyManufactured: 'true' });
-    await getProductsOptimized({ ...base, locallyManufactured: 'true' });
+  it("still caches an identical query (the cache itself keeps working)", async () => {
+    await getProductsOptimized({ ...base, locallyManufactured: "true" });
+    await getProductsOptimized({ ...base, locallyManufactured: "true" });
 
     expect(findMany).toHaveBeenCalledTimes(1);
   });

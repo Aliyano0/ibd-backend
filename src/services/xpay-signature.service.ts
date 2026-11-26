@@ -8,8 +8,8 @@
  * Both are HMAC-SHA256 hex. Everything here is timing-safe.
  */
 
-import crypto from 'node:crypto';
-import { XPAY_CONFIG } from '@config/xpay.js';
+import crypto from "node:crypto";
+import { XPAY_CONFIG } from "@config/xpay.js";
 
 /**
  * Outbound: sign the exact serialized body we will send.
@@ -21,7 +21,7 @@ import { XPAY_CONFIG } from '@config/xpay.js';
 export const signXPayPayload = (
   serializedBody: string,
   secret: string = XPAY_CONFIG.apiSignatureSecret,
-): string => crypto.createHmac('sha256', secret).update(serializedBody).digest('hex');
+): string => crypto.createHmac("sha256", secret).update(serializedBody).digest("hex");
 
 /**
  * Constant-time comparison of two hex digests.
@@ -31,8 +31,8 @@ export const signXPayPayload = (
  * leaks the expected length through the different failure mode (audit M3).
  */
 export const timingSafeCompareHex = (received: string, expected: string): boolean => {
-  const receivedBuf = Buffer.from(received, 'utf8');
-  const expectedBuf = Buffer.from(expected, 'utf8');
+  const receivedBuf = Buffer.from(received, "utf8");
+  const expectedBuf = Buffer.from(expected, "utf8");
 
   return (
     receivedBuf.length === expectedBuf.length && crypto.timingSafeEqual(receivedBuf, expectedBuf)
@@ -60,7 +60,7 @@ export const verifyXPayWebhookSignature = (
   if (!header || !secret) return false;
 
   const candidates: string[] = [];
-  if (rawBody && rawBody.length > 0) candidates.push(rawBody.toString('utf8'));
+  if (rawBody && rawBody.length > 0) candidates.push(rawBody.toString("utf8"));
   if (parsedPayload !== undefined && parsedPayload !== null) {
     candidates.push(JSON.stringify(parsedPayload));
   }

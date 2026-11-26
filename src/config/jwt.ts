@@ -1,16 +1,16 @@
-import jwt, { type SignOptions } from 'jsonwebtoken';
-import type { AuthUser } from '@/src/types/express.js';
-import type { UserRole } from '@/src/types/common.types.js';
-import { UnauthorizedError } from '@utils/errors.js';
-import { TOKEN_EXPIRY } from '@utils/constants.js';
+import jwt, { type SignOptions } from "jsonwebtoken";
+import type { AuthUser } from "@/src/types/express.js";
+import type { UserRole } from "@/src/types/common.types.js";
+import { UnauthorizedError } from "@utils/errors.js";
+import { TOKEN_EXPIRY } from "@utils/constants.js";
 
 const JWT_SECRET = process.env.JWT_SECRET;
 const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET;
 
 if (!JWT_SECRET || !JWT_REFRESH_SECRET) {
   throw new Error(
-    'CRITICAL SECURITY ERROR: JWT_SECRET and JWT_REFRESH_SECRET environment variables must be set. ' +
-    'Application cannot start without secure JWT secrets.'
+    "CRITICAL SECURITY ERROR: JWT_SECRET and JWT_REFRESH_SECRET environment variables must be set. " +
+      "Application cannot start without secure JWT secrets.",
   );
 }
 
@@ -30,11 +30,9 @@ export const generateAccessToken = (user: AuthUser): string => {
     role: user.role,
   };
 
-  return jwt.sign(
-    payload,
-    JWT_SECRET,
-    { expiresIn: process.env.JWT_ACCESS_TOKEN_EXPIRY || TOKEN_EXPIRY.ACCESS_TOKEN } as SignOptions
-  );
+  return jwt.sign(payload, JWT_SECRET, {
+    expiresIn: process.env.JWT_ACCESS_TOKEN_EXPIRY || TOKEN_EXPIRY.ACCESS_TOKEN,
+  } as SignOptions);
 };
 
 /**
@@ -47,11 +45,9 @@ export const generateRefreshToken = (user: AuthUser): string => {
     role: user.role,
   };
 
-  return jwt.sign(
-    payload,
-    JWT_REFRESH_SECRET,
-    { expiresIn: process.env.JWT_REFRESH_TOKEN_EXPIRY || TOKEN_EXPIRY.REFRESH_TOKEN } as SignOptions
-  );
+  return jwt.sign(payload, JWT_REFRESH_SECRET, {
+    expiresIn: process.env.JWT_REFRESH_TOKEN_EXPIRY || TOKEN_EXPIRY.REFRESH_TOKEN,
+  } as SignOptions);
 };
 
 /**
@@ -68,9 +64,9 @@ export const verifyAccessToken = (token: string): AuthUser => {
     };
   } catch (error) {
     if (error instanceof jwt.TokenExpiredError) {
-      throw new UnauthorizedError('Token expired', 'TOKEN_EXPIRED');
+      throw new UnauthorizedError("Token expired", "TOKEN_EXPIRED");
     }
-    throw new UnauthorizedError('Invalid token', 'TOKEN_INVALID');
+    throw new UnauthorizedError("Invalid token", "TOKEN_INVALID");
   }
 };
 
@@ -88,16 +84,18 @@ export const verifyRefreshToken = (token: string): AuthUser => {
     };
   } catch (error) {
     if (error instanceof jwt.TokenExpiredError) {
-      throw new UnauthorizedError('Refresh token expired', 'TOKEN_EXPIRED');
+      throw new UnauthorizedError("Refresh token expired", "TOKEN_EXPIRED");
     }
-    throw new UnauthorizedError('Invalid refresh token', 'TOKEN_INVALID');
+    throw new UnauthorizedError("Invalid refresh token", "TOKEN_INVALID");
   }
 };
 
 /**
  * Generate both access and refresh tokens
  */
-export const generateTokenPair = (user: AuthUser): { accessToken: string; refreshToken: string } => {
+export const generateTokenPair = (
+  user: AuthUser,
+): { accessToken: string; refreshToken: string } => {
   return {
     accessToken: generateAccessToken(user),
     refreshToken: generateRefreshToken(user),

@@ -1,0 +1,94 @@
+# Production deploy (spec 051). **The manual gate is that this workflow never starts on its own.** After your local
+# checks: push to main, wait for CI to go green, then Actions → "Deploy production" → Run workflow → branch main →
+# type `deploy`. It refuses any other branch, any other word, and a commit whose CI run did not succeed.
+#
+# Why not an environment with "Required reviewers": on GitHub Free, Pro and Team, required reviewers exist only for
+# public repositories, and this one is private. A job that merely named an environment would deploy without asking.
+#
+# Order, the same as the manual go-live: migrations on the production database first, then the Hugging Face Space, then a
+# smoke test. Migrations must be additive (expand, then contract in a later release), because old and new code run side
+# by side while the Space rebuilds, and a failed deploy leaves the new schema in place with the old code.
+#
+# Settings (Settings → Secrets and variables → Actions; repository level, which works on every plan):
+#   variables:  SPACE_URL (https://ibd-landhi-ibd-backend.hf.space), HF_SPACE (ibd-landhi/ibd-backend)
+#   secrets:    PROD_DATABASE_DIRECT_URL (the production Neon DIRECT connection string), HF_TOKEN (a write token)
+name: Deploy production
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type "deploy" to migrate and deploy production
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  # To read whether CI succeeded for this commit.
+  actions: read
+
+jobs:
+  deploy:
+    name: Migrate, deploy to the Space, smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Deploys never overlap or cancel each other: a migration must not be cut off halfway.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Check the confirmation, the branch and that CI passed for this commit
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$CONFIRM" != "deploy" ]; then
+            echo "::error::Type deploy in the confirm box to deploy production."
+            exit 1
+          fi
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Production is deployed from main only (this run is on $GITHUB_REF)."
+            exit 1
+          fi
+          # The push run of ci.yml for this exact commit. Its conclusion is "success" only when every required job
+          # passed (the `database` job is allowed to fail while it is not yet required).
+          passed="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq .total_count)"
+          if [ "$passed" -lt 1 ]; then
+            echo "::error::CI has not succeeded for $GITHUB_SHA. Wait for it to finish green, then run this again."
+            exit 1
+          fi
+      - name: Check the deploy settings
+        env:
+          SPACE_URL: ${{ vars.SPACE_URL }}
+          HF_SPACE: ${{ vars.HF_SPACE }}
+          PROD_DATABASE_DIRECT_URL: ${{ secrets.PROD_DATABASE_DIRECT_URL }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          missing=""
+          for name in SPACE_URL HF_SPACE PROD_DATABASE_DIRECT_URL HF_TOKEN; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing deploy settings:$missing"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - name: Apply migrations to the production database
+        run: npx prisma migrate deploy
+        env:
+          DIRECT_URL: ${{ secrets.PROD_DATABASE_DIRECT_URL }}
+      - name: Push this commit to the Space and wait until it is running
+        run: bash .github/scripts/hf-deploy.sh
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE: ${{ vars.HF_SPACE }}
+          SPACE_URL: ${{ vars.SPACE_URL }}

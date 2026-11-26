@@ -1,8 +1,8 @@
-import { z } from 'zod';
+import { z } from "zod";
 
 // Dashboard stats query parameters
 export const dashboardStatsQuerySchema = z.object({
-  period: z.enum(['daily', 'weekly', 'monthly', 'yearly']).optional().default('monthly'),
+  period: z.enum(["daily", "weekly", "monthly", "yearly"]).optional().default("monthly"),
   startDate: z.coerce.date().optional(),
   endDate: z.coerce.date().optional(),
 });
@@ -11,16 +11,16 @@ export type DashboardStatsQuery = z.infer<typeof dashboardStatsQuerySchema>;
 
 // Dashboard overview (spec 048): trend length in days
 export const dashboardOverviewQuerySchema = z.object({
-  days: z.enum(['7', '30']).optional().default('7'),
+  days: z.enum(["7", "30"]).optional().default("7"),
 });
 
 // Reports query parameters
 export const reportsQuerySchema = z.object({
-  type: z.enum(['sales', 'inventory', 'customers']),
-  period: z.enum(['daily', 'weekly', 'monthly', 'custom']).optional().default('monthly'),
+  type: z.enum(["sales", "inventory", "customers"]),
+  period: z.enum(["daily", "weekly", "monthly", "custom"]).optional().default("monthly"),
   startDate: z.coerce.date().optional(),
   endDate: z.coerce.date().optional(),
-  format: z.enum(['json', 'csv']).optional().default('json'),
+  format: z.enum(["json", "csv"]).optional().default("json"),
 });
 
 export type ReportsQuery = z.infer<typeof reportsQuerySchema>;
@@ -30,17 +30,17 @@ export const userListQuerySchema = z.object({
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(20),
   search: z.string().optional(),
-  role: z.enum(['USER', 'ADMIN', 'MODERATOR']).optional(),
+  role: z.enum(["USER", "ADMIN", "MODERATOR"]).optional(),
   isActive: z.coerce.boolean().optional(),
-  sortBy: z.string().optional().default('createdAt'),
-  sortOrder: z.enum(['asc', 'desc']).optional().default('desc'),
+  sortBy: z.string().optional().default("createdAt"),
+  sortOrder: z.enum(["asc", "desc"]).optional().default("desc"),
 });
 
 export type UserListQuery = z.infer<typeof userListQuerySchema>;
 
 // Update user role
 export const updateUserRoleSchema = z.object({
-  role: z.enum(['USER', 'ADMIN', 'MODERATOR']),
+  role: z.enum(["USER", "ADMIN", "MODERATOR"]),
 });
 
 export type UpdateUserRoleData = z.infer<typeof updateUserRoleSchema>;

@@ -38,42 +38,49 @@
  * exits and the database pool is closed in `afterAll`.
  */
 
-import fs from 'fs';
-import path from 'path';
-import express from 'express';
-import cookieParser from 'cookie-parser';
-import request from 'supertest';
-import { jest } from '@jest/globals';
+import fs from "fs";
+import path from "path";
+import express from "express";
+import cookieParser from "cookie-parser";
+import request from "supertest";
+import { jest } from "@jest/globals";
 
-import DatabaseClient, { prisma } from '@config/database.js';
-import { XPAY_CONFIG } from '@config/xpay.js';
-import { XPAY_WEBHOOK_EVENT_TYPE, XPAY_WEBHOOK_SIGNATURE_HEADER } from '@services/xpay.constants.js';
-import { signXPayPayload } from '@services/xpay-signature.service.js';
-import { ERROR_CODES } from '@utils/constants.js';
-import { captureRawBody } from '@middleware/raw-body.middleware.js';
-import { errorHandler, notFoundHandler } from '@middleware/error.middleware.js';
-import { requestIdMiddleware } from '@middleware/logging.middleware.js';
-import paymentRoutes from '@routes/payment.routes.js';
-import csrfRoutes from '@routes/csrf.routes.js';
-import webhookRoutes from '@routes/webhook.routes.js';
-import { announceSkippedDbSuite, dbTestsAvailable, describeDb } from '../helpers/db-availability.js';
-import { generateDisplayNumber } from '@utils/order-number.js';
+import DatabaseClient, { prisma } from "@config/database.js";
+import { XPAY_CONFIG } from "@config/xpay.js";
+import {
+  XPAY_WEBHOOK_EVENT_TYPE,
+  XPAY_WEBHOOK_SIGNATURE_HEADER,
+} from "@services/xpay.constants.js";
+import { signXPayPayload } from "@services/xpay-signature.service.js";
+import { ERROR_CODES } from "@utils/constants.js";
+import { captureRawBody } from "@middleware/raw-body.middleware.js";
+import { errorHandler, notFoundHandler } from "@middleware/error.middleware.js";
+import { requestIdMiddleware } from "@middleware/logging.middleware.js";
+import paymentRoutes from "@routes/payment.routes.js";
+import csrfRoutes from "@routes/csrf.routes.js";
+import webhookRoutes from "@routes/webhook.routes.js";
+import {
+  announceSkippedDbSuite,
+  dbTestsAvailable,
+  describeDb,
+} from "../helpers/db-availability.js";
+import { generateDisplayNumber } from "@utils/order-number.js";
 
 jest.setTimeout(90_000);
-announceSkippedDbSuite('xpay-endpoints.http');
+announceSkippedDbSuite("xpay-endpoints.http");
 
 const RUN = `xpayhttp${Date.now()}`;
 const ORDER_PREFIX = `${RUN}-`;
-const API = '/api/v1';
+const API = "/api/v1";
 
 const address = {
-  fullName: 'HTTP Test Buyer',
-  phoneNumber: '+923001112223',
-  addressLine1: '1 Test Road',
-  city: 'Lahore',
-  state: 'Punjab',
-  postalCode: '54000',
-  country: 'Pakistan',
+  fullName: "HTTP Test Buyer",
+  phoneNumber: "+923001112223",
+  addressLine1: "1 Test Road",
+  city: "Lahore",
+  state: "Punjab",
+  postalCode: "54000",
+  country: "Pakistan",
 };
 
 let attemptCounter = 0;
@@ -86,7 +93,7 @@ let attemptCounter = 0;
 const buildApp = () => {
   const app = express();
   app.use(requestIdMiddleware);
-  app.use(express.json({ limit: '10mb', verify: captureRawBody }));
+  app.use(express.json({ limit: "10mb", verify: captureRawBody }));
   // `cookieParser()` is mounted before the routes in app.ts (line 84), and the intent
   // route runs `optionalCsrfProtection`, which reads `req.cookies`. Without it every
   // intent request 500s before reaching its guard — which is exactly how this suite
@@ -118,7 +125,7 @@ const webhookPayload = (overrides: Record<string, unknown> = {}) => ({
   payment_intent_id: `xpay_pi_${RUN}_unknown`,
   amount: 1649,
   currency: XPAY_CONFIG.currency,
-  status: 'succeeded',
+  status: "succeeded",
   mode: XPAY_CONFIG.mode,
   metadata: { order_reference: `${ORDER_PREFIX}nope` },
   ...overrides,
@@ -141,8 +148,8 @@ beforeAll(async () => {
   const issued = await agent.get(`${API}/csrf-token`).expect(200);
 
   csrf = {
-    'X-XSRF-TOKEN': issued.body.csrfToken as string,
-    'X-XSRF-SIGNATURE': issued.body.csrfSignature as string,
+    "X-XSRF-TOKEN": issued.body.csrfToken as string,
+    "X-XSRF-SIGNATURE": issued.body.csrfSignature as string,
   };
 });
 
@@ -154,33 +161,33 @@ beforeAll(async () => {
 const postIntent = (body: Record<string, unknown>) =>
   agent.post(`${API}/payments/xpay/intent`).set(csrf).send(body);
 
-describe('XPay route wiring (spec 041 §14.2 / G-6)', () => {
-  it('is mounted by the real app at the documented prefixes', () => {
+describe("XPay route wiring (spec 041 §14.2 / G-6)", () => {
+  it("is mounted by the real app at the documented prefixes", () => {
     // `createApp()` cannot be booted here (it starts the cron jobs), so the mounting
     // itself is locked at the source level — otherwise this suite could stay green
     // while production served 404s.
-    const source = fs.readFileSync(path.join(process.cwd(), 'src/app.ts'), 'utf8');
+    const source = fs.readFileSync(path.join(process.cwd(), "src/app.ts"), "utf8");
 
     expect(source).toMatch(/app\.use\(`\$\{apiPrefix\}`, paymentRoutes\)/);
     expect(source).toMatch(/app\.use\(`\$\{apiPrefix\}\/webhooks`, webhookRoutes\)/);
   });
 });
 
-describe('GET /payments/xpay/config (§5.8)', () => {
-  it('returns the publishable config with the B5 cache header', async () => {
+describe("GET /payments/xpay/config (§5.8)", () => {
+  it("returns the publishable config with the B5 cache header", async () => {
     const response = await request(app).get(`${API}/payments/xpay/config`).expect(200);
 
     expect(response.body.success).toBe(true);
     // B5: `private` matters during an incident — a shared cache would keep serving a
     // dead payment option for up to a minute after the kill switch is flipped.
-    expect(response.headers['cache-control']).toBe('private, max-age=60, must-revalidate');
-    expect(response.body.data).toHaveProperty('enabled');
-    expect(response.body.data).toHaveProperty('unavailable');
+    expect(response.headers["cache-control"]).toBe("private, max-age=60, must-revalidate");
+    expect(response.body.data).toHaveProperty("enabled");
+    expect(response.body.data).toHaveProperty("unavailable");
     expect(response.body.data.mode).toBe(XPAY_CONFIG.mode);
     expect(Array.isArray(response.body.data.methods)).toBe(true);
   });
 
-  it('leaks no secret — every field on this endpoint is publishable by design', async () => {
+  it("leaks no secret — every field on this endpoint is publishable by design", async () => {
     const response = await request(app).get(`${API}/payments/xpay/config`).expect(200);
 
     // The positive assertions above cannot catch a newly-added secret, so this
@@ -188,17 +195,17 @@ describe('GET /payments/xpay/config (§5.8)', () => {
     const serialised = JSON.stringify(response.body);
     expect(serialised).not.toContain(XPAY_CONFIG.apiSignatureSecret);
     expect(serialised).not.toContain(XPAY_CONFIG.webhookHmacSecret);
-    expect(response.body.data).not.toHaveProperty('apiKey');
-    expect(response.body.data).not.toHaveProperty('webhookHmacSecret');
+    expect(response.body.data).not.toHaveProperty("apiKey");
+    expect(response.body.data).not.toHaveProperty("webhookHmacSecret");
   });
 });
 
-describe('POST /payments/xpay/intent — validators (§5.7) and D2 (§12.5)', () => {
-  it('rejects an empty body with 422 and a support reference', async () => {
+describe("POST /payments/xpay/intent — validators (§5.7) and D2 (§12.5)", () => {
+  it("rejects an empty body with 422 and a support reference", async () => {
     const response = await postIntent({}).expect(422);
 
     expect(response.body.success).toBe(false);
-    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    expect(response.body.error.code).toBe("VALIDATION_ERROR");
     // D2 at the route level: this is the field the frontend failure view renders, and
     // it must be the request id — the same value the log line carries.
     expect(response.body.error.reference).toMatch(
@@ -206,56 +213,56 @@ describe('POST /payments/xpay/intent — validators (§5.7) and D2 (§12.5)', ()
     );
   });
 
-  it('rejects a payment method the checkout does not offer', async () => {
-    const response = await postIntent({ orderId: 'ord_1', paymentMethod: 'paypal' }).expect(422);
+  it("rejects a payment method the checkout does not offer", async () => {
+    const response = await postIntent({ orderId: "ord_1", paymentMethod: "paypal" }).expect(422);
 
-    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    expect(response.body.error.code).toBe("VALIDATION_ERROR");
   });
 
-  it('rejects half-supplied guest proof — an email without the order number', async () => {
+  it("rejects half-supplied guest proof — an email without the order number", async () => {
     // Ownership is proven with BOTH (§5.1); the schema refuses the partial pair rather
     // than letting it reach the service and fail as a 403 the customer cannot act on.
-    await postIntent({ orderId: 'ord_1', guestEmail: 'guest@example.test' }).expect(422);
+    await postIntent({ orderId: "ord_1", guestEmail: "guest@example.test" }).expect(422);
   });
 });
 
-describe('POST /webhooks/xpay — the provider contract (§5.3)', () => {
+describe("POST /webhooks/xpay — the provider contract (§5.3)", () => {
   const post = (payload: Record<string, unknown>, signature?: string) => {
     const { body, signature: valid } = signedWebhook(payload);
     return request(app)
       .post(`${API}/webhooks/xpay`)
-      .set('Content-Type', 'application/json')
+      .set("Content-Type", "application/json")
       .set(XPAY_WEBHOOK_SIGNATURE_HEADER, signature ?? valid)
       .send(body);
   };
 
-  it('rejects a missing signature with 400 and the documented shape', async () => {
+  it("rejects a missing signature with 400 and the documented shape", async () => {
     const { body } = signedWebhook(webhookPayload());
 
     const response = await request(app)
       .post(`${API}/webhooks/xpay`)
-      .set('Content-Type', 'application/json')
+      .set("Content-Type", "application/json")
       .send(body)
       .expect(400);
 
     // These bodies are the contract with XPay, not our API envelope.
-    expect(response.body).toEqual({ success: false, error: 'INVALID_SIGNATURE' });
+    expect(response.body).toEqual({ success: false, error: "INVALID_SIGNATURE" });
   });
 
-  it('rejects a wrong signature with 400', async () => {
-    const response = await post(webhookPayload(), 'f'.repeat(64)).expect(400);
+  it("rejects a wrong signature with 400", async () => {
+    const response = await post(webhookPayload(), "f".repeat(64)).expect(400);
 
-    expect(response.body.error).toBe('INVALID_SIGNATURE');
+    expect(response.body.error).toBe("INVALID_SIGNATURE");
   });
 
-  it('B3: accepts an UPPERCASE hex signature', async () => {
+  it("B3: accepts an UPPERCASE hex signature", async () => {
     // A case-sensitive compare would reject every webhook — a total fulfilment outage
     // that looks exactly like an attack. An unknown type keeps this out of the DB.
-    const { body, signature } = signedWebhook(webhookPayload({ type: 'PAYMENT_INTENT_UNKNOWN' }));
+    const { body, signature } = signedWebhook(webhookPayload({ type: "PAYMENT_INTENT_UNKNOWN" }));
 
     const response = await request(app)
       .post(`${API}/webhooks/xpay`)
-      .set('Content-Type', 'application/json')
+      .set("Content-Type", "application/json")
       .set(XPAY_WEBHOOK_SIGNATURE_HEADER, signature.toUpperCase())
       .send(body)
       .expect(200);
@@ -263,37 +270,39 @@ describe('POST /webhooks/xpay — the provider contract (§5.3)', () => {
     expect(response.body).toEqual({ received: true });
   });
 
-  it('refuses an event from the other environment with 400 ENVIRONMENT_MISMATCH', async () => {
-    const otherMode = XPAY_CONFIG.mode === 'live' ? 'test' : 'live';
+  it("refuses an event from the other environment with 400 ENVIRONMENT_MISMATCH", async () => {
+    const otherMode = XPAY_CONFIG.mode === "live" ? "test" : "live";
     const response = await post(webhookPayload({ mode: otherMode })).expect(400);
 
-    expect(response.body).toEqual({ success: false, error: 'ENVIRONMENT_MISMATCH' });
+    expect(response.body).toEqual({ success: false, error: "ENVIRONMENT_MISMATCH" });
   });
 
-  it('accepts an unknown event type with 200 and ignores it', async () => {
+  it("accepts an unknown event type with 200 and ignores it", async () => {
     // Forward-compatible: a type we do not know yet must never 5xx (XPay would retry
     // for ever) and must never move money.
-    const response = await post(webhookPayload({ type: 'PAYMENT_INTENT_SOMETHING_NEW' })).expect(200);
+    const response = await post(webhookPayload({ type: "PAYMENT_INTENT_SOMETHING_NEW" })).expect(
+      200,
+    );
 
     expect(response.body).toEqual({ received: true });
   });
 
-  it('B6: rejects an oversized body with 413 and never parses it', async () => {
+  it("B6: rejects an oversized body with 413 and never parses it", async () => {
     const oversized = JSON.stringify({
       ...webhookPayload(),
-      pad: 'x'.repeat(XPAY_CONFIG.webhookMaxBodyBytes + 1024),
+      pad: "x".repeat(XPAY_CONFIG.webhookMaxBodyBytes + 1024),
     });
 
     const response = await request(app)
       .post(`${API}/webhooks/xpay`)
-      .set('Content-Type', 'application/json')
+      .set("Content-Type", "application/json")
       // Signed, so a 413 can only come from the size guard — never from a signature
       // rejection that would let this test pass for the wrong reason.
       .set(XPAY_WEBHOOK_SIGNATURE_HEADER, signXPayPayload(oversized, XPAY_CONFIG.webhookHmacSecret))
       .send(oversized)
       .expect(413);
 
-    expect(response.body.error.code).toBe('PAYLOAD_TOO_LARGE');
+    expect(response.body.error.code).toBe("PAYLOAD_TOO_LARGE");
     // NOTE: this envelope is hand-rolled by `enforceBodySizeLimit` instead of going
     // through `sendError`, so it carries no `error.reference`. A 413 here is a
     // provider/monitoring concern rather than a support conversation with a customer,
@@ -308,9 +317,9 @@ describe('POST /webhooks/xpay — the provider contract (§5.3)', () => {
  * them would drag a product fixture in for no coverage.
  */
 const createOrderFixture = async (
-  options: { orderStatus?: 'PENDING' | 'CONFIRMED'; paymentStatus?: 'PENDING' | 'PAID' } = {},
+  options: { orderStatus?: "PENDING" | "CONFIRMED"; paymentStatus?: "PENDING" | "PAID" } = {},
 ) => {
-  const { orderStatus = 'PENDING', paymentStatus = 'PENDING' } = options;
+  const { orderStatus = "PENDING", paymentStatus = "PENDING" } = options;
 
   attemptCounter += 1;
   const guestEmail = `${RUN}-${attemptCounter}@example.test`;
@@ -322,27 +331,27 @@ const createOrderFixture = async (
       orderNumber: `${ORDER_PREFIX}${attemptCounter}`,
       status: orderStatus,
       paymentStatus,
-      paymentMethod: 'XPAY_ONLINE',
-      subtotal: '1649.00',
-      shippingCost: '0',
-      taxAmount: '0',
-      total: '1649.00',
+      paymentMethod: "XPAY_ONLINE",
+      subtotal: "1649.00",
+      shippingCost: "0",
+      taxAmount: "0",
+      total: "1649.00",
       billingAddress: address,
       shippingAddress: address,
       guestEmail,
-      guestPhone: '+923001112223',
+      guestPhone: "+923001112223",
     },
   });
 
   const payment = await prisma.payment.create({
     data: {
       orderId: order.id,
-      paymentMethod: 'XPAY_ONLINE',
+      paymentMethod: "XPAY_ONLINE",
       paymentStatus,
-      amount: '1649.00',
+      amount: "1649.00",
       xpayPaymentIntentId: paymentIntentId,
-      xpayPiStatus: 'requires_payment_method',
-      xpayPaymentMethod: 'card',
+      xpayPiStatus: "requires_payment_method",
+      xpayPaymentMethod: "card",
       xpayAmountSent: 1649,
       xpayAttemptCount: 1,
     },
@@ -361,7 +370,7 @@ const createOrderFixture = async (
  * The §14.2 rows that need real rows to be authoritative: ownership, the payable
  * guard, and the order-scoped status the payment panel recovers from after a refresh.
  */
-describeDb('XPay guards over HTTP against real rows (§5.1, §5.2b, A5)', () => {
+describeDb("XPay guards over HTTP against real rows (§5.1, §5.2b, A5)", () => {
   beforeAll(async () => {
     if (!dbTestsAvailable()) return;
     await DatabaseClient.connect();
@@ -388,19 +397,21 @@ describeDb('XPay guards over HTTP against real rows (§5.1, §5.2b, A5)', () => 
     // The un-correlatable webhook writes a ledger row; it must not outlive the run.
     await prisma.processedWebhookEvent.deleteMany({ where: { eventKey: { contains: RUN } } });
 
-    const leaked = await prisma.order.count({ where: { orderNumber: { startsWith: ORDER_PREFIX } } });
+    const leaked = await prisma.order.count({
+      where: { orderNumber: { startsWith: ORDER_PREFIX } },
+    });
     if (leaked > 0) throw new Error(`Cleanup left ${leaked} test order(s) behind`);
 
     await DatabaseClient.disconnect();
   }, 90_000);
 
-  it('403s a guest whose email does not match the order, and creates no attempt', async () => {
+  it("403s a guest whose email does not match the order, and creates no attempt", async () => {
     const fixture = await createOrderFixture();
 
     const response = await postIntent({
       orderId: fixture.orderId,
       orderNumber: fixture.orderNumber,
-      guestEmail: 'someone.else@example.test',
+      guestEmail: "someone.else@example.test",
     }).expect(403);
 
     expect(response.body.error.code).toBe(ERROR_CODES.FORBIDDEN);
@@ -413,7 +424,7 @@ describeDb('XPay guards over HTTP against real rows (§5.1, §5.2b, A5)', () => 
     expect(await prisma.xPayPaymentAttempt.count({ where: { orderId: fixture.orderId } })).toBe(0);
   });
 
-  it('lets the owning guest past ownership, then answers with the kill switch', async () => {
+  it("lets the owning guest past ownership, then answers with the kill switch", async () => {
     // `XPAY_ENABLED` is false in this environment (tests/setup.ts), so the gateway is
     // unavailable by design. What this pins is the *difference* from the 403 above:
     // ownership passed and the next guard answered. A 200 here would need the live
@@ -428,15 +439,15 @@ describeDb('XPay guards over HTTP against real rows (§5.1, §5.2b, A5)', () => 
       // the guest branch of the validator has no `card` default, so the service receives
       // an undefined method and answers 400 "That payment method is not available"
       // (spec §5.1) — which would make this test pass for the wrong guard.
-      paymentMethod: 'card',
+      paymentMethod: "card",
     }).expect(503);
 
     expect(response.body.error.code).toBe(ERROR_CODES.PAYMENT_GATEWAY_DISABLED);
     expect(await prisma.xPayPaymentAttempt.count({ where: { orderId: fixture.orderId } })).toBe(0);
   });
 
-  it('409s a second intent for an order that is already paid (A1/A6)', async () => {
-    const fixture = await createOrderFixture({ orderStatus: 'CONFIRMED', paymentStatus: 'PAID' });
+  it("409s a second intent for an order that is already paid (A1/A6)", async () => {
+    const fixture = await createOrderFixture({ orderStatus: "CONFIRMED", paymentStatus: "PAID" });
 
     const response = await postIntent({
       orderId: fixture.orderId,
@@ -447,13 +458,13 @@ describeDb('XPay guards over HTTP against real rows (§5.1, §5.2b, A5)', () => 
     expect(response.body.error.code).toBe(ERROR_CODES.ALREADY_PAID);
   });
 
-  it('404s an unknown order and still returns a support reference', async () => {
-    const response = await postIntent({ orderId: 'clx_does_not_exist' }).expect(404);
+  it("404s an unknown order and still returns a support reference", async () => {
+    const response = await postIntent({ orderId: "clx_does_not_exist" }).expect(404);
 
     expect(response.body.error.reference).toBeTruthy();
   });
 
-  it('422s an order-scoped status request that carries only half the guest proof', async () => {
+  it("422s an order-scoped status request that carries only half the guest proof", async () => {
     // §5.2b/§9.4: this route requires `guestEmail` **and** `orderNumber`. A half-proof is
     // a client bug, so it is rejected at the edge with the offending field named — rather
     // than reaching the ownership check, where a missing half would read as "proof does
@@ -468,7 +479,7 @@ describeDb('XPay guards over HTTP against real rows (§5.1, §5.2b, A5)', () => 
     expect(response.body.error.code).toBe(ERROR_CODES.VALIDATION_ERROR);
   });
 
-  it('403s order-scoped status when the order number belongs to a different order (A5)', async () => {
+  it("403s order-scoped status when the order number belongs to a different order (A5)", async () => {
     // The email half is correct here, which is the point: the pair *identifies* the guest,
     // so a matching email must not be enough on its own.
     const fixture = await createOrderFixture();
@@ -481,18 +492,18 @@ describeDb('XPay guards over HTTP against real rows (§5.1, §5.2b, A5)', () => 
     expect(response.body.error.code).toBe(ERROR_CODES.FORBIDDEN);
   });
 
-  it('403s order-scoped status for the wrong guest email (A5)', async () => {
+  it("403s order-scoped status for the wrong guest email (A5)", async () => {
     const fixture = await createOrderFixture();
 
     const response = await request(app)
       .get(`${API}/payments/xpay/order/${fixture.orderId}/status`)
-      .query({ guestEmail: 'someone.else@example.test', orderNumber: fixture.orderNumber })
+      .query({ guestEmail: "someone.else@example.test", orderNumber: fixture.orderNumber })
       .expect(403);
 
     expect(response.body.error.code).toBe(ERROR_CODES.FORBIDDEN);
   });
 
-  it('returns the recoverable status view to the owning guest (A5/C1)', async () => {
+  it("returns the recoverable status view to the owning guest (A5/C1)", async () => {
     const fixture = await createOrderFixture();
 
     const response = await request(app)
@@ -503,8 +514,8 @@ describeDb('XPay guards over HTTP against real rows (§5.1, §5.2b, A5)', () => 
 
     const view = response.body.data;
     expect(view.orderId).toBe(fixture.orderId);
-    expect(view.orderStatus).toBe('PENDING');
-    expect(view.paymentStatus).toBe('PENDING');
+    expect(view.orderStatus).toBe("PENDING");
+    expect(view.paymentStatus).toBe("PENDING");
     // A live (non-terminal) attempt: the panel must NOT offer a second "Pay Now" while
     // one may still be in flight — that is how a customer pays twice.
     expect(view.hasLiveAttempt).toBe(true);
@@ -514,7 +525,7 @@ describeDb('XPay guards over HTTP against real rows (§5.1, §5.2b, A5)', () => 
     expect(JSON.stringify(response.body)).not.toContain(XPAY_CONFIG.apiSignatureSecret);
   });
 
-  it('still answers the PI-keyed status route with the guest email alone (§5.2)', async () => {
+  it("still answers the PI-keyed status route with the guest email alone (§5.2)", async () => {
     // The two status routes prove ownership differently on purpose: the PI id is a
     // capability that never left the tab that created it (A5), so `guestEmail` is a second
     // factor there — pinning it keeps a future "unify the queries" refactor from turning
@@ -529,10 +540,10 @@ describeDb('XPay guards over HTTP against real rows (§5.1, §5.2b, A5)', () => 
         orderId: fixture.orderId,
         paymentId: fixture.paymentId,
         xpayPaymentIntentId: fixture.paymentIntentId,
-        paymentMethod: 'card',
+        paymentMethod: "card",
         amountSent: 1649,
         currency: XPAY_CONFIG.currency,
-        piStatus: 'requires_payment_method',
+        piStatus: "requires_payment_method",
       },
     });
 
@@ -544,7 +555,7 @@ describeDb('XPay guards over HTTP against real rows (§5.1, §5.2b, A5)', () => 
     expect(response.body.data.orderId).toBe(fixture.orderId);
   });
 
-  it('accepts an un-correlatable notification with 200 and records it, never 5xx', async () => {
+  it("accepts an un-correlatable notification with 200 and records it, never 5xx", async () => {
     // §12.3 #2: we can never apply this event, so 5xx-ing would only invite XPay to
     // retry for ever. It is accepted and stored for the reconciliation job instead.
     const payload = webhookPayload({
@@ -556,7 +567,7 @@ describeDb('XPay guards over HTTP against real rows (§5.1, §5.2b, A5)', () => 
 
     const response = await request(app)
       .post(`${API}/webhooks/xpay`)
-      .set('Content-Type', 'application/json')
+      .set("Content-Type", "application/json")
       .set(XPAY_WEBHOOK_SIGNATURE_HEADER, signature)
       .send(body)
       .expect(200);

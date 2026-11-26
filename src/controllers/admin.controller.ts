@@ -1,8 +1,8 @@
-import type { Request, Response, NextFunction } from 'express';
-import * as adminService from '@services/admin.service.js';
-import { sendSuccess } from '@utils/response.js';
-import { getStringParam } from '@utils/request.js';
-import { getDashboardOverview as getOverview } from '@services/dashboard-overview.service.js';
+import type { Request, Response, NextFunction } from "express";
+import * as adminService from "@services/admin.service.js";
+import { sendSuccess } from "@utils/response.js";
+import { getStringParam } from "@utils/request.js";
+import { getDashboardOverview as getOverview } from "@services/dashboard-overview.service.js";
 import type {
   DashboardStatsQuery,
   ReportsQuery,
@@ -10,7 +10,7 @@ import type {
   UpdateUserRoleData,
   UpdateUserStatusData,
   LowStockQuery,
-} from '@validators/admin.validator.js';
+} from "@validators/admin.validator.js";
 
 /**
  * Dashboard overview — needs-attention counts, today, trend, recent orders (admin + moderator, spec 048)
@@ -18,10 +18,10 @@ import type {
 export const getDashboardOverview = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
-    const days = (req.query as { days?: string }).days === '30' ? 30 : 7;
+    const days = (req.query as { days?: string }).days === "30" ? 30 : 7;
     sendSuccess(res, await getOverview(days));
   } catch (error) {
     next(error);
@@ -34,7 +34,7 @@ export const getDashboardOverview = async (
 export const getDashboardStats = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const query = req.query as unknown as DashboardStatsQuery;
@@ -51,7 +51,7 @@ export const getDashboardStats = async (
 export const getLowStockProducts = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const query = req.query as unknown as LowStockQuery;
@@ -65,11 +65,7 @@ export const getLowStockProducts = async (
 /**
  * Get all users
  */
-export const getUsers = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
+export const getUsers = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const query = req.query as unknown as UserListQuery;
     const result = await adminService.getUsers(query);
@@ -85,13 +81,13 @@ export const getUsers = async (
 export const updateUserRole = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
-    const id = getStringParam(req.params.id, 'user ID');
+    const id = getStringParam(req.params.id, "user ID");
     const data = req.body as UpdateUserRoleData;
     const user = await adminService.updateUserRole(id, data);
-    sendSuccess(res, user, 'User role updated successfully');
+    sendSuccess(res, user, "User role updated successfully");
   } catch (error) {
     next(error);
   }
@@ -103,13 +99,13 @@ export const updateUserRole = async (
 export const updateUserStatus = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
-    const id = getStringParam(req.params.id, 'user ID');
+    const id = getStringParam(req.params.id, "user ID");
     const data = req.body as UpdateUserStatusData;
     const user = await adminService.updateUserStatus(id, data);
-    sendSuccess(res, user, 'User status updated successfully');
+    sendSuccess(res, user, "User status updated successfully");
   } catch (error) {
     next(error);
   }
@@ -121,31 +117,31 @@ export const updateUserStatus = async (
 export const generateReports = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const query = req.query as unknown as ReportsQuery;
 
     let report;
     switch (query.type) {
-      case 'sales':
+      case "sales":
         report = await adminService.generateSalesReport(query);
         break;
-      case 'inventory':
+      case "inventory":
         report = await adminService.generateInventoryReport();
         break;
-      case 'customers':
+      case "customers":
         report = await adminService.generateCustomerReport(query);
         break;
       default:
-        throw new Error('Invalid report type');
+        throw new Error("Invalid report type");
     }
 
     // If CSV format requested, convert to CSV
-    if (query.format === 'csv') {
+    if (query.format === "csv") {
       // For now, return JSON with a note about CSV conversion
       // In production, you'd convert the data to CSV format
-      sendSuccess(res, { ...report, note: 'CSV export to be implemented' });
+      sendSuccess(res, { ...report, note: "CSV export to be implemented" });
     } else {
       sendSuccess(res, report);
     }

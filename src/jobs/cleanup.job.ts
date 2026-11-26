@@ -1,8 +1,8 @@
-import { prisma } from '@config/database.js';
-import { cloudinary } from '@config/cloudinary.js';
-import { Prisma } from '@prisma/client';
-import logger from '@utils/logger.js';
-import { describeError } from '@utils/describe-error.js';
+import { prisma } from "@config/database.js";
+import { cloudinary } from "@config/cloudinary.js";
+import { Prisma } from "@prisma/client";
+import logger from "@utils/logger.js";
+import { describeError } from "@utils/describe-error.js";
 
 /**
  * Cleanup job (Spec 023) — daily at 2 AM
@@ -22,14 +22,14 @@ export const cleanupJob = async (): Promise<void> => {
     const deleted = await prisma.draftOrder.deleteMany({
       where: { expiresAt: { lt: new Date() } },
     });
-    logger.info('[CleanupJob] Expired drafts deleted', { count: deleted.count });
+    logger.info("[CleanupJob] Expired drafts deleted", { count: deleted.count });
   } catch (error) {
-    logger.error('[CleanupJob] Draft cleanup failed', { error: describeError(error) });
+    logger.error("[CleanupJob] Draft cleanup failed", { error: describeError(error) });
   }
 
   // ── 2. Orphan tmp receipts ───────────────────────────────────────────
   try {
-    const folder = process.env.CLOUDINARY_RECEIPTS_FOLDER || 'payment-receipts';
+    const folder = process.env.CLOUDINARY_RECEIPTS_FOLDER || "payment-receipts";
     const tmpPrefix = `${folder}/tmp/`;
     const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000); // 24h retention
 
@@ -60,23 +60,23 @@ export const cleanupJob = async (): Promise<void> => {
         continue;
       }
       try {
-        await cloudinary.uploader.destroy(asset.public_id, { type: 'authenticated' });
+        await cloudinary.uploader.destroy(asset.public_id, { type: "authenticated" });
         destroyed++;
       } catch (destroyError) {
-        logger.error('[CleanupJob] Failed to destroy tmp receipt', {
+        logger.error("[CleanupJob] Failed to destroy tmp receipt", {
           publicId: asset.public_id,
           error: describeError(destroyError),
         });
       }
     }
 
-    logger.info('[CleanupJob] Tmp receipts cleaned', {
+    logger.info("[CleanupJob] Tmp receipts cleaned", {
       destroyed,
       keptClaimed: kept,
       durationMs: Date.now() - startedAt,
     });
   } catch (error) {
-    logger.error('[CleanupJob] Tmp receipt cleanup failed', { error: describeError(error) });
+    logger.error("[CleanupJob] Tmp receipt cleanup failed", { error: describeError(error) });
   }
 
   // ── 3. XPay ledger retention (Spec 041 §8.3) ─────────────────────────
@@ -104,13 +104,13 @@ export const cleanupJob = async (): Promise<void> => {
       where: { receivedAt: { lt: retentionCutoff }, processedAt: null },
     });
 
-    logger.info('[CleanupJob] XPay ledger retention applied', {
+    logger.info("[CleanupJob] XPay ledger retention applied", {
       retentionDays,
       payloadsCleared: clearedPayloads.count,
       eventsDeleted: deletedEvents.count,
       retainedUnprocessed,
     });
   } catch (error) {
-    logger.error('[CleanupJob] XPay ledger retention failed', { error: describeError(error) });
+    logger.error("[CleanupJob] XPay ledger retention failed", { error: describeError(error) });
   }
 };

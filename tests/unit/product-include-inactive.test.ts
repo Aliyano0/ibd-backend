@@ -6,17 +6,17 @@
  * for everyone else the parameter is ignored (not rejected — old bookmarked URLs keep working).
  */
 
-import { jest, describe, it, expect, beforeEach } from '@jest/globals';
+import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 
 const getProductsOptimized = jest.fn(async (_query: any) => ({ products: [], pagination: {} }));
-jest.unstable_mockModule('@services/product.service.optimized.js', () => ({
+jest.unstable_mockModule("@services/product.service.optimized.js", () => ({
   getProductsOptimized: (q: any) => getProductsOptimized(q),
   getProductBySlugOptimized: async () => null,
 }));
 // The controller namespace-imports the main product service; nothing in it is used by getProducts.
-jest.unstable_mockModule('@services/product.service.js', () => ({}));
+jest.unstable_mockModule("@services/product.service.js", () => ({}));
 
-const { getProducts } = await import('@controllers/product.controller.js');
+const { getProducts } = await import("@controllers/product.controller.js");
 
 const run = async (query: Record<string, string>, user?: { role: string }) => {
   const req: any = { query, user };
@@ -27,26 +27,30 @@ const run = async (query: Record<string, string>, user?: { role: string }) => {
   return getProductsOptimized.mock.calls.at(-1)![0];
 };
 
-describe('GET /products includeInactive', () => {
+describe("GET /products includeInactive", () => {
   beforeEach(() => getProductsOptimized.mockClear());
 
-  it('is ignored for a visitor', async () => {
-    const q = await run({ page: '1', includeInactive: 'true' });
-    expect(q).not.toHaveProperty('includeInactive');
-    expect(q.page).toBe('1'); // everything else is untouched
+  it("is ignored for a visitor", async () => {
+    const q = await run({ page: "1", includeInactive: "true" });
+    expect(q).not.toHaveProperty("includeInactive");
+    expect(q.page).toBe("1"); // everything else is untouched
   });
 
-  it('is ignored for a signed-in customer', async () => {
-    expect(await run({ includeInactive: 'true' }, { role: 'USER' })).not.toHaveProperty('includeInactive');
+  it("is ignored for a signed-in customer", async () => {
+    expect(await run({ includeInactive: "true" }, { role: "USER" })).not.toHaveProperty(
+      "includeInactive",
+    );
   });
 
-  it('is honoured for an admin', async () => {
-    expect((await run({ includeInactive: 'true' }, { role: 'ADMIN' })).includeInactive).toBe('true');
+  it("is honoured for an admin", async () => {
+    expect((await run({ includeInactive: "true" }, { role: "ADMIN" })).includeInactive).toBe(
+      "true",
+    );
   });
 
-  it('does not mutate the request query', async () => {
-    const req: any = { query: { includeInactive: 'true' } };
+  it("does not mutate the request query", async () => {
+    const req: any = { query: { includeInactive: "true" } };
     await getProducts(req, { status: () => ({ json: () => 0 }), json: () => 0 } as any, jest.fn());
-    expect(req.query.includeInactive).toBe('true');
+    expect(req.query.includeInactive).toBe("true");
   });
 });

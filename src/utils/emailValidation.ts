@@ -6,148 +6,148 @@
 // Common disposable email domains that should be blocked
 const DISPOSABLE_EMAIL_DOMAINS = [
   // Popular temporary email services
-  '10minutemail.com',
-  '10minutemail.net',
-  'guerrillamail.com',
-  'guerrillamail.net',
-  'guerrillamail.biz',
-  'guerrillamail.org',
-  'guerrillamailblock.com',
-  'mailinator.com',
-  'tempmail.com',
-  'temp-mail.org',
-  'throwaway.email',
-  'trashmail.com',
-  'getnada.com',
-  'temp-mail.io',
-  'yopmail.com',
-  'maildrop.cc',
-  'sharklasers.com',
-  'grr.la',
-  'spam4.me',
-  'mohmal.com',
-  'emailondeck.com',
-  'fakeinbox.com',
-  'throwawaymail.com',
-  'mytrashmail.com',
-  'mailnesia.com',
-  'mailcatch.com',
-  'mintemail.com',
-  'mytemp.email',
-  'dispostable.com',
-  'tempinbox.com',
-  'spamgourmet.com',
-  'jetable.org',
-  'discard.email',
-  'discardmail.com',
-  'meltmail.com',
-  'tempsky.com',
-  'mailtemp.info',
-  'fakemailgenerator.com',
-  '33mail.com',
-  'anonbox.net',
-  'disposableemailaddresses.com',
-  'getairmail.com',
-  'incognitomail.com',
-  'inboxalias.com',
-  'mailexpire.com',
-  'mailforspam.com',
-  'mailfreeonline.com',
-  'mailin8r.com',
-  'mailmoat.com',
-  'mailnull.com',
-  'mailsac.com',
-  'mailscrap.com',
-  'mailslite.com',
-  'mailzi.ru',
-  'nospam.ze.tc',
-  'pookmail.com',
-  'proxymail.eu',
-  'putthisinyourspamdatabase.com',
-  'recode.me',
-  'sendspamhere.com',
-  'sogetthis.com',
-  'spam.la',
-  'spamavert.com',
-  'spambob.com',
-  'spambog.com',
-  'spambooger.com',
-  'spambox.us',
-  'spamcowboy.com',
-  'spamex.com',
-  'spamfree24.com',
-  'spamgourmet.net',
-  'spamherelots.com',
-  'spamhereplease.com',
-  'spamhole.com',
-  'spamify.com',
-  'spaminator.de',
-  'spamkill.info',
-  'spaml.com',
-  'spammotel.com',
-  'spamobox.com',
-  'spamspot.com',
-  'spamthis.co.uk',
-  'spamtrap.co',
-  'supergreatmail.com',
-  'superrito.com',
-  'tempemail.com',
-  'tempemail.net',
-  'tempemailaddress.com',
-  'tempmail.it',
-  'tempomail.fr',
-  'temporaryemail.net',
-  'temporaryemail.us',
-  'temporaryforwarding.com',
-  'temporaryinbox.com',
-  'thankyou2010.com',
-  'thisisnotmyrealemail.com',
-  'throwawayemailaddress.com',
-  'tittbit.in',
-  'tradermail.info',
-  'trash-mail.at',
-  'trash-mail.com',
-  'trash-mail.de',
-  'trash2009.com',
-  'trashemail.de',
-  'trashmail.at',
-  'trashmail.me',
-  'trashmail.net',
-  'trashmail.org',
-  'trashmail.ws',
-  'trashymail.com',
-  'trillianpro.com',
-  'twinmail.de',
-  'tyldd.com',
-  'uggsrock.com',
-  'wegwerfmail.de',
-  'wegwerfmail.net',
-  'wegwerfmail.org',
-  'wh4f.org',
-  'whatiaas.com',
-  'whatpaas.com',
-  'whyspam.me',
-  'willselfdestruct.com',
-  'winemaven.info',
-  'wronghead.com',
-  'wuzupmail.net',
-  'xemaps.com',
-  'xents.com',
-  'yaqp.com',
-  'yopmail.fr',
-  'yopmail.net',
-  'yuurok.com',
-  'zehnminuten.de',
-  'zippymail.info',
-  '0-mail.com',
-  '1mail.ml',
-  '20email.eu',
-  '2prong.com',
-  '3d-painting.com',
-  '4warding.com',
-  '4warding.net',
-  '4warding.org',
-  '9ox.net',
+  "10minutemail.com",
+  "10minutemail.net",
+  "guerrillamail.com",
+  "guerrillamail.net",
+  "guerrillamail.biz",
+  "guerrillamail.org",
+  "guerrillamailblock.com",
+  "mailinator.com",
+  "tempmail.com",
+  "temp-mail.org",
+  "throwaway.email",
+  "trashmail.com",
+  "getnada.com",
+  "temp-mail.io",
+  "yopmail.com",
+  "maildrop.cc",
+  "sharklasers.com",
+  "grr.la",
+  "spam4.me",
+  "mohmal.com",
+  "emailondeck.com",
+  "fakeinbox.com",
+  "throwawaymail.com",
+  "mytrashmail.com",
+  "mailnesia.com",
+  "mailcatch.com",
+  "mintemail.com",
+  "mytemp.email",
+  "dispostable.com",
+  "tempinbox.com",
+  "spamgourmet.com",
+  "jetable.org",
+  "discard.email",
+  "discardmail.com",
+  "meltmail.com",
+  "tempsky.com",
+  "mailtemp.info",
+  "fakemailgenerator.com",
+  "33mail.com",
+  "anonbox.net",
+  "disposableemailaddresses.com",
+  "getairmail.com",
+  "incognitomail.com",
+  "inboxalias.com",
+  "mailexpire.com",
+  "mailforspam.com",
+  "mailfreeonline.com",
+  "mailin8r.com",
+  "mailmoat.com",
+  "mailnull.com",
+  "mailsac.com",
+  "mailscrap.com",
+  "mailslite.com",
+  "mailzi.ru",
+  "nospam.ze.tc",
+  "pookmail.com",
+  "proxymail.eu",
+  "putthisinyourspamdatabase.com",
+  "recode.me",
+  "sendspamhere.com",
+  "sogetthis.com",
+  "spam.la",
+  "spamavert.com",
+  "spambob.com",
+  "spambog.com",
+  "spambooger.com",
+  "spambox.us",
+  "spamcowboy.com",
+  "spamex.com",
+  "spamfree24.com",
+  "spamgourmet.net",
+  "spamherelots.com",
+  "spamhereplease.com",
+  "spamhole.com",
+  "spamify.com",
+  "spaminator.de",
+  "spamkill.info",
+  "spaml.com",
+  "spammotel.com",
+  "spamobox.com",
+  "spamspot.com",
+  "spamthis.co.uk",
+  "spamtrap.co",
+  "supergreatmail.com",
+  "superrito.com",
+  "tempemail.com",
+  "tempemail.net",
+  "tempemailaddress.com",
+  "tempmail.it",
+  "tempomail.fr",
+  "temporaryemail.net",
+  "temporaryemail.us",
+  "temporaryforwarding.com",
+  "temporaryinbox.com",
+  "thankyou2010.com",
+  "thisisnotmyrealemail.com",
+  "throwawayemailaddress.com",
+  "tittbit.in",
+  "tradermail.info",
+  "trash-mail.at",
+  "trash-mail.com",
+  "trash-mail.de",
+  "trash2009.com",
+  "trashemail.de",
+  "trashmail.at",
+  "trashmail.me",
+  "trashmail.net",
+  "trashmail.org",
+  "trashmail.ws",
+  "trashymail.com",
+  "trillianpro.com",
+  "twinmail.de",
+  "tyldd.com",
+  "uggsrock.com",
+  "wegwerfmail.de",
+  "wegwerfmail.net",
+  "wegwerfmail.org",
+  "wh4f.org",
+  "whatiaas.com",
+  "whatpaas.com",
+  "whyspam.me",
+  "willselfdestruct.com",
+  "winemaven.info",
+  "wronghead.com",
+  "wuzupmail.net",
+  "xemaps.com",
+  "xents.com",
+  "yaqp.com",
+  "yopmail.fr",
+  "yopmail.net",
+  "yuurok.com",
+  "zehnminuten.de",
+  "zippymail.info",
+  "0-mail.com",
+  "1mail.ml",
+  "20email.eu",
+  "2prong.com",
+  "3d-painting.com",
+  "4warding.com",
+  "4warding.net",
+  "4warding.org",
+  "9ox.net",
 ];
 
 // Convert to Set for O(1) lookup
@@ -157,12 +157,12 @@ const disposableDomainSet = new Set(DISPOSABLE_EMAIL_DOMAINS);
  * Check if an email domain is disposable/temporary
  */
 export function isDisposableEmail(email: string): boolean {
-  if (!email || typeof email !== 'string') {
+  if (!email || typeof email !== "string") {
     return false;
   }
 
   const emailLower = email.toLowerCase().trim();
-  const parts = emailLower.split('@');
+  const parts = emailLower.split("@");
 
   if (parts.length !== 2) {
     return false;
@@ -181,12 +181,12 @@ export function isDisposableEmail(email: string): boolean {
  * Check if an email looks suspicious (pattern-based detection)
  */
 export function isSuspiciousEmail(email: string): boolean {
-  if (!email || typeof email !== 'string') {
+  if (!email || typeof email !== "string") {
     return false;
   }
 
   const emailLower = email.toLowerCase().trim();
-  const parts = emailLower.split('@');
+  const parts = emailLower.split("@");
 
   if (parts.length !== 2) {
     return false;
@@ -220,15 +220,15 @@ export function validateEmailForRegistration(email: string): {
   valid: boolean;
   reason?: string;
 } {
-  if (!email || typeof email !== 'string') {
-    return { valid: false, reason: 'Invalid email format' };
+  if (!email || typeof email !== "string") {
+    return { valid: false, reason: "Invalid email format" };
   }
 
   // Check if disposable
   if (isDisposableEmail(email)) {
     return {
       valid: false,
-      reason: 'Disposable email addresses are not allowed',
+      reason: "Disposable email addresses are not allowed",
     };
   }
 
@@ -236,7 +236,7 @@ export function validateEmailForRegistration(email: string): {
   if (isSuspiciousEmail(email)) {
     return {
       valid: false,
-      reason: 'Email address does not meet our requirements',
+      reason: "Email address does not meet our requirements",
     };
   }
 
@@ -247,7 +247,7 @@ export function validateEmailForRegistration(email: string): {
  * Check if full name looks suspicious (bot-generated)
  */
 export function isSuspiciousName(fullName: string): boolean {
-  if (!fullName || typeof fullName !== 'string') {
+  if (!fullName || typeof fullName !== "string") {
     return true; // Empty or invalid name is suspicious
   }
 
@@ -264,14 +264,7 @@ export function isSuspiciousName(fullName: string): boolean {
   }
 
   // Random keyboard mashing (e.g., "asdfgh", "qwerty", "zxcvbn")
-  const keyboardPatterns = [
-    /asdf/i,
-    /qwert/i,
-    /zxcv/i,
-    /hjkl/i,
-    /1234/,
-    /abcd/i,
-  ];
+  const keyboardPatterns = [/asdf/i, /qwert/i, /zxcv/i, /hjkl/i, /1234/, /abcd/i];
 
   if (keyboardPatterns.some((pattern) => pattern.test(nameTrimmed))) {
     return true;
@@ -291,7 +284,7 @@ export function isSuspiciousName(fullName: string): boolean {
 
   // Single word longer than 15 characters without spaces
   // Real names are either short single words or have spaces
-  if (nameTrimmed.length > 15 && !nameTrimmed.includes(' ')) {
+  if (nameTrimmed.length > 15 && !nameTrimmed.includes(" ")) {
     return true;
   }
 
@@ -301,7 +294,7 @@ export function isSuspiciousName(fullName: string): boolean {
   const hasUpper = /[A-Z]/.test(nameTrimmed);
   if (hasLower && hasUpper) {
     const words = nameTrimmed.split(/\s+/);
-    const hasErraticCaps = words.some(word => {
+    const hasErraticCaps = words.some((word) => {
       if (word.length === 0) return false;
       // Real names: First letter caps, rest lowercase (or all caps/lowercase)
       // Check if word has uppercase letters after the first character
@@ -334,7 +327,7 @@ export function isSuspiciousName(fullName: string): boolean {
  * Blocks common bot patterns while allowing legitimate international formats
  */
 export function isSuspiciousPhoneNumber(phoneNumber: string): boolean {
-  if (!phoneNumber || typeof phoneNumber !== 'string') {
+  if (!phoneNumber || typeof phoneNumber !== "string") {
     return false; // Empty phone is allowed (optional field)
   }
 
@@ -351,7 +344,7 @@ export function isSuspiciousPhoneNumber(phoneNumber: string): boolean {
   }
 
   // Contains @ symbol (email address in phone field - common bot pattern)
-  if (phoneTrimmed.includes('@')) {
+  if (phoneTrimmed.includes("@")) {
     return true;
   }
 
@@ -371,12 +364,7 @@ export function isSuspiciousPhoneNumber(phoneNumber: string): boolean {
   }
 
   // Random keyboard mashing patterns
-  const keyboardPatterns = [
-    /asdf/i,
-    /qwert/i,
-    /zxcv/i,
-    /hjkl/i,
-  ];
+  const keyboardPatterns = [/asdf/i, /qwert/i, /zxcv/i, /hjkl/i];
   if (keyboardPatterns.some((pattern) => pattern.test(phoneTrimmed))) {
     return true;
   }

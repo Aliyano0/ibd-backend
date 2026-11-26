@@ -1,19 +1,19 @@
-import { prisma } from '@config/database.js';
-import { BadRequestError, NotFoundError } from '@utils/errors.js';
-import logger from '@utils/logger.js';
-import type { Prisma } from '@prisma/client';
-import type { CreateDraftOrderData } from '@validators/payment.validator.js';
-import { generateResumeToken, hashToken } from './receipt-token.service.js';
-import { validatePromoCode } from './promoCode.service.js';
-import { sendAbandonedCartEmail } from './email.service.js';
-import { describeError } from '@utils/describe-error.js';
-import { feeForLine, getGiftWrapContext, isWrapStillAllowed } from '@services/gift-wrap.service.js';
+import { prisma } from "@config/database.js";
+import { BadRequestError, NotFoundError } from "@utils/errors.js";
+import logger from "@utils/logger.js";
+import type { Prisma } from "@prisma/client";
+import type { CreateDraftOrderData } from "@validators/payment.validator.js";
+import { generateResumeToken, hashToken } from "./receipt-token.service.js";
+import { validatePromoCode } from "./promoCode.service.js";
+import { sendAbandonedCartEmail } from "./email.service.js";
+import { describeError } from "@utils/describe-error.js";
+import { feeForLine, getGiftWrapContext, isWrapStillAllowed } from "@services/gift-wrap.service.js";
 
 // ============================================
 // DRAFT ORDER SERVICES (Spec 023 — abandoned checkout recovery)
 // ============================================
 
-const EXPIRY_HOURS = parseInt(process.env.DRAFT_ORDER_EXPIRY_HOURS || '72', 10);
+const EXPIRY_HOURS = parseInt(process.env.DRAFT_ORDER_EXPIRY_HOURS || "72", 10);
 
 interface DraftItem {
   productId: string;
@@ -39,7 +39,7 @@ export const createOrUpdateDraft = async (
     resolvedEmail = user?.email ?? data.guestEmail ?? null;
   } else {
     if (!data.guestEmail) {
-      throw new BadRequestError('Guest email is required for unauthenticated draft orders');
+      throw new BadRequestError("Guest email is required for unauthenticated draft orders");
     }
     resolvedEmail = data.guestEmail;
   }
@@ -59,9 +59,8 @@ export const createOrUpdateDraft = async (
   const resumeTokenHash = hashToken(resumeToken);
   const expiresAt = new Date(Date.now() + EXPIRY_HOURS * 60 * 60 * 1000);
 
-  const billingAddress = data.sameAsShipping || !data.billingAddress
-    ? data.shippingAddress
-    : data.billingAddress;
+  const billingAddress =
+    data.sameAsShipping || !data.billingAddress ? data.shippingAddress : data.billingAddress;
 
   const draftData = {
     userId: userId ?? null,
@@ -120,7 +119,7 @@ export const createOrUpdateDraft = async (
     });
   });
 
-  logger.info('[DraftOrder] Draft saved', {
+  logger.info("[DraftOrder] Draft saved", {
     draftOrderId: result.id,
     userId: userId ?? null,
     isGuest: !userId,
@@ -147,11 +146,11 @@ export const resumeDraft = async (token: string) => {
   });
 
   if (!draft) {
-    throw new NotFoundError('Draft order not found');
+    throw new NotFoundError("Draft order not found");
   }
 
   if (new Date() > draft.expiresAt) {
-    const err = new Error('EXPIRED') as Error & { statusCode?: number; expired?: boolean };
+    const err = new Error("EXPIRED") as Error & { statusCode?: number; expired?: boolean };
     err.statusCode = 410;
     err.expired = true;
     throw err;
@@ -183,7 +182,7 @@ export const resumeDraft = async (token: string) => {
     });
 
     if (!product || !product.isActive) {
-      changes.push({ type: 'unavailable', productId: item.productId });
+      changes.push({ type: "unavailable", productId: item.productId });
       continue;
     }
 
@@ -193,14 +192,14 @@ export const resumeDraft = async (token: string) => {
     if (item.variantId) {
       const variant = product.variants.find((v) => v.id === item.variantId);
       if (!variant || !variant.isActive) {
-        changes.push({ type: 'unavailable', productId: item.productId, variantId: item.variantId });
+        changes.push({ type: "unavailable", productId: item.productId, variantId: item.variantId });
         continue;
       }
       unitPrice = Number(variant.price);
       available = variant.stockQuantity >= item.quantity;
     } else if (product.hasVariants) {
       // Product moved to variants-only since the draft was saved
-      changes.push({ type: 'unavailable', productId: item.productId });
+      changes.push({ type: "unavailable", productId: item.productId });
       continue;
     }
 
@@ -209,7 +208,7 @@ export const resumeDraft = async (token: string) => {
 
     if (!available) {
       changes.push({
-        type: 'stock',
+        type: "stock",
         productId: item.productId,
         variantId: item.variantId ?? undefined,
         available: false,
@@ -220,7 +219,11 @@ export const resumeDraft = async (token: string) => {
     const wrapped = isWrapStillAllowed(wrapCtx, product, item.giftWrap === true);
     const giftWrapFee = feeForLine(wrapCtx, wrapped);
     if (item.giftWrap === true && !wrapped) {
-      changes.push({ type: 'giftWrap', productId: item.productId, message: `Gift wrap is no longer available for ${product.name}` });
+      changes.push({
+        type: "giftWrap",
+        productId: item.productId,
+        message: `Gift wrap is no longer available for ${product.name}`,
+      });
     }
 
     revalidatedItems.push({
@@ -243,13 +246,16 @@ export const resumeDraft = async (token: string) => {
 
   // Promo re-validation (may have expired / been fully redeemed)
   let discountAmount = 0;
-  const promoCode = (draft.promoCodeId as unknown as string | null) ?? null;
+  const promoCode = draft.promoCodeId ?? null;
   if (promoCode) {
     const promoValidation = await validatePromoCode(promoCode, subtotal, draft.userId ?? undefined);
     if (promoValidation.valid) {
       discountAmount = promoValidation.discountAmount || 0;
     } else {
-      changes.push({ type: 'promo', message: promoValidation.message || 'Promo code is no longer valid' });
+      changes.push({
+        type: "promo",
+        message: promoValidation.message || "Promo code is no longer valid",
+      });
     }
   }
 
@@ -260,17 +266,18 @@ export const resumeDraft = async (token: string) => {
       where: { id: draft.shippingMethodId },
     });
     if (method && method.isActive) {
-      const threshold = method.freeShippingThreshold != null ? Number(method.freeShippingThreshold) : null;
-      const conditionalCost = method.conditionalCost != null ? Number(method.conditionalCost) : null;
+      const threshold =
+        method.freeShippingThreshold != null ? Number(method.freeShippingThreshold) : null;
+      const conditionalCost =
+        method.conditionalCost != null ? Number(method.conditionalCost) : null;
       const baseCost = Number(method.baseCost);
       shippingCost =
-        threshold !== null
-          ? subtotal >= threshold
-            ? 0
-            : conditionalCost ?? baseCost
-          : baseCost;
+        threshold !== null ? (subtotal >= threshold ? 0 : (conditionalCost ?? baseCost)) : baseCost;
     } else {
-      changes.push({ type: 'shipping', message: 'Selected shipping method is no longer available — choose a new one' });
+      changes.push({
+        type: "shipping",
+        message: "Selected shipping method is no longer available — choose a new one",
+      });
     }
   }
 
@@ -304,7 +311,7 @@ export const resumeDraft = async (token: string) => {
 
 /** Change report entries returned on resume */
 export interface ResumeChange {
-  type: 'price' | 'stock' | 'unavailable' | 'promo' | 'shipping' | 'giftWrap';
+  type: "price" | "stock" | "unavailable" | "promo" | "shipping" | "giftWrap";
   productId?: string | undefined;
   variantId?: string | undefined;
   available?: boolean | undefined;
@@ -361,12 +368,10 @@ export interface ActiveDraftSummary {
  *
  * Returns `null` when the identity has no active (non-expired) draft.
  */
-export const getActiveDraftSummary = async (
-  userId: string,
-): Promise<ActiveDraftSummary | null> => {
+export const getActiveDraftSummary = async (userId: string): Promise<ActiveDraftSummary | null> => {
   const draft = await prisma.draftOrder.findFirst({
     where: { userId, expiresAt: { gt: new Date() } },
-    orderBy: { updatedAt: 'desc' },
+    orderBy: { updatedAt: "desc" },
   });
 
   if (!draft) return null;
@@ -385,7 +390,7 @@ export const getActiveDraftSummary = async (
           isActive: true,
           images: {
             take: 1,
-            orderBy: { displayOrder: 'asc' },
+            orderBy: { displayOrder: "asc" },
             select: { url: true },
           },
         },
@@ -436,12 +441,12 @@ export const rotateDraftResumeToken = async (
 ): Promise<{ resumeToken: string; expiresAt: Date; itemCount: number; total: number }> => {
   const draft = await prisma.draftOrder.findFirst({
     where: { userId, expiresAt: { gt: new Date() } },
-    orderBy: { updatedAt: 'desc' },
+    orderBy: { updatedAt: "desc" },
     select: { id: true, items: true, total: true, expiresAt: true },
   });
 
   if (!draft) {
-    throw new NotFoundError('No active draft checkout to resume');
+    throw new NotFoundError("No active draft checkout to resume");
   }
 
   const resumeToken = generateResumeToken();
@@ -451,7 +456,7 @@ export const rotateDraftResumeToken = async (
     data: { resumeTokenHash: hashToken(resumeToken) },
   });
 
-  logger.info('[DraftOrder] Resume token issued from the account area', {
+  logger.info("[DraftOrder] Resume token issued from the account area", {
     draftOrderId: draft.id,
     userId,
   });
@@ -475,17 +480,15 @@ export const rotateDraftResumeToken = async (
  * the same way the abandoned-cart job sets them; the customer gets one email, not
  * the requested link plus an automatic reminder an hour later.
  */
-export const sendDraftResumeLink = async (
-  email: string,
-): Promise<{ sent: boolean }> => {
+export const sendDraftResumeLink = async (email: string): Promise<{ sent: boolean }> => {
   const normalized = email.trim().toLowerCase();
 
   const draft = await prisma.draftOrder.findFirst({
     where: {
-      guestEmail: { equals: normalized, mode: 'insensitive' },
+      guestEmail: { equals: normalized, mode: "insensitive" },
       expiresAt: { gt: new Date() },
     },
-    orderBy: { updatedAt: 'desc' },
+    orderBy: { updatedAt: "desc" },
   });
 
   if (!draft) return { sent: false };
@@ -525,7 +528,7 @@ export const sendDraftResumeLink = async (
 
   try {
     await sendAbandonedCartEmail(normalized, {
-      customerName: shippingAddress?.fullName || 'Customer',
+      customerName: shippingAddress?.fullName || "Customer",
       resumeToken,
       items,
       total: Number(draft.total),
@@ -534,13 +537,13 @@ export const sendDraftResumeLink = async (
     // Swallow it: letting a mail failure bubble up would return 500 only when a
     // draft existed, turning this endpoint into an enumeration oracle. The caller
     // answers generically either way, and the failure is logged for ops.
-    logger.error('[DraftOrder] Resume link email failed', {
+    logger.error("[DraftOrder] Resume link email failed", {
       draftOrderId: draft.id,
       error: describeError(emailError),
     });
   }
 
-  logger.info('[DraftOrder] Resume link requested by guest', { draftOrderId: draft.id });
+  logger.info("[DraftOrder] Resume link requested by guest", { draftOrderId: draft.id });
 
   return { sent: true };
 };
@@ -555,10 +558,10 @@ export const discardActiveDraft = async (userId: string): Promise<{ deleted: num
   });
 
   if (result.count === 0) {
-    throw new NotFoundError('No active draft checkout to discard');
+    throw new NotFoundError("No active draft checkout to discard");
   }
 
-  logger.info('[DraftOrder] Draft discarded by customer', { userId, count: result.count });
+  logger.info("[DraftOrder] Draft discarded by customer", { userId, count: result.count });
 
   return { deleted: result.count };
 };

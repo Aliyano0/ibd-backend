@@ -17,16 +17,16 @@
  *    whole module was written to fix
  */
 
-import { prisma } from '@config/database.js';
+import { prisma } from "@config/database.js";
 import {
   sendXPayAmountMismatchAlertEmail,
   sendXPayPaymentExpiredEmail,
   sendXPayPaymentFailedEmail,
-} from './email.service.js';
-import { resolveOrderRecipient } from './order-email.service.js';
-import { describeError } from '@utils/describe-error.js';
-import { xpayMetrics } from '@utils/metrics.js';
-import logger from '@utils/logger.js';
+} from "./email.service.js";
+import { resolveOrderRecipient } from "./order-email.service.js";
+import { describeError } from "@utils/describe-error.js";
+import { xpayMetrics } from "@utils/metrics.js";
+import logger from "@utils/logger.js";
 
 /**
  * Only the fields a notification needs. `shippingAddress` is included because a
@@ -59,14 +59,14 @@ export const notifyPaymentFailed = async (params: { orderId: string }): Promise<
     const order = await loadNotifiableOrder(params.orderId);
 
     if (!order) {
-      logger.warn('XPay failure email skipped — order not found', { orderId: params.orderId });
+      logger.warn("XPay failure email skipped — order not found", { orderId: params.orderId });
       return;
     }
 
     const recipient = resolveOrderRecipient(order);
 
     if (!recipient.email) {
-      logger.warn('XPay failure email skipped — no customer email on the order', {
+      logger.warn("XPay failure email skipped — no customer email on the order", {
         orderId: order.id,
         orderNumber: order.orderNumber,
       });
@@ -78,15 +78,15 @@ export const notifyPaymentFailed = async (params: { orderId: string }): Promise<
       { customerEmail: recipient.email, customerName: recipient.name },
     );
 
-    logger.info('XPay payment-failed email sent to customer', {
+    logger.info("XPay payment-failed email sent to customer", {
       orderId: order.id,
       orderNumber: order.orderNumber,
-      metric: 'xpay.payment.failed',
+      metric: "xpay.payment.failed",
     });
     // §13's `xpay.payment.failed` as a scraped series (the log line stays for forensics).
     xpayMetrics.paymentFailed.inc();
   } catch (error) {
-    logger.error('XPay payment-failed email could not be sent', {
+    logger.error("XPay payment-failed email could not be sent", {
       orderId: params.orderId,
       error: describeError(error),
     });
@@ -104,7 +104,7 @@ export const notifyOrderAbandoned = async (params: { orderId: string }): Promise
     const order = await loadNotifiableOrder(params.orderId);
 
     if (!order) {
-      logger.warn('XPay abandoned-order email skipped — order not found', {
+      logger.warn("XPay abandoned-order email skipped — order not found", {
         orderId: params.orderId,
       });
       return;
@@ -113,7 +113,7 @@ export const notifyOrderAbandoned = async (params: { orderId: string }): Promise
     const recipient = resolveOrderRecipient(order);
 
     if (!recipient.email) {
-      logger.warn('XPay abandoned-order email skipped — no customer email on the order', {
+      logger.warn("XPay abandoned-order email skipped — no customer email on the order", {
         orderId: order.id,
         orderNumber: order.orderNumber,
       });
@@ -125,14 +125,14 @@ export const notifyOrderAbandoned = async (params: { orderId: string }): Promise
       { customerEmail: recipient.email, customerName: recipient.name },
     );
 
-    logger.info('XPay abandoned-order email sent to customer', {
+    logger.info("XPay abandoned-order email sent to customer", {
       orderId: order.id,
       orderNumber: order.orderNumber,
-      metric: 'xpay.payment.abandoned',
+      metric: "xpay.payment.abandoned",
     });
     xpayMetrics.paymentAbandoned.inc();
   } catch (error) {
-    logger.error('XPay abandoned-order email could not be sent', {
+    logger.error("XPay abandoned-order email could not be sent", {
       orderId: params.orderId,
       error: describeError(error),
     });
@@ -160,7 +160,7 @@ export const notifyAmountMismatch = async (params: {
     const order = await loadNotifiableOrder(params.orderId);
 
     if (!order) {
-      logger.warn('XPay amount-mismatch alert skipped — order not found', {
+      logger.warn("XPay amount-mismatch alert skipped — order not found", {
         orderId: params.orderId,
         reference: params.reference,
       });
@@ -180,18 +180,18 @@ export const notifyAmountMismatch = async (params: {
 
     // Logged at `error`: the customer was charged and we are holding the order, so
     // this is an incident until a human resolves it, not a routine notification.
-    logger.error('XPay amount-mismatch alert emailed to ops', {
+    logger.error("XPay amount-mismatch alert emailed to ops", {
       orderId: order.id,
       orderNumber: order.orderNumber,
       reference: params.reference,
-      metric: 'xpay.amount_mismatch',
+      metric: "xpay.amount_mismatch",
     });
     // Deliberately after the email: this counter exists so an alert can fire on the
     // *rate* of unreconciled charges, and one that never reached a human is worse, not
     // quieter — the catch branch below raises the missing email separately.
     xpayMetrics.amountMismatch.inc();
   } catch (error) {
-    logger.error('XPay amount-mismatch alert could not be sent', {
+    logger.error("XPay amount-mismatch alert could not be sent", {
       orderId: params.orderId,
       reference: params.reference,
       error: describeError(error),

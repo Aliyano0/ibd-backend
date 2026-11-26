@@ -3,9 +3,10 @@
  * Detects suspicious registration patterns to identify bot attacks
  */
 
-import type { Request, Response, NextFunction } from 'express';
-import { BadRequestError } from '@utils/errors.js';
-import logger from '@utils/logger.js';
+import type { Request, Response, NextFunction } from "express";
+import { BadRequestError } from "@utils/errors.js";
+import logger from "@utils/logger.js";
+import { ipForLog } from "@utils/ip-for-log.js";
 
 // Configuration
 const MAX_REGISTRATIONS_PER_IP_HOUR = 5;
@@ -26,11 +27,13 @@ const registrationCache = new Map<string, RegistrationPattern>();
  * Get client IP address from request
  */
 function getClientIp(req: Request): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.length > 0) {
-    return forwarded.split(',')[0]!.trim();
+  // Spec 051: a signed storefront call carries the visitor's address. Anything else keeps the earlier behaviour.
+  if (req.callerContext?.kind === "visitor") return req.callerContext.ip;
+  const forwarded = req.headers["x-forwarded-for"];
+  if (typeof forwarded === "string" && forwarded.length > 0) {
+    return forwarded.split(",")[0]!.trim();
   }
-  return req.ip ?? req.socket?.remoteAddress ?? 'unknown';
+  return req.ip ?? req.socket?.remoteAddress ?? "unknown";
 }
 
 /**
@@ -42,11 +45,11 @@ function hasSuspiciousEmailPattern(emails: string[]): boolean {
   }
 
   // Extract email patterns (username structure)
-  const patterns = emails.map(email => {
-    const [username = ''] = email.split('@');
+  const patterns = emails.map((email) => {
+    const [username = ""] = email.split("@");
 
     if (!username) {
-      return 'invalid';
+      return "invalid";
     }
 
     // Check for sequential numbers (user1, user2, user3)
@@ -57,7 +60,7 @@ function hasSuspiciousEmailPattern(emails: string[]): boolean {
 
     // Check for similar length random strings
     if (username.length > 8 && /^[a-z]{8,}$/i.test(username)) {
-      return 'random-string';
+      return "random-string";
     }
 
     return username;
@@ -65,12 +68,12 @@ function hasSuspiciousEmailPattern(emails: string[]): boolean {
 
   // Count pattern occurrences
   const patternCounts = new Map<string, number>();
-  patterns.forEach(pattern => {
+  patterns.forEach((pattern) => {
     patternCounts.set(pattern, (patternCounts.get(pattern) || 0) + 1);
   });
 
   // If any pattern repeats >= threshold, it's suspicious
-  return Array.from(patternCounts.values()).some(count => count >= SUSPICIOUS_PATTERN_THRESHOLD);
+  return Array.from(patternCounts.values()).some((count) => count >= SUSPICIOUS_PATTERN_THRESHOLD);
 }
 
 /**
@@ -79,7 +82,7 @@ function hasSuspiciousEmailPattern(emails: string[]): boolean {
 export async function trackRegistration(
   req: Request,
   _res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> {
   try {
     const ip = getClientIp(req);
@@ -101,10 +104,10 @@ export async function trackRegistration(
     }
 
     // Clean old timestamps
-    tracking.timestamps = tracking.timestamps.filter(ts => ts > oneDayAgo);
+    tracking.timestamps = tracking.timestamps.filter((ts) => ts > oneDayAgo);
 
     // Count recent registrations
-    const recentHour = tracking.timestamps.filter(ts => ts > oneHourAgo).length;
+    const recentHour = tracking.timestamps.filter((ts) => ts > oneHourAgo).length;
     const recentDay = tracking.timestamps.length;
 
     // Log suspicious activity.
@@ -113,8 +116,8 @@ export async function trackRegistration(
     // (and IPs) to stdout unscrubbed. The logger's `email` rule masks the address
     // now, so an operator sees the shape of the abuse without the data.
     if (recentHour >= MAX_REGISTRATIONS_PER_IP_HOUR - 1) {
-      logger.warn('[Registration Tracking] High frequency detected', {
-        ip,
+      logger.warn("[Registration Tracking] High frequency detected", {
+        ip: ipForLog(ip),
         recentHour: recentHour + 1,
         recentDay: recentDay + 1,
         email,
@@ -124,27 +127,25 @@ export async function trackRegistration(
 
     // Check for rate limit violations
     if (recentHour >= MAX_REGISTRATIONS_PER_IP_HOUR) {
-      logger.error('[Registration Tracking] Hourly limit exceeded', {
-        ip,
+      logger.error("[Registration Tracking] Hourly limit exceeded", {
+        ip: ipForLog(ip),
         count: recentHour + 1,
         limit: MAX_REGISTRATIONS_PER_IP_HOUR,
         email,
       });
       throw new BadRequestError(
-        'Too many registration attempts from your location. Please try again later.'
+        "Too many registration attempts from your location. Please try again later.",
       );
     }
 
     if (recentDay >= MAX_REGISTRATIONS_PER_IP_DAY) {
-      logger.error('[Registration Tracking] Daily limit exceeded', {
-        ip,
+      logger.error("[Registration Tracking] Daily limit exceeded", {
+        ip: ipForLog(ip),
         count: recentDay + 1,
         limit: MAX_REGISTRATIONS_PER_IP_DAY,
         email,
       });
-      throw new BadRequestError(
-        'Registration limit reached for today. Please try again tomorrow.'
-      );
+      throw new BadRequestError("Registration limit reached for today. Please try again tomorrow.");
     }
 
     // Check for suspicious email patterns
@@ -154,13 +155,13 @@ export async function trackRegistration(
     }
 
     if (hasSuspiciousEmailPattern(tracking.emails)) {
-      logger.error('[Registration Tracking] Suspicious email pattern detected', {
-        ip,
+      logger.error("[Registration Tracking] Suspicious email pattern detected", {
+        ip: ipForLog(ip),
         emails: tracking.emails,
-        pattern: 'sequential or similar emails',
+        pattern: "sequential or similar emails",
       });
       throw new BadRequestError(
-        'Suspicious registration pattern detected. Please contact support if you believe this is an error.'
+        "Suspicious registration pattern detected. Please contact support if you believe this is an error.",
       );
     }
 
@@ -169,8 +170,8 @@ export async function trackRegistration(
     tracking.count++;
 
     // Log legitimate registration attempt
-    logger.info('[Registration Tracking] Attempt logged', {
-      ip,
+    logger.info("[Registration Tracking] Attempt logged", {
+      ip: ipForLog(ip),
       email,
       hourlyCount: recentHour + 1,
       dailyCount: recentDay + 1,
@@ -190,14 +191,14 @@ export function cleanupTrackingCache(): void {
 
   for (const [ip, tracking] of registrationCache.entries()) {
     // Remove entries with no recent activity
-    tracking.timestamps = tracking.timestamps.filter(ts => ts > oneDayAgo);
+    tracking.timestamps = tracking.timestamps.filter((ts) => ts > oneDayAgo);
 
     if (tracking.timestamps.length === 0) {
       registrationCache.delete(ip);
     }
   }
 
-  logger.debug('[Registration Tracking] Cache cleaned', { activeIps: registrationCache.size });
+  logger.debug("[Registration Tracking] Cache cleaned", { activeIps: registrationCache.size });
 }
 
 // Run cleanup every hour

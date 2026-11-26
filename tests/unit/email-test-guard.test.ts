@@ -13,28 +13,28 @@
  * fail. The same reasoning as the H2 source-lock in `csrf.middleware.test.ts`.
  */
 
-import fs from 'fs';
-import path from 'path';
+import fs from "fs";
+import path from "path";
 
-describe('test email guard — no real mail from the test process', () => {
-  it('runs with the mailer on its credential-less local path', () => {
-    expect(process.env.EMAIL_SERVICE).toBe('nodemailer');
-    expect(process.env.EMAIL_USER).toBe('');
-    expect(process.env.EMAIL_PASSWORD).toBe('');
+describe("test email guard — no real mail from the test process", () => {
+  it("runs with the mailer on its credential-less local path", () => {
+    expect(process.env.EMAIL_SERVICE).toBe("nodemailer");
+    expect(process.env.EMAIL_USER).toBe("");
+    expect(process.env.EMAIL_PASSWORD).toBe("");
   });
 
-  it('keeps the guard in tests/setup.ts', () => {
-    const source = fs.readFileSync(path.join(process.cwd(), 'tests/setup.ts'), 'utf8');
+  it("keeps the guard in tests/setup.ts", () => {
+    const source = fs.readFileSync(path.join(process.cwd(), "tests/setup.ts"), "utf8");
 
-    expect(source).toMatch(/process\.env\.EMAIL_SERVICE = 'nodemailer'/);
-    expect(source).toMatch(/process\.env\.EMAIL_USER = ''/);
-    expect(source).toMatch(/process\.env\.EMAIL_PASSWORD = ''/);
+    expect(source).toMatch(/process\.env\.EMAIL_SERVICE = ["']nodemailer["']/);
+    expect(source).toMatch(/process\.env\.EMAIL_USER = ["']{2}/);
+    expect(source).toMatch(/process\.env\.EMAIL_PASSWORD = ["']{2}/);
   });
 
-  it('routes every provider call through sendEmail — the guarded entry point', () => {
+  it("routes every provider call through sendEmail — the guarded entry point", () => {
     // `sendHtmlEmail` (Brevo) must have exactly one caller, `email.service.ts`. A new
     // direct caller would bypass the guard and could email a real inbox from a test.
-    const srcDir = path.join(process.cwd(), 'src');
+    const srcDir = path.join(process.cwd(), "src");
     const offenders: string[] = [];
 
     const walk = (dir: string): void => {
@@ -45,15 +45,15 @@ describe('test email guard — no real mail from the test process', () => {
           walk(full);
           continue;
         }
-        if (!entry.name.endsWith('.ts')) continue;
+        if (!entry.name.endsWith(".ts")) continue;
 
-        const relative = path.relative(srcDir, full).split(path.sep).join('/');
+        const relative = path.relative(srcDir, full).split(path.sep).join("/");
 
         // The definition itself, and the one legitimate caller.
-        if (relative === 'services/brevo.service.ts') continue;
-        if (relative === 'services/email.service.ts') continue;
+        if (relative === "services/brevo.service.ts") continue;
+        if (relative === "services/email.service.ts") continue;
 
-        if (/sendHtmlEmail\s*\(/.test(fs.readFileSync(full, 'utf8'))) {
+        if (/sendHtmlEmail\s*\(/.test(fs.readFileSync(full, "utf8"))) {
           offenders.push(relative);
         }
       }

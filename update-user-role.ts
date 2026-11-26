@@ -1,21 +1,21 @@
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
 
 async function main() {
   const user = await prisma.user.update({
-    where: { email: 'testadmin@gmail.com' },
-    data: { role: 'ADMIN' }
+    where: { email: "testadmin@gmail.com" },
+    data: { role: "ADMIN" },
   });
-  
-  console.log('✅ User updated successfully:');
-  console.log('   Email:', user.email);
-  console.log('   Role:', user.role);
+
+  console.log("✅ User updated successfully:");
+  console.log("   Email:", user.email);
+  console.log("   Role:", user.role);
 }
 
 main()
   .catch((e) => {
-    console.error('❌ Error:', e.message);
+    console.error("❌ Error:", e.message);
     process.exit(1);
   })
   .finally(() => prisma.$disconnect());

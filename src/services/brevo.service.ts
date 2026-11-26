@@ -3,21 +3,21 @@
  * Handles sending transactional emails via Brevo (formerly Sendinblue)
  */
 
-import { BrevoClient } from '@getbrevo/brevo';
-import logger from '@utils/logger.js';
-import { prisma } from '@config/database.js';
-import type { EmailType, EmailStatus } from '@prisma/client';
+import { BrevoClient } from "@getbrevo/brevo";
+import logger from "@utils/logger.js";
+import { prisma } from "@config/database.js";
+import type { EmailType, EmailStatus } from "@prisma/client";
 
-const BREVO_API_KEY = process.env.BREVO_API_KEY || '';
-const EMAIL_FROM = process.env.EMAIL_FROM || 'noreply@iqbalbookdepot.com';
-const EMAIL_FROM_NAME = process.env.EMAIL_FROM_NAME || 'Iqbal Book Depot';
+const BREVO_API_KEY = process.env.BREVO_API_KEY || "";
+const EMAIL_FROM = process.env.EMAIL_FROM || "noreply@iqbalbookdepot.com";
+const EMAIL_FROM_NAME = process.env.EMAIL_FROM_NAME || "Iqbal Book Depot";
 
 // Brevo template IDs (to be configured in Brevo dashboard)
 export const BREVO_TEMPLATES = {
-  VERIFICATION: parseInt(process.env.BREVO_TEMPLATE_VERIFICATION || '0'),
-  PASSWORD_RESET: parseInt(process.env.BREVO_TEMPLATE_PASSWORD_RESET || '0'),
-  WELCOME: parseInt(process.env.BREVO_TEMPLATE_WELCOME || '0'),
-  ORDER_CONFIRMATION: parseInt(process.env.BREVO_TEMPLATE_ORDER_CONFIRMATION || '0'),
+  VERIFICATION: parseInt(process.env.BREVO_TEMPLATE_VERIFICATION || "0"),
+  PASSWORD_RESET: parseInt(process.env.BREVO_TEMPLATE_PASSWORD_RESET || "0"),
+  WELCOME: parseInt(process.env.BREVO_TEMPLATE_WELCOME || "0"),
+  ORDER_CONFIRMATION: parseInt(process.env.BREVO_TEMPLATE_ORDER_CONFIRMATION || "0"),
 };
 
 // Initialize Brevo client
@@ -29,7 +29,7 @@ let brevoClient: BrevoClient | null = null;
 const getBrevoClient = (): BrevoClient => {
   if (!brevoClient) {
     if (!BREVO_API_KEY) {
-      logger.warn('Brevo API key not configured. Emails will be logged instead of sent.');
+      logger.warn("Brevo API key not configured. Emails will be logged instead of sent.");
     }
 
     brevoClient = new BrevoClient({
@@ -48,14 +48,14 @@ const getBrevoClient = (): BrevoClient => {
 export const sendTransactionalEmail = async (
   to: string,
   templateId: number,
-  params: Record<string, any>
+  params: Record<string, any>,
 ): Promise<string | null> => {
   try {
     const client = getBrevoClient();
 
     // If Brevo is not configured, just log the email
     if (!BREVO_API_KEY) {
-      logger.info('Brevo email would be sent (not configured):', {
+      logger.info("Brevo email would be sent (not configured):", {
         to,
         templateId,
         params: Object.keys(params),
@@ -89,7 +89,7 @@ export const sendTransactionalEmail = async (
     return response.messageId || null;
   } catch (error) {
     // Log error but don't throw - allow operations to continue
-    logger.error('Error sending email via Brevo (continuing anyway):', error);
+    logger.error("Error sending email via Brevo (continuing anyway):", error);
     logger.warn(`Email to ${to} failed but operation will continue. Template ID: ${templateId}`);
     return null;
   }
@@ -103,10 +103,10 @@ export const sendHtmlEmail = async (
   subject: string,
   html: string,
   emailType: EmailType,
-  userId?: string
+  userId?: string,
 ): Promise<string | null> => {
   let messageId: string | null = null;
-  let status: EmailStatus = 'SENT';
+  let status: EmailStatus = "SENT";
   let errorMessage: string | null = null;
 
   try {
@@ -114,13 +114,13 @@ export const sendHtmlEmail = async (
 
     // If Brevo is not configured, just log the email
     if (!BREVO_API_KEY) {
-      logger.info('Brevo email would be sent (not configured):', {
+      logger.info("Brevo email would be sent (not configured):", {
         to,
         subject,
-        html: html.substring(0, 200) + '...',
+        html: html.substring(0, 200) + "...",
       });
-      status = 'FAILED';
-      errorMessage = 'Brevo API key not configured';
+      status = "FAILED";
+      errorMessage = "Brevo API key not configured";
     } else {
       // Send email with HTML content
       const response = await client.transactionalEmails.sendTransacEmail({
@@ -143,10 +143,10 @@ export const sendHtmlEmail = async (
     }
   } catch (error) {
     // Log error but don't throw - allow operations to continue
-    logger.error('Error sending HTML email via Brevo (continuing anyway):', error);
+    logger.error("Error sending HTML email via Brevo (continuing anyway):", error);
     logger.warn(`Email to ${to} failed but operation will continue. Subject: ${subject}`);
-    status = 'FAILED';
-    errorMessage = error instanceof Error ? error.message : 'Unknown error';
+    status = "FAILED";
+    errorMessage = error instanceof Error ? error.message : "Unknown error";
   }
 
   // Log email to database
@@ -164,7 +164,7 @@ export const sendHtmlEmail = async (
     });
   } catch (logError) {
     // Don't fail if logging fails
-    logger.error('Failed to log email to database:', logError);
+    logger.error("Failed to log email to database:", logError);
   }
 
   return messageId;

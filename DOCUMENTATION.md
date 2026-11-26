@@ -1640,6 +1640,16 @@ Current settings (optimized):
 
 ## Deployment
 
+### CI and the production gate (spec 051)
+
+Every push runs `.github/workflows/ci.yml`: format, lint (capped warnings), typecheck, tests, build, npm audit,
+gitleaks, Semgrep and a Docker build. Dependabot opens weekly update pull requests.
+
+Production is deployed **only** when you start `deploy-production.yml` by hand (Actions → Deploy production → branch
+`main` → type `deploy`). It refuses a commit whose CI run did not succeed, applies migrations, pushes to the Space,
+waits for that commit to be running and checks the health endpoint. Details: `specs/051-production-foundation-and-signed-api.md`.
+Node 24 is required.
+
 ### Hugging Face Space Deployment
 
 The backend is deployed on Hugging Face Spaces using Docker.
@@ -1872,6 +1882,19 @@ curl http://localhost:5000/api/v1/cart \
 ---
 
 ## Security
+
+### Signed storefront requests (spec 051)
+
+The storefront signs each server-side call with HMAC-SHA256 (`INTERNAL_API_HMAC_SECRET`).
+`INTERNAL_API_SIGNATURE_MODE` is `off`, `log` or `enforce`; in `enforce`, an unsigned call gets
+`403 INVALID_INTERNAL_SIGNATURE`. Health, provider webhooks, Google OAuth redirects and CORS preflight are not checked.
+A signed visitor call carries the visitor's IP, so rate limits count per visitor. With `IP_HASH_SECRET` set, logs
+store a keyed hash instead of the address. CORS is unchanged.
+
+A signature shows a request came through the storefront, not that a person made it.
+
+Format, rollout and secret rotation: `specs/051-production-foundation-and-signed-api.md`; headers and error reasons:
+`specs/051-production-foundation-and-signed-api-API.md`.
 
 ### Security Measures Implemented
 

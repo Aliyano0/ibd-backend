@@ -1,14 +1,14 @@
-import { Router } from 'express';
-import * as promoCodeController from '@controllers/promoCode.controller.js';
-import { authenticate, requireAdmin, optionalAuthenticate } from '@middleware/auth.middleware.js';
-import { validateBody, validateQuery } from '@middleware/validate.middleware.js';
+import { Router } from "express";
+import * as promoCodeController from "@controllers/promoCode.controller.js";
+import { authenticate, requireAdmin, optionalAuthenticate } from "@middleware/auth.middleware.js";
+import { validateBody, validateQuery } from "@middleware/validate.middleware.js";
 import {
   validatePromoCodeSchema,
   createPromoCodeSchema,
   updatePromoCodeSchema,
   promoCodeQuerySchema,
-} from '@validators/promoCode.validator.js';
-import rateLimit from 'express-rate-limit';
+} from "@validators/promoCode.validator.js";
+import rateLimit from "express-rate-limit";
 
 const router = Router();
 
@@ -16,7 +16,7 @@ const router = Router();
 const promoValidationLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 10, // 10 validation attempts per window
-  message: 'Too many promo code validation attempts. Please try again later.',
+  message: "Too many promo code validation attempts. Please try again later.",
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -27,50 +27,50 @@ const promoValidationLimiter = rateLimit({
 
 // Public endpoint - validate promo code
 router.post(
-  '/promo-codes/validate',
+  "/promo-codes/validate",
   promoValidationLimiter,
   optionalAuthenticate, // Optional auth to check per-user limits
   validateBody(validatePromoCodeSchema),
-  promoCodeController.validatePromoCode
+  promoCodeController.validatePromoCode,
 );
 
 // Admin routes
 router.get(
-  '/admin/promo-codes',
+  "/admin/promo-codes",
   authenticate,
   requireAdmin,
   validateQuery(promoCodeQuerySchema),
-  promoCodeController.getPromoCodes
+  promoCodeController.getPromoCodes,
 );
 
 router.get(
-  '/admin/promo-codes/:id/stats',
+  "/admin/promo-codes/:id/stats",
   authenticate,
   requireAdmin,
-  promoCodeController.getPromoCodeStats
+  promoCodeController.getPromoCodeStats,
 );
 
 router.post(
-  '/admin/promo-codes',
+  "/admin/promo-codes",
   authenticate,
   requireAdmin,
   validateBody(createPromoCodeSchema),
-  promoCodeController.createPromoCode
+  promoCodeController.createPromoCode,
 );
 
 router.put(
-  '/admin/promo-codes/:id',
+  "/admin/promo-codes/:id",
   authenticate,
   requireAdmin,
   validateBody(updatePromoCodeSchema),
-  promoCodeController.updatePromoCode
+  promoCodeController.updatePromoCode,
 );
 
 router.delete(
-  '/admin/promo-codes/:id',
+  "/admin/promo-codes/:id",
   authenticate,
   requireAdmin,
-  promoCodeController.deletePromoCode
+  promoCodeController.deletePromoCode,
 );
 
 export default router;

@@ -1,8 +1,8 @@
-import type { Request, Response, NextFunction } from 'express';
-import { UnauthorizedError, ForbiddenError } from '@utils/errors.js';
-import { verifyAccessToken } from '@config/jwt.js';
-import type { UserRole } from '@/src/types/common.types.js';
-import { STAFF_ROLES } from '@utils/constants.js';
+import type { Request, Response, NextFunction } from "express";
+import { UnauthorizedError, ForbiddenError } from "@utils/errors.js";
+import { verifyAccessToken } from "@config/jwt.js";
+import type { UserRole } from "@/src/types/common.types.js";
+import { STAFF_ROLES } from "@utils/constants.js";
 
 /**
  * Authentication middleware
@@ -17,8 +17,8 @@ export const authenticate = async (
   try {
     const authHeader = req.headers.authorization;
 
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      throw new UnauthorizedError('No token provided');
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      throw new UnauthorizedError("No token provided");
     }
 
     const token = authHeader.substring(7);
@@ -40,12 +40,12 @@ export const authenticate = async (
 export const authorize = (...allowedRoles: UserRole[]) => {
   return (req: Request, _res: Response, next: NextFunction): void => {
     if (!req.user) {
-      next(new UnauthorizedError('Authentication required'));
+      next(new UnauthorizedError("Authentication required"));
       return;
     }
 
     if (!allowedRoles.includes(req.user.role)) {
-      next(new ForbiddenError('Insufficient permissions'));
+      next(new ForbiddenError("Insufficient permissions"));
       return;
     }
 
@@ -65,7 +65,7 @@ export const optionalAuthenticate = async (
   try {
     const authHeader = req.headers.authorization;
 
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
       next();
       return;
     }
@@ -94,12 +94,12 @@ export const optionalAuthenticate = async (
  */
 export const requireStaff = (req: Request, _res: Response, next: NextFunction): void => {
   if (!req.user) {
-    next(new UnauthorizedError('Authentication required'));
+    next(new UnauthorizedError("Authentication required"));
     return;
   }
 
   if (!STAFF_ROLES.includes(req.user.role)) {
-    next(new ForbiddenError('Staff access required'));
+    next(new ForbiddenError("Staff access required"));
     return;
   }
 
@@ -112,12 +112,12 @@ export const requireStaff = (req: Request, _res: Response, next: NextFunction): 
  */
 export const requireAdmin = (req: Request, _res: Response, next: NextFunction): void => {
   if (!req.user) {
-    next(new UnauthorizedError('Authentication required'));
+    next(new UnauthorizedError("Authentication required"));
     return;
   }
 
-  if (req.user.role !== 'ADMIN') {
-    next(new ForbiddenError('Admin access required'));
+  if (req.user.role !== "ADMIN") {
+    next(new ForbiddenError("Admin access required"));
     return;
   }
 

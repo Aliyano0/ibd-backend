@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import type { Prisma } from "@prisma/client";
 
 /**
  * Restocking (Spec 041 §9.2, extracted from `order.service.cancelOrder`).

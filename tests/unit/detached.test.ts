@@ -13,20 +13,20 @@
  * Both are silent in review and loud in production, so both are pinned here.
  */
 
-import { jest } from '@jest/globals';
+import { jest } from "@jest/globals";
 
-jest.mock('@utils/logger.js');
+jest.mock("@utils/logger.js");
 
-import { runDetached } from '@utils/detached.js';
+import { runDetached } from "@utils/detached.js";
 
 /** Lets the microtask queue drain so a detached task can settle. */
 const drainMicrotasks = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
-describe('runDetached (spec 041 §10)', () => {
-  it('runs the task without making the caller wait for it', async () => {
+describe("runDetached (spec 041 §10)", () => {
+  it("runs the task without making the caller wait for it", async () => {
     let finished = false;
 
-    runDetached('test.slow', async () => {
+    runDetached("test.slow", async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
       finished = true;
     });
@@ -39,12 +39,12 @@ describe('runDetached (spec 041 §10)', () => {
     expect(finished).toBe(true);
   });
 
-  it('contains a rejected task instead of raising an unhandled rejection', async () => {
+  it("contains a rejected task instead of raising an unhandled rejection", async () => {
     let attempted = false;
 
-    runDetached('test.rejects', async () => {
+    runDetached("test.rejects", async () => {
       attempted = true;
-      throw new Error('SMTP is down');
+      throw new Error("SMTP is down");
     });
 
     await drainMicrotasks();
@@ -54,23 +54,23 @@ describe('runDetached (spec 041 §10)', () => {
     expect(attempted).toBe(true);
   });
 
-  it('contains a task that throws synchronously — why it defers through a promise', async () => {
+  it("contains a task that throws synchronously — why it defers through a promise", async () => {
     const syncThrow = (() => {
-      throw new Error('template blew up');
+      throw new Error("template blew up");
     }) as unknown as () => Promise<void>;
 
-    expect(() => runDetached('test.sync-throw', syncThrow)).not.toThrow();
+    expect(() => runDetached("test.sync-throw", syncThrow)).not.toThrow();
 
     await drainMicrotasks();
   });
 
-  it('tolerates a task that returns nothing (a stubbed notification)', async () => {
+  it("tolerates a task that returns nothing (a stubbed notification)", async () => {
     // The DB-backed suites stub the notification module, so a task there returns
     // `undefined` rather than a promise — a rejection handler that assumed a thenable
     // would break every one of those suites.
     const stub = (() => undefined) as unknown as () => Promise<void>;
 
-    expect(() => runDetached('test.stub', stub)).not.toThrow();
+    expect(() => runDetached("test.stub", stub)).not.toThrow();
 
     await drainMicrotasks();
   });

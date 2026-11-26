@@ -1,12 +1,12 @@
-import { Router } from 'express';
-import * as shippingMethodController from '@controllers/shippingMethod.controller.js';
-import { authenticate, authorize } from '@middleware/auth.middleware.js';
-import { validateBody } from '@middleware/validate.middleware.js';
-import { cachePublicResponse } from '@utils/public-cache.js';
+import { Router } from "express";
+import * as shippingMethodController from "@controllers/shippingMethod.controller.js";
+import { authenticate, authorize } from "@middleware/auth.middleware.js";
+import { validateBody } from "@middleware/validate.middleware.js";
+import { cachePublicResponse } from "@utils/public-cache.js";
 import {
   createShippingMethodSchema,
   updateShippingMethodSchema,
-} from '@validators/shippingMethod.validator.js';
+} from "@validators/shippingMethod.validator.js";
 
 const router = Router();
 
@@ -19,14 +19,14 @@ const router = Router();
  * @desc    Get active shipping methods
  * @access  Public (served from the public cache, spec 050)
  */
-router.get('/', cachePublicResponse(), shippingMethodController.getActiveShippingMethods);
+router.get("/", cachePublicResponse(), shippingMethodController.getActiveShippingMethods);
 
 /**
  * @route   GET /api/v1/shipping-methods/:id
  * @desc    Get shipping method by ID
  * @access  Public
  */
-router.get('/:id', shippingMethodController.getShippingMethodById);
+router.get("/:id", shippingMethodController.getShippingMethodById);
 
 // ============================================
 // ADMIN ROUTES
@@ -38,10 +38,10 @@ router.get('/:id', shippingMethodController.getShippingMethodById);
  * @access  Admin
  */
 router.get(
-  '/admin/all',
+  "/admin/all",
   authenticate,
-  authorize('ADMIN'),
-  shippingMethodController.getAllShippingMethods
+  authorize("ADMIN"),
+  shippingMethodController.getAllShippingMethods,
 );
 
 /**
@@ -50,11 +50,11 @@ router.get(
  * @access  Admin
  */
 router.post(
-  '/admin',
+  "/admin",
   authenticate,
-  authorize('ADMIN'),
+  authorize("ADMIN"),
   validateBody(createShippingMethodSchema),
-  shippingMethodController.createShippingMethod
+  shippingMethodController.createShippingMethod,
 );
 
 /**
@@ -63,11 +63,11 @@ router.post(
  * @access  Admin
  */
 router.put(
-  '/admin/:id',
+  "/admin/:id",
   authenticate,
-  authorize('ADMIN'),
+  authorize("ADMIN"),
   validateBody(updateShippingMethodSchema),
-  shippingMethodController.updateShippingMethod
+  shippingMethodController.updateShippingMethod,
 );
 
 /**
@@ -76,10 +76,10 @@ router.put(
  * @access  Admin
  */
 router.delete(
-  '/admin/:id',
+  "/admin/:id",
   authenticate,
-  authorize('ADMIN'),
-  shippingMethodController.deleteShippingMethod
+  authorize("ADMIN"),
+  shippingMethodController.deleteShippingMethod,
 );
 
 export default router;

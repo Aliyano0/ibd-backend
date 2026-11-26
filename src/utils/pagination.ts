@@ -1,4 +1,4 @@
-import { PAGINATION } from './constants.js';
+import { PAGINATION } from "./constants.js";
 
 export interface PaginationParams {
   page?: number;
@@ -27,7 +27,8 @@ export const parsePagination = (params: PaginationParams): PaginationResult => {
 
   // Validate and sanitize
   page = isNaN(page) || page < 1 ? PAGINATION.DEFAULT_PAGE : page;
-  limit = isNaN(limit) || limit < 1 ? PAGINATION.DEFAULT_LIMIT : Math.min(limit, PAGINATION.MAX_LIMIT);
+  limit =
+    isNaN(limit) || limit < 1 ? PAGINATION.DEFAULT_LIMIT : Math.min(limit, PAGINATION.MAX_LIMIT);
 
   const skip = (page - 1) * limit;
 

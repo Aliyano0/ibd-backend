@@ -18,11 +18,11 @@
  * sending differently-shaped receipts for the same order.
  */
 
-import { prisma } from '@config/database.js';
-import { sendAdminOrderNotification, sendOrderReceiptEmail } from './email.service.js';
-import type { OrderReceiptData } from './email.service.js';
-import logger from '@utils/logger.js';
-import { emailGiftWrap } from '@services/gift-wrap.service.js';
+import { prisma } from "@config/database.js";
+import { sendAdminOrderNotification, sendOrderReceiptEmail } from "./email.service.js";
+import type { OrderReceiptData } from "./email.service.js";
+import logger from "@utils/logger.js";
+import { emailGiftWrap } from "@services/gift-wrap.service.js";
 
 /**
  * The slice of an `Order` a receipt needs.
@@ -73,14 +73,14 @@ export interface ReceiptIdentity {
  * malformed address must not be able to block a receipt for a paid order.
  */
 const asRecord = (value: unknown): Record<string, unknown> | null => {
-  if (value && typeof value === 'object' && !Array.isArray(value)) {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
     return value as Record<string, unknown>;
   }
 
-  if (typeof value === 'string') {
+  if (typeof value === "string") {
     try {
       const parsed: unknown = JSON.parse(value);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         return parsed as Record<string, unknown>;
       }
     } catch {
@@ -91,14 +91,14 @@ const asRecord = (value: unknown): Record<string, unknown> | null => {
   return null;
 };
 
-const asString = (value: unknown): string => (typeof value === 'string' ? value : '');
+const asString = (value: unknown): string => (typeof value === "string" ? value : "");
 
 const asVariantAttributes = (value: unknown): Record<string, string> | null => {
   const record = asRecord(value);
   if (!record) return null;
 
   const entries = Object.entries(record).filter(
-    (entry): entry is [string, string] => typeof entry[1] === 'string',
+    (entry): entry is [string, string] => typeof entry[1] === "string",
   );
 
   return entries.length > 0 ? Object.fromEntries(entries) : null;
@@ -111,34 +111,34 @@ export const buildOrderReceiptData = (
 ): OrderReceiptData => {
   const address = asRecord(order.shippingAddress) ?? {};
 
-  const shippingAddress: OrderReceiptData['shippingAddress'] = {
-    fullName: asString(address['fullName']),
-    phoneNumber: asString(address['phoneNumber']),
-    addressLine1: asString(address['addressLine1']),
-    city: asString(address['city']),
-    postalCode: asString(address['postalCode']),
-    country: asString(address['country']) || 'Pakistan',
+  const shippingAddress: OrderReceiptData["shippingAddress"] = {
+    fullName: asString(address["fullName"]),
+    phoneNumber: asString(address["phoneNumber"]),
+    addressLine1: asString(address["addressLine1"]),
+    city: asString(address["city"]),
+    postalCode: asString(address["postalCode"]),
+    country: asString(address["country"]) || "Pakistan",
   };
 
   // Assigned conditionally because `exactOptionalPropertyTypes` is on: an absent
   // second address line must be an absent key, not an explicit `undefined`.
-  const addressLine2 = asString(address['addressLine2']);
+  const addressLine2 = asString(address["addressLine2"]);
   if (addressLine2) shippingAddress.addressLine2 = addressLine2;
 
   return {
     orderId: order.id,
     orderNumber: order.orderNumber,
     displayNumber: order.displayNumber ?? null,
-    orderDate: order.createdAt.toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
+    orderDate: order.createdAt.toLocaleDateString("en-US", {
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
     }),
     customerName: identity.customerName,
     customerEmail: identity.customerEmail,
-    userId: order.userId ?? '',
+    userId: order.userId ?? "",
     items: order.items.map((item) => ({
       name: item.productName,
       sku: item.sku,
@@ -188,8 +188,8 @@ export const resolveOrderRecipient = (order: {
   const address = asRecord(order.shippingAddress) ?? {};
 
   return {
-    email: order.user?.email ?? order.guestEmail ?? '',
-    name: order.user?.fullName ?? asString(address['fullName']),
+    email: order.user?.email ?? order.guestEmail ?? "",
+    name: order.user?.fullName ?? asString(address["fullName"]),
   };
 };
 
@@ -212,14 +212,14 @@ export const sendPaidOrderEmails = async (orderId: string): Promise<void> => {
   });
 
   if (!order) {
-    logger.warn('Order receipt skipped — order not found', { orderId });
+    logger.warn("Order receipt skipped — order not found", { orderId });
     return;
   }
 
   const { email: customerEmail, name: customerName } = resolveOrderRecipient(order);
 
   if (!customerEmail) {
-    logger.warn('Order receipt skipped — no customer email on the order', {
+    logger.warn("Order receipt skipped — no customer email on the order", {
       orderId: order.id,
       orderNumber: order.orderNumber,
     });

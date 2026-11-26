@@ -30,36 +30,36 @@
  * 360 histogram buckets, ~40 in-flight gauges). Total budget with Tiers 1-4: ~830 of 10,000.
  */
 
-import type { NextFunction, Request, Response } from 'express';
-import { Counter, Gauge, Histogram } from '@prometheus-io/client';
-import { metricsRegistry } from '@utils/metrics.js';
+import type { NextFunction, Request, Response } from "express";
+import { Counter, Gauge, Histogram } from "@prometheus-io/client";
+import { metricsRegistry } from "@utils/metrics.js";
 
 /**
  * The allowlist (043 §8). Order matters: the first matching prefix wins, so the specific
  * money-path groups are listed before the broader ones they overlap.
  */
 const ROUTE_GROUPS: ReadonlyArray<readonly [string, readonly string[]]> = [
-  ['webhook', ['/api/v1/webhooks']],
-  ['checkout', ['/api/v1/orders', '/api/v1/payment', '/api/v1/payments']],
-  ['cart', ['/api/v1/cart']],
-  ['auth', ['/api/v1/auth']],
-  ['admin', ['/api/v1/admin']],
-  ['catalog', ['/api/v1/products', '/api/v1/categories', '/api/v1/shipping-methods']],
-  ['review', ['/api/v1/reviews']],
-  ['promo', ['/api/v1/promo-codes']],
-  ['user', ['/api/v1/users']],
-  ['health', ['/api/v1/health']],
+  ["webhook", ["/api/v1/webhooks"]],
+  ["checkout", ["/api/v1/orders", "/api/v1/payment", "/api/v1/payments"]],
+  ["cart", ["/api/v1/cart"]],
+  ["auth", ["/api/v1/auth"]],
+  ["admin", ["/api/v1/admin"]],
+  ["catalog", ["/api/v1/products", "/api/v1/categories", "/api/v1/shipping-methods"]],
+  ["review", ["/api/v1/reviews"]],
+  ["promo", ["/api/v1/promo-codes"]],
+  ["user", ["/api/v1/users"]],
+  ["health", ["/api/v1/health"]],
 ] as const;
 
 /** Collapses an Express route template to its group. Unmatched routes become `other`. */
 export const routeGroup = (path: string | undefined): string => {
-  if (!path) return 'other';
+  if (!path) return "other";
   for (const [group, prefixes] of ROUTE_GROUPS) {
     if (prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))) {
       return group;
     }
   }
-  return 'other';
+  return "other";
 };
 
 /**
@@ -70,23 +70,23 @@ export const routeGroup = (path: string | undefined): string => {
  * dashboard actually ask about.
  */
 const statusClass = (status: number): string => {
-  if (status >= 500) return '5xx';
-  if (status >= 400) return '4xx';
-  if (status >= 300) return '3xx';
-  return '2xx';
+  if (status >= 500) return "5xx";
+  if (status >= 400) return "4xx";
+  if (status >= 300) return "3xx";
+  return "2xx";
 };
 
 const requests = new Counter({
-  name: 'ibd_http_requests_total',
-  help: 'HTTP requests by method, route group and status class',
-  labelNames: ['method', 'route', 'status_class'],
+  name: "ibd_http_requests_total",
+  help: "HTTP requests by method, route group and status class",
+  labelNames: ["method", "route", "status_class"],
   registers: [metricsRegistry],
 });
 
 const duration = new Histogram({
-  name: 'ibd_http_request_duration_seconds',
-  help: 'HTTP request duration by method and route group',
-  labelNames: ['method', 'route'],
+  name: "ibd_http_request_duration_seconds",
+  help: "HTTP request duration by method and route group",
+  labelNames: ["method", "route"],
   // Upper bound matches the 30 s client/timeout budget; the 0.05/0.25/1/2/5 split puts a
   // resolution point either side of the p95 > 2 s threshold in the rules.
   buckets: [0.05, 0.25, 0.5, 1, 2, 5, 10, 20, 30],
@@ -94,9 +94,9 @@ const duration = new Histogram({
 });
 
 const inFlight = new Gauge({
-  name: 'ibd_http_requests_in_flight',
-  help: 'HTTP requests currently being served, by method and route group',
-  labelNames: ['method', 'route'],
+  name: "ibd_http_requests_in_flight",
+  help: "HTTP requests currently being served, by method and route group",
+  labelNames: ["method", "route"],
   registers: [metricsRegistry],
 });
 
@@ -109,8 +109,8 @@ const inFlight = new Gauge({
  */
 const resolveRoute = (req: Request): string => {
   const template = req.route?.path;
-  if (typeof template !== 'string') return 'other';
-  return routeGroup(`${req.baseUrl ?? ''}${template}`);
+  if (typeof template !== "string") return "other";
+  return routeGroup(`${req.baseUrl ?? ""}${template}`);
 };
 
 /**
@@ -145,8 +145,8 @@ export const httpMetrics = (req: Request, res: Response, next: NextFunction): vo
     inFlight.dec({ method, route: inFlightRoute });
   };
 
-  res.once('finish', settle);
-  res.once('close', settle);
+  res.once("finish", settle);
+  res.once("close", settle);
 
   next();
 };

@@ -30,31 +30,25 @@
  * so the frontend's own reporting path owns it.
  */
 
-import {
-  Registry,
-  Counter,
-  Gauge,
-  Histogram,
-  collectDefaultMetrics,
-} from '@prometheus-io/client';
-import { getHeapStatistics } from 'node:v8';
-import { prisma } from '@config/database.js';
-import { XPAY_CONFIG } from '@config/xpay.js';
-import { describeError } from '@utils/describe-error.js';
-import logger from '@utils/logger.js';
-import { msSinceDbActivity, withoutDbActivity } from '@utils/db-activity.js';
+import { Registry, Counter, Gauge, Histogram, collectDefaultMetrics } from "@prometheus-io/client";
+import { getHeapStatistics } from "node:v8";
+import { prisma } from "@config/database.js";
+import { XPAY_CONFIG } from "@config/xpay.js";
+import { describeError } from "@utils/describe-error.js";
+import logger from "@utils/logger.js";
+import { msSinceDbActivity, withoutDbActivity } from "@utils/db-activity.js";
 
 export const metricsRegistry = new Registry();
 
 // Runtime metrics (event loop lag, GC, heap, active handles) — the cheapest way to
 // notice a process in trouble, and free with the same scrape.
-collectDefaultMetrics({ register: metricsRegistry, prefix: 'ibd_' });
+collectDefaultMetrics({ register: metricsRegistry, prefix: "ibd_" });
 
 // The default metrics expose heap *used* and *allocated* but not the V8 limit, and used/allocated sits
 // at 85-95% on any small process, so it cannot drive a "near the limit" alert. This is the real ceiling.
 new Gauge({
-  name: 'ibd_nodejs_heap_size_limit_bytes',
-  help: 'V8 heap size limit (v8.getHeapStatistics().heap_size_limit).',
+  name: "ibd_nodejs_heap_size_limit_bytes",
+  help: "V8 heap size limit (v8.getHeapStatistics().heap_size_limit).",
   registers: [metricsRegistry],
   collect() {
     this.set(getHeapStatistics().heap_size_limit);
@@ -71,75 +65,78 @@ const histogram = (name: string, help: string, buckets: number[]) =>
 
 export const xpayMetrics = {
   intentCreate: new Counter({
-    name: 'xpay_intent_create_total',
-    help: 'PaymentIntent creation attempts by outcome',
-    labelNames: ['result'],
+    name: "xpay_intent_create_total",
+    help: "PaymentIntent creation attempts by outcome",
+    labelNames: ["result"],
     registers: [metricsRegistry],
   }),
-  webhookReceived: counter('xpay_webhook_received_total', 'Webhook events received'),
-  webhookFailed: counter('xpay_webhook_failed_total', 'Webhook events we could not apply'),
-  webhookDuplicate: counter('xpay_webhook_duplicate_total', 'Webhook replays deduped'),
+  webhookReceived: counter("xpay_webhook_received_total", "Webhook events received"),
+  webhookFailed: counter("xpay_webhook_failed_total", "Webhook events we could not apply"),
+  webhookDuplicate: counter("xpay_webhook_duplicate_total", "Webhook replays deduped"),
   invalidSignature: counter(
-    'xpay_webhook_invalid_signature_total',
-    'Webhook events with a missing or wrong signature',
+    "xpay_webhook_invalid_signature_total",
+    "Webhook events with a missing or wrong signature",
   ),
   environmentMismatch: counter(
-    'xpay_webhook_environment_mismatch_total',
-    'Webhook events refused because the mode does not match this deployment',
+    "xpay_webhook_environment_mismatch_total",
+    "Webhook events refused because the mode does not match this deployment",
   ),
   outOfOrder: counter(
-    'xpay_webhook_out_of_order_total',
-    'Non-succeeded webhook events that arrived for an already-PAID payment (A1)',
+    "xpay_webhook_out_of_order_total",
+    "Non-succeeded webhook events that arrived for an already-PAID payment (A1)",
   ),
   unknownOrderRef: counter(
-    'xpay_webhook_unknown_order_ref_total',
-    'Webhook events whose order reference matches no order (G5)',
+    "xpay_webhook_unknown_order_ref_total",
+    "Webhook events whose order reference matches no order (G5)",
   ),
   deadLetter: counter(
-    'xpay_webhook_dead_letter_total',
-    'Webhook events dead-lettered after max attempts (never applied)',
+    "xpay_webhook_dead_letter_total",
+    "Webhook events dead-lettered after max attempts (never applied)",
   ),
-  paymentPaid: counter('xpay_payment_paid_total', 'Payments fulfilled'),
-  paymentFailed: counter('xpay_payment_failed_total', 'Payments that ended in a terminal failure'),
-  paymentAbandoned: counter('xpay_payment_abandoned_total', 'Orders cancelled by the abandon sweep'),
+  paymentPaid: counter("xpay_payment_paid_total", "Payments fulfilled"),
+  paymentFailed: counter("xpay_payment_failed_total", "Payments that ended in a terminal failure"),
+  paymentAbandoned: counter(
+    "xpay_payment_abandoned_total",
+    "Orders cancelled by the abandon sweep",
+  ),
   amountMismatch: counter(
-    'xpay_amount_mismatch_total',
-    'Verified successes whose amount or currency did not match what we sent (A2)',
+    "xpay_amount_mismatch_total",
+    "Verified successes whose amount or currency did not match what we sent (A2)",
   ),
   paidAfterCancel: counter(
-    'xpay_paid_after_cancel_total',
-    'Money received for a cancelled/refunded order (A7)',
+    "xpay_paid_after_cancel_total",
+    "Money received for a cancelled/refunded order (A7)",
   ),
   orderTotalChanged: counter(
-    'xpay_order_total_changed_total',
-    'Fulfilled orders whose total no longer matched the amount sent (C4)',
+    "xpay_order_total_changed_total",
+    "Fulfilled orders whose total no longer matched the amount sent (C4)",
   ),
   indeterminate: counter(
-    'xpay_indeterminate_total',
-    'Payment outcomes that could not be determined (D1) — reconcile first',
+    "xpay_indeterminate_total",
+    "Payment outcomes that could not be determined (D1) — reconcile first",
   ),
   attemptCapHit: counter(
-    'xpay_attempt_cap_hit_total',
-    'Intent requests refused by the per-order attempt cap (B1, carding defence)',
+    "xpay_attempt_cap_hit_total",
+    "Intent requests refused by the per-order attempt cap (B1, carding defence)",
   ),
   lockContention: counter(
-    'xpay_intent_lock_contention_total',
-    'Intent requests that lost the in-flight lock (B2)',
+    "xpay_intent_lock_contention_total",
+    "Intent requests that lost the in-flight lock (B2)",
   ),
-  reconcileApplied: counter('xpay_reconcile_applied_total', 'Events applied by a sweep'),
-  reconcileErrors: counter('xpay_reconcile_errors_total', 'Sweep iterations that failed'),
+  reconcileApplied: counter("xpay_reconcile_applied_total", "Events applied by a sweep"),
+  reconcileErrors: counter("xpay_reconcile_errors_total", "Sweep iterations that failed"),
   reportSent: counter(
-    'xpay_reconcile_report_sent_total',
-    'D5 daily reconciliation reports sent — alert on the ABSENCE of an increase',
+    "xpay_reconcile_report_sent_total",
+    "D5 daily reconciliation reports sent — alert on the ABSENCE of an increase",
   ),
   intentCreateDuration: histogram(
-    'xpay_intent_create_duration_seconds',
-    'PaymentIntent creation duration (p95 > 5 s is the §13 threshold)',
+    "xpay_intent_create_duration_seconds",
+    "PaymentIntent creation duration (p95 > 5 s is the §13 threshold)",
     [0.25, 0.5, 1, 2, 5, 10, 20],
   ),
   webhookApplyAttempts: histogram(
-    'xpay_webhook_apply_attempts',
-    'Attempts needed to apply an accepted webhook event (p95 > 2 is the §13 threshold)',
+    "xpay_webhook_apply_attempts",
+    "Attempts needed to apply an accepted webhook event (p95 > 2 is the §13 threshold)",
     [1, 2, 3, 4, 5, 10],
   ),
 } as const;
@@ -163,7 +160,7 @@ export const xpayMetrics = {
 
 /** Longest a derived gauge may go without a refresh, even when the database is idle. */
 const DB_GAUGE_MAX_AGE_MS =
-  (Number.parseInt(process.env.METRICS_DB_GAUGE_MAX_AGE_SECONDS ?? '', 10) || 7200) * 1000;
+  (Number.parseInt(process.env.METRICS_DB_GAUGE_MAX_AGE_SECONDS ?? "", 10) || 7200) * 1000;
 
 /** "Used moments ago": the refresh extends Neon's idle timer by at most this much. */
 const DB_HOT_WINDOW_MS = 45_000;
@@ -208,8 +205,8 @@ const dbGauge = (name: string, help: string, label: string, query: () => Promise
 };
 
 new Gauge({
-  name: 'ibd_db_gauges_age_seconds',
-  help: 'Age of the stalest database-derived gauge. Large values mean the database has been idle (by design).',
+  name: "ibd_db_gauges_age_seconds",
+  help: "Age of the stalest database-derived gauge. Large values mean the database has been idle (by design).",
   registers: [metricsRegistry],
   collect() {
     const stalest = Math.min(...dbGaugeRefreshedAt.map((read) => read()));
@@ -218,13 +215,13 @@ new Gauge({
 });
 
 dbGauge(
-  'xpay_pending_older_than_2h',
-  'Non-terminal PaymentIntents older than 2 h — stuck payments (0 is healthy)',
-  'pending-older-than-2h',
+  "xpay_pending_older_than_2h",
+  "Non-terminal PaymentIntents older than 2 h — stuck payments (0 is healthy)",
+  "pending-older-than-2h",
   () =>
     prisma.payment.count({
       where: {
-        paymentStatus: 'PENDING',
+        paymentStatus: "PENDING",
         xpayPaymentIntentId: { not: null },
         createdAt: { lt: new Date(Date.now() - 2 * 3_600_000) },
       },
@@ -232,9 +229,9 @@ dbGauge(
 );
 
 dbGauge(
-  'xpay_webhook_dead_letter_backlog',
-  'Ledger rows accepted but never applied after max attempts — an unfulfilled paid order (0 is healthy)',
-  'dead-letter backlog',
+  "xpay_webhook_dead_letter_backlog",
+  "Ledger rows accepted but never applied after max attempts — an unfulfilled paid order (0 is healthy)",
+  "dead-letter backlog",
   () =>
     prisma.processedWebhookEvent.count({
       where: { processedAt: null, attempts: { gte: XPAY_CONFIG.webhookMaxAttempts } },
@@ -253,9 +250,9 @@ dbGauge(
  */
 
 dbGauge(
-  'ibd_inventory_out_of_stock',
-  'Active products at zero stock — pure lost revenue with no other signal (0 is healthy)',
-  'out-of-stock',
+  "ibd_inventory_out_of_stock",
+  "Active products at zero stock — pure lost revenue with no other signal (0 is healthy)",
+  "out-of-stock",
   () => prisma.product.count({ where: { isActive: true, stockQuantity: { lte: 0 } } }),
 );
 
@@ -267,9 +264,9 @@ dbGauge(
  * rather than interpolated.
  */
 dbGauge(
-  'ibd_inventory_low_stock',
-  'Active products at or below their own lowStockThreshold (default 10) — the reorder list size',
-  'low-stock',
+  "ibd_inventory_low_stock",
+  "Active products at or below their own lowStockThreshold (default 10) — the reorder list size",
+  "low-stock",
   async () => {
     const rows = await prisma.$queryRaw<Array<{ count: bigint }>>`
       SELECT COUNT(*)::bigint AS count
@@ -290,8 +287,8 @@ dbGauge(
  * funnel gets muted within a week.
  */
 export const funnelMetrics = {
-  checkoutStarted: counter('ibd_checkout_started_total', 'Checkout sessions started'),
-  checkoutCompleted: counter('ibd_checkout_completed_total', 'Checkouts that reached a paid order'),
+  checkoutStarted: counter("ibd_checkout_started_total", "Checkout sessions started"),
+  checkoutCompleted: counter("ibd_checkout_completed_total", "Checkouts that reached a paid order"),
 } as const;
 
 /**
@@ -302,20 +299,20 @@ export const funnelMetrics = {
  * `operation` is limited to five Prisma operations on purpose — an unbounded operation label
  * across a large schema is the same trap as 043 §7.
  */
-const DB_OPERATIONS = ['findUnique', 'findMany', 'create', 'update', 'aggregate'] as const;
+const DB_OPERATIONS = ["findUnique", "findMany", "create", "update", "aggregate"] as const;
 
 export const dbMetrics = {
   queryDuration: new Histogram({
-    name: 'ibd_db_query_duration_seconds',
-    help: 'Prisma query duration by operation (5 operations only — see 043 §7)',
-    labelNames: ['operation'],
+    name: "ibd_db_query_duration_seconds",
+    help: "Prisma query duration by operation (5 operations only — see 043 §7)",
+    labelNames: ["operation"],
     buckets: [0.01, 0.05, 0.1, 0.5, 1, 2, 5],
     registers: [metricsRegistry],
   }),
   poolActive: new Gauge({
-    name: 'ibd_db_pool_active',
-    help: 'Prisma connection-pool state (in_use | idle | waiting). waiting > 0 is the first sign of latency',
-    labelNames: ['state'],
+    name: "ibd_db_pool_active",
+    help: "Prisma connection-pool state (in_use | idle | waiting). waiting > 0 is the first sign of latency",
+    labelNames: ["state"],
     registers: [metricsRegistry],
   }),
 } as const;
@@ -350,13 +347,13 @@ export const observeDbQuery = (operation: string, seconds: number): void => {
  */
 export const syntheticMetrics = {
   success: new Gauge({
-    name: 'ibd_synthetic_checkout_success',
-    help: '1 if the last end-to-end sandbox checkout succeeded, 0 if it failed, absent if never run',
+    name: "ibd_synthetic_checkout_success",
+    help: "1 if the last end-to-end sandbox checkout succeeded, 0 if it failed, absent if never run",
     registers: [metricsRegistry],
   }),
   duration: new Histogram({
-    name: 'ibd_synthetic_checkout_duration_seconds',
-    help: 'Duration of the synthetic checkout, for diagnosing a slow but passing run',
+    name: "ibd_synthetic_checkout_duration_seconds",
+    help: "Duration of the synthetic checkout, for diagnosing a slow but passing run",
     buckets: [1, 2, 5, 10, 20, 30, 60],
     registers: [metricsRegistry],
   }),

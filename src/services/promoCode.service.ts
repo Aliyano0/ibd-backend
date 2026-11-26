@@ -1,6 +1,6 @@
-import { prisma } from '@config/database.js';
-import { BadRequestError, NotFoundError } from '@utils/errors.js';
-import logger from '@utils/logger.js';
+import { prisma } from "@config/database.js";
+import { BadRequestError, NotFoundError } from "@utils/errors.js";
+import logger from "@utils/logger.js";
 
 // ============================================
 // PROMO CODE VALIDATION
@@ -11,7 +11,7 @@ export interface PromoCodeValidationResult {
   message?: string;
   promoCodeId?: string;
   code?: string;
-  discountType?: 'PERCENTAGE' | 'FIXED_AMOUNT';
+  discountType?: "PERCENTAGE" | "FIXED_AMOUNT";
   discountValue?: number;
   discountAmount?: number;
 }
@@ -22,7 +22,7 @@ export interface PromoCodeValidationResult {
 export const validatePromoCode = async (
   code: string,
   subtotal: number,
-  userId?: string
+  userId?: string,
 ): Promise<PromoCodeValidationResult> => {
   // Normalize code
   const normalizedCode = code.trim().toUpperCase();
@@ -35,56 +35,56 @@ export const validatePromoCode = async (
   });
 
   if (!promo) {
-    logger.warn('Promo code not found', { code: normalizedCode });
+    logger.warn("Promo code not found", { code: normalizedCode });
     return {
       valid: false,
-      message: 'Invalid promo code'
+      message: "Invalid promo code",
     };
   }
 
   // Check if active
   if (!promo.isActive) {
-    logger.warn('Inactive promo code attempted', { code: normalizedCode });
+    logger.warn("Inactive promo code attempted", { code: normalizedCode });
     return {
       valid: false,
-      message: 'This promo code is no longer active'
+      message: "This promo code is no longer active",
     };
   }
 
   // Check date validity
   const now = new Date();
   if (now < promo.startDate) {
-    logger.warn('Promo code not yet valid', {
+    logger.warn("Promo code not yet valid", {
       code: normalizedCode,
-      startDate: promo.startDate
+      startDate: promo.startDate,
     });
     return {
       valid: false,
-      message: 'This promo code is not yet valid'
+      message: "This promo code is not yet valid",
     };
   }
 
   if (now > promo.endDate) {
-    logger.warn('Expired promo code attempted', {
+    logger.warn("Expired promo code attempted", {
       code: normalizedCode,
-      endDate: promo.endDate
+      endDate: promo.endDate,
     });
     return {
       valid: false,
-      message: 'This promo code has expired'
+      message: "This promo code has expired",
     };
   }
 
   // Check total usage limit
   if (promo.usageLimit && promo.usageCount >= promo.usageLimit) {
-    logger.warn('Promo code usage limit reached', {
+    logger.warn("Promo code usage limit reached", {
       code: normalizedCode,
       usageCount: promo.usageCount,
-      usageLimit: promo.usageLimit
+      usageLimit: promo.usageLimit,
     });
     return {
       valid: false,
-      message: 'This promo code has reached its usage limit'
+      message: "This promo code has reached its usage limit",
     };
   }
 
@@ -98,43 +98,43 @@ export const validatePromoCode = async (
     });
 
     if (userUsageCount >= promo.perUserLimit) {
-      logger.warn('User exceeded promo code limit', {
+      logger.warn("User exceeded promo code limit", {
         code: normalizedCode,
         userId,
         userUsageCount,
-        perUserLimit: promo.perUserLimit
+        perUserLimit: promo.perUserLimit,
       });
       return {
         valid: false,
-        message: 'You have already used this promo code the maximum number of times'
+        message: "You have already used this promo code the maximum number of times",
       };
     }
   }
 
   // Check minimum order value
   if (promo.minOrderValue && subtotal < Number(promo.minOrderValue)) {
-    logger.info('Promo code min order value not met', {
+    logger.info("Promo code min order value not met", {
       code: normalizedCode,
       subtotal,
-      minOrderValue: Number(promo.minOrderValue)
+      minOrderValue: Number(promo.minOrderValue),
     });
     return {
       valid: false,
-      message: `Minimum order value of Rs. ${Number(promo.minOrderValue).toLocaleString()} required`
+      message: `Minimum order value of Rs. ${Number(promo.minOrderValue).toLocaleString()} required`,
     };
   }
 
   // Calculate discount amount
   let discountAmount = 0;
 
-  if (promo.discountType === 'PERCENTAGE') {
+  if (promo.discountType === "PERCENTAGE") {
     discountAmount = (subtotal * Number(promo.discountValue)) / 100;
 
     // Apply max discount cap if exists
     if (promo.maxDiscount) {
       discountAmount = Math.min(discountAmount, Number(promo.maxDiscount));
     }
-  } else if (promo.discountType === 'FIXED_AMOUNT') {
+  } else if (promo.discountType === "FIXED_AMOUNT") {
     // Fixed amount discount cannot exceed subtotal
     discountAmount = Math.min(Number(promo.discountValue), subtotal);
   }
@@ -142,11 +142,11 @@ export const validatePromoCode = async (
   // Round to 2 decimal places
   discountAmount = Math.round(discountAmount * 100) / 100;
 
-  logger.info('Promo code validated successfully', {
+  logger.info("Promo code validated successfully", {
     code: normalizedCode,
     discountAmount,
     subtotal,
-    userId
+    userId,
   });
 
   return {
@@ -175,7 +175,7 @@ export const getPromoCodes = async (filters?: {
   const [promoCodes, total] = await Promise.all([
     prisma.promoCode.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: { createdAt: "desc" },
       skip,
       take: limit,
     }),
@@ -198,7 +198,7 @@ export const getPromoCodes = async (filters?: {
  */
 export const createPromoCode = async (data: {
   code: string;
-  discountType: 'PERCENTAGE' | 'FIXED_AMOUNT';
+  discountType: "PERCENTAGE" | "FIXED_AMOUNT";
   discountValue: number;
   minOrderValue?: number;
   maxDiscount?: number;
@@ -216,21 +216,21 @@ export const createPromoCode = async (data: {
   });
 
   if (existing) {
-    throw new BadRequestError('Promo code already exists');
+    throw new BadRequestError("Promo code already exists");
   }
 
   // Validate dates
   if (data.endDate <= data.startDate) {
-    throw new BadRequestError('End date must be after start date');
+    throw new BadRequestError("End date must be after start date");
   }
 
   // Validate discount value
-  if (data.discountType === 'PERCENTAGE' && data.discountValue > 100) {
-    throw new BadRequestError('Percentage discount cannot exceed 100%');
+  if (data.discountType === "PERCENTAGE" && data.discountValue > 100) {
+    throw new BadRequestError("Percentage discount cannot exceed 100%");
   }
 
   if (data.discountValue <= 0) {
-    throw new BadRequestError('Discount value must be positive');
+    throw new BadRequestError("Discount value must be positive");
   }
 
   const promoCode = await prisma.promoCode.create({
@@ -247,9 +247,9 @@ export const createPromoCode = async (data: {
     },
   });
 
-  logger.info('Promo code created', {
+  logger.info("Promo code created", {
     code: promoCode.code,
-    id: promoCode.id
+    id: promoCode.id,
   });
 
   return promoCode;
@@ -261,7 +261,7 @@ export const createPromoCode = async (data: {
 export const updatePromoCode = async (
   id: string,
   data: Partial<{
-    discountType: 'PERCENTAGE' | 'FIXED_AMOUNT';
+    discountType: "PERCENTAGE" | "FIXED_AMOUNT";
     discountValue: number;
     minOrderValue: number | null;
     maxDiscount: number | null;
@@ -270,14 +270,14 @@ export const updatePromoCode = async (
     startDate: Date;
     endDate: Date;
     isActive: boolean;
-  }>
+  }>,
 ) => {
   const promoCode = await prisma.promoCode.findUnique({
     where: { id },
   });
 
   if (!promoCode) {
-    throw new NotFoundError('Promo code not found');
+    throw new NotFoundError("Promo code not found");
   }
 
   // Validate dates if provided
@@ -285,18 +285,18 @@ export const updatePromoCode = async (
   const endDate = data.endDate || promoCode.endDate;
 
   if (endDate <= startDate) {
-    throw new BadRequestError('End date must be after start date');
+    throw new BadRequestError("End date must be after start date");
   }
 
   // Validate discount value if changed
   if (data.discountValue !== undefined) {
     if (data.discountValue <= 0) {
-      throw new BadRequestError('Discount value must be positive');
+      throw new BadRequestError("Discount value must be positive");
     }
 
     const discountType = data.discountType || promoCode.discountType;
-    if (discountType === 'PERCENTAGE' && data.discountValue > 100) {
-      throw new BadRequestError('Percentage discount cannot exceed 100%');
+    if (discountType === "PERCENTAGE" && data.discountValue > 100) {
+      throw new BadRequestError("Percentage discount cannot exceed 100%");
     }
   }
 
@@ -305,9 +305,9 @@ export const updatePromoCode = async (
     data,
   });
 
-  logger.info('Promo code updated', {
+  logger.info("Promo code updated", {
     code: updated.code,
-    id: updated.id
+    id: updated.id,
   });
 
   return updated;
@@ -327,13 +327,13 @@ export const deletePromoCode = async (id: string) => {
   });
 
   if (!promoCode) {
-    throw new NotFoundError('Promo code not found');
+    throw new NotFoundError("Promo code not found");
   }
 
   // Check if any orders used this promo code
   if (promoCode._count.orders > 0) {
     throw new BadRequestError(
-      `Cannot delete promo code. ${promoCode._count.orders} orders have used this code. Set to inactive instead.`
+      `Cannot delete promo code. ${promoCode._count.orders} orders have used this code. Set to inactive instead.`,
     );
   }
 
@@ -341,9 +341,9 @@ export const deletePromoCode = async (id: string) => {
     where: { id },
   });
 
-  logger.info('Promo code deleted', {
+  logger.info("Promo code deleted", {
     code: promoCode.code,
-    id
+    id,
   });
 
   return { success: true };
@@ -365,7 +365,7 @@ export const getPromoCodeStats = async (id: string) => {
           total: true,
           createdAt: true,
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: { createdAt: "desc" },
         take: 10,
       },
       _count: {
@@ -375,7 +375,7 @@ export const getPromoCodeStats = async (id: string) => {
   });
 
   if (!promoCode) {
-    throw new NotFoundError('Promo code not found');
+    throw new NotFoundError("Promo code not found");
   }
 
   // Calculate total discount given
@@ -401,11 +401,9 @@ export const getPromoCodeStats = async (id: string) => {
     stats: {
       totalOrders: promoCode._count.orders,
       totalDiscountGiven: Number(totalDiscountGiven._sum.discountAmount || 0),
-      remainingUses: promoCode.usageLimit
-        ? promoCode.usageLimit - promoCode.usageCount
-        : null,
+      remainingUses: promoCode.usageLimit ? promoCode.usageLimit - promoCode.usageCount : null,
     },
-    recentOrders: promoCode.orders.map(order => ({
+    recentOrders: promoCode.orders.map((order) => ({
       orderNumber: order.orderNumber,
       displayNumber: order.displayNumber,
       discountAmount: Number(order.discountAmount),

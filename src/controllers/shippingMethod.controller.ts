@@ -1,6 +1,6 @@
-import type { Request, Response, NextFunction } from 'express';
-import * as shippingMethodService from '@services/shippingMethod.service.js';
-import { sendSuccess } from '@utils/response.js';
+import type { Request, Response, NextFunction } from "express";
+import * as shippingMethodService from "@services/shippingMethod.service.js";
+import { sendSuccess } from "@utils/response.js";
 
 // ============================================
 // SHIPPING METHOD CONTROLLERS
@@ -12,7 +12,7 @@ import { sendSuccess } from '@utils/response.js';
 export const getActiveShippingMethods = async (
   _req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const shippingMethods = await shippingMethodService.getActiveShippingMethods();
@@ -28,7 +28,7 @@ export const getActiveShippingMethods = async (
 export const getAllShippingMethods = async (
   _req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const shippingMethods = await shippingMethodService.getAllShippingMethods();
@@ -44,12 +44,12 @@ export const getAllShippingMethods = async (
 export const getShippingMethodById = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     if (!id) {
-      throw new Error('Shipping method ID is required');
+      throw new Error("Shipping method ID is required");
     }
     const shippingMethod = await shippingMethodService.getShippingMethodById(id);
     sendSuccess(res, shippingMethod);
@@ -68,11 +68,11 @@ export const getShippingMethodById = async (
 export const createShippingMethod = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const shippingMethod = await shippingMethodService.createShippingMethod(req.body);
-    sendSuccess(res, shippingMethod, 'Shipping method created successfully', 201);
+    sendSuccess(res, shippingMethod, "Shipping method created successfully", 201);
   } catch (error) {
     next(error);
   }
@@ -84,15 +84,15 @@ export const createShippingMethod = async (
 export const updateShippingMethod = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     if (!id) {
-      throw new Error('Shipping method ID is required');
+      throw new Error("Shipping method ID is required");
     }
     const shippingMethod = await shippingMethodService.updateShippingMethod(id, req.body);
-    sendSuccess(res, shippingMethod, 'Shipping method updated successfully');
+    sendSuccess(res, shippingMethod, "Shipping method updated successfully");
   } catch (error) {
     next(error);
   }
@@ -104,12 +104,12 @@ export const updateShippingMethod = async (
 export const deleteShippingMethod = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     if (!id) {
-      throw new Error('Shipping method ID is required');
+      throw new Error("Shipping method ID is required");
     }
     const result = await shippingMethodService.deleteShippingMethod(id);
     sendSuccess(res, result);

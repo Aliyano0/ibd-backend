@@ -17,25 +17,25 @@
  *     alongside a *stage* account. Catch it at boot, not at 3am.
  */
 
-import logger from '@utils/logger.js';
+import logger from "@utils/logger.js";
 
-export type XPayMode = 'test' | 'live';
+export type XPayMode = "test" | "live";
 // ── Env parsing helpers ──────────────────────────────────────────────────────
 
 const toBool = (raw: string | undefined, fallback: boolean): boolean => {
-  if (raw === undefined || raw.trim() === '') return fallback;
-  return ['true', '1', 'yes', 'on'].includes(raw.trim().toLowerCase());
+  if (raw === undefined || raw.trim() === "") return fallback;
+  return ["true", "1", "yes", "on"].includes(raw.trim().toLowerCase());
 };
 
 const toPositiveInt = (raw: string | undefined, fallback: number): number => {
-  const parsed = Number.parseInt((raw ?? '').trim(), 10);
+  const parsed = Number.parseInt((raw ?? "").trim(), 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 };
 
 /** First non-empty value — lets `XPAY_<MODE>_X` fall back to unprefixed `XPAY_X`. */
 const firstNonEmpty = (...values: Array<string | undefined>): string | undefined => {
   for (const value of values) {
-    if (typeof value === 'string' && value.trim().length > 0) return value.trim();
+    if (typeof value === "string" && value.trim().length > 0) return value.trim();
   }
   return undefined;
 };
@@ -43,7 +43,7 @@ const firstNonEmpty = (...values: Array<string | undefined>): string | undefined
 // ── Mode & credentials ───────────────────────────────────────────────────────
 
 const mode: XPayMode =
-  (process.env.XPAY_MODE ?? '').trim().toLowerCase() === 'live' ? 'live' : 'test';
+  (process.env.XPAY_MODE ?? "").trim().toLowerCase() === "live" ? "live" : "test";
 const enabled = toBool(process.env.XPAY_ENABLED, true);
 
 /**
@@ -60,7 +60,7 @@ const enabled = toBool(process.env.XPAY_ENABLED, true);
  * `XPAY_LIVE_*` is still honoured first when `XPAY_MODE=live`, so an operator who
  * prefers to keep both environments' credentials side by side still can.
  */
-const modePrefix = mode === 'live' ? 'XPAY_LIVE' : 'XPAY_STAGE';
+const modePrefix = mode === "live" ? "XPAY_LIVE" : "XPAY_STAGE";
 
 const apiBaseUrl = firstNonEmpty(
   process.env[`${modePrefix}_API_BASE_URL`],
@@ -96,7 +96,7 @@ const webhookHmacSecret = firstNonEmpty(
  */
 const sdkUrl =
   firstNonEmpty(process.env.XPAY_SDK_URL) ??
-  (mode === 'live' ? 'https://js.xstak.com/v5/xpay.js' : 'https://js.xstak.com/v5/xpay-stage.js');
+  (mode === "live" ? "https://js.xstak.com/v5/xpay.js" : "https://js.xstak.com/v5/xpay-stage.js");
 
 // ── Environment pairing ──────────────────────────────────────────────────────
 
@@ -126,12 +126,12 @@ const hostOf = (url: string | undefined): string | null => {
 const detectFromBaseUrl = (url: string | undefined): XPayMode | null => {
   const host = hostOf(url);
   if (!host) return null;
-  return /-stg|stage|sandbox|test/i.test(host) ? 'test' : 'live';
+  return /-stg|stage|sandbox|test/i.test(host) ? "test" : "live";
 };
 
 const detectFromSdkUrl = (url: string | undefined): XPayMode | null => {
   if (!url) return null;
-  return /stage|sandbox|test/i.test(url) ? 'test' : 'live';
+  return /stage|sandbox|test/i.test(url) ? "test" : "live";
 };
 
 /**
@@ -141,8 +141,8 @@ const detectFromSdkUrl = (url: string | undefined): XPayMode | null => {
  */
 const detectFromPublishableKey = (key: string | undefined): XPayMode | null => {
   if (!key) return null;
-  if (key.includes('pk_test')) return 'test';
-  if (key.includes('pk_live')) return 'live';
+  if (key.includes("pk_test")) return "test";
+  if (key.includes("pk_live")) return "live";
   return null;
 };
 
@@ -152,9 +152,9 @@ export const describeXPayEnvironment = (): XPayEnvironmentReport => {
   const detectedFromPublishableKey = detectFromPublishableKey(publishableKey);
 
   const signals: Array<[string, XPayMode | null]> = [
-    ['the API base URL', detectedFromBaseUrl],
-    ['the SDK URL', detectedFromSdkUrl],
-    ['the publishable key', detectedFromPublishableKey],
+    ["the API base URL", detectedFromBaseUrl],
+    ["the SDK URL", detectedFromSdkUrl],
+    ["the publishable key", detectedFromPublishableKey],
   ];
 
   const problems: string[] = [];
@@ -185,31 +185,31 @@ if (enabled) {
   // Named as the *unprefixed* variables, which is what `.env.example` documents and
   // what an operator is expected to set. Reporting `XPAY_STAGE_API_KEY` here would
   // send someone to a name that no longer appears in the template.
-  if (!apiBaseUrl) missing.push('XPAY_API_BASE_URL');
-  if (!apiKey) missing.push('XPAY_API_KEY');
-  if (!accountId) missing.push('XPAY_ACCOUNT_ID');
-  if (!apiSignatureSecret) missing.push('XPAY_API_SIGNATURE_SECRET');
-  if (!webhookHmacSecret) missing.push('XPAY_API_WEBHOOK_SECRET');
+  if (!apiBaseUrl) missing.push("XPAY_API_BASE_URL");
+  if (!apiKey) missing.push("XPAY_API_KEY");
+  if (!accountId) missing.push("XPAY_ACCOUNT_ID");
+  if (!apiSignatureSecret) missing.push("XPAY_API_SIGNATURE_SECRET");
+  if (!webhookHmacSecret) missing.push("XPAY_API_WEBHOOK_SECRET");
 
   if (missing.length > 0) {
     throw new Error(
-      'CRITICAL CONFIGURATION ERROR: XPay is enabled (XPAY_ENABLED=true) but these ' +
-        `environment variables are missing or empty: ${missing.join(', ')}. ` +
-        'Either supply them, or set XPAY_ENABLED=false to serve checkout without ' +
-        'online payments. The application will not start with a payment gateway it ' +
-        'cannot authenticate.',
+      "CRITICAL CONFIGURATION ERROR: XPay is enabled (XPAY_ENABLED=true) but these " +
+        `environment variables are missing or empty: ${missing.join(", ")}. ` +
+        "Either supply them, or set XPAY_ENABLED=false to serve checkout without " +
+        "online payments. The application will not start with a payment gateway it " +
+        "cannot authenticate.",
     );
   }
 
   if (environmentReport.problems.length > 0) {
     const mismatch =
       `XPay environment mismatch (detected mode: ${mode}): ` +
-      `${environmentReport.problems.join('; ')}. ` +
+      `${environmentReport.problems.join("; ")}. ` +
       'Mixing test and live artefacts is a documented cause of "Invalid credentials".';
 
     // Production refuses to serve a checkout that cannot take money; development
     // logs loudly instead, so a local experiment is surfaced but not blocked.
-    if (process.env.NODE_ENV === 'production') {
+    if (process.env.NODE_ENV === "production") {
       throw new Error(`CRITICAL CONFIGURATION ERROR: ${mismatch}`);
     }
     logger.warn(`[xpay] ${mismatch}`);
@@ -221,24 +221,24 @@ if (enabled) {
 export const XPAY_CONFIG = Object.freeze({
   mode,
   enabled,
-  isProduction: process.env.NODE_ENV === 'production',
+  isProduction: process.env.NODE_ENV === "production",
 
   // Credentials (server-only, except where noted).
   // `?? ''` rather than `undefined`: when XPay is enabled the boot check above
   // has already guaranteed these are non-empty, and when it is disabled callers
   // (and the signature service's default parameters) still get a definite string.
-  apiBaseUrl: apiBaseUrl ?? '',
-  apiKey: apiKey ?? '',
+  apiBaseUrl: apiBaseUrl ?? "",
+  apiKey: apiKey ?? "",
   /** Publishable — may be sent to the browser via GET /payments/xpay/config */
-  publishableKey: publishableKey ?? '',
+  publishableKey: publishableKey ?? "",
   /** Publishable — required by the client-side element */
-  accountId: accountId ?? '',
-  apiSignatureSecret: apiSignatureSecret ?? '',
-  webhookHmacSecret: webhookHmacSecret ?? '',
+  accountId: accountId ?? "",
+  apiSignatureSecret: apiSignatureSecret ?? "",
+  webhookHmacSecret: webhookHmacSecret ?? "",
   sdkUrl,
 
   // Behaviour
-  currency: firstNonEmpty(process.env.XPAY_CURRENCY) ?? 'PKR',
+  currency: firstNonEmpty(process.env.XPAY_CURRENCY) ?? "PKR",
   timeoutMs: toPositiveInt(process.env.XPAY_TIMEOUT_MS, 20_000),
   retrieveTimeoutMs: toPositiveInt(process.env.XPAY_RETRIEVE_TIMEOUT_MS, 10_000),
 
@@ -266,8 +266,8 @@ export const XPAY_CONFIG = Object.freeze({
   // Daily money-reconciliation report (D5)
   reconcileReport: {
     enabled: toBool(process.env.XPAY_RECONCILE_REPORT_ENABLED, true),
-    recipients: (firstNonEmpty(process.env.XPAY_RECONCILE_REPORT_RECIPIENTS) ?? '')
-      .split(',')
+    recipients: (firstNonEmpty(process.env.XPAY_RECONCILE_REPORT_RECIPIENTS) ?? "")
+      .split(",")
       .map((value) => value.trim())
       .filter((value) => value.length > 0),
   },

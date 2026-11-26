@@ -1,6 +1,6 @@
-import { prisma } from '@config/database.js';
-import { BadRequestError, NotFoundError } from '@utils/errors.js';
-import logger from '@utils/logger.js';
+import { prisma } from "@config/database.js";
+import { BadRequestError, NotFoundError } from "@utils/errors.js";
+import logger from "@utils/logger.js";
 
 // ============================================
 // WISHLIST SERVICE (Spec 040 §4)
@@ -36,7 +36,7 @@ export interface WishlistProductItem {
 export const getWishlist = async (userId: string): Promise<WishlistProductItem[]> => {
   const items = await prisma.wishlistItem.findMany({
     where: { userId },
-    orderBy: { createdAt: 'desc' },
+    orderBy: { createdAt: "desc" },
     include: {
       product: {
         select: {
@@ -47,7 +47,7 @@ export const getWishlist = async (userId: string): Promise<WishlistProductItem[]
           stockQuantity: true,
           isActive: true,
           hasVariants: true,
-          images: { take: 1, orderBy: { displayOrder: 'asc' }, select: { url: true } },
+          images: { take: 1, orderBy: { displayOrder: "asc" }, select: { url: true } },
         },
       },
     },
@@ -60,8 +60,7 @@ export const getWishlist = async (userId: string): Promise<WishlistProductItem[]
     name: item.product.name,
     slug: item.product.slug,
     price: Number(item.product.price),
-    originalPrice:
-      item.product.originalPrice === null ? null : Number(item.product.originalPrice),
+    originalPrice: item.product.originalPrice === null ? null : Number(item.product.originalPrice),
     image: item.product.images?.[0]?.url ?? null,
     stockQuantity: item.product.stockQuantity,
     hasVariants: item.product.hasVariants,
@@ -86,11 +85,11 @@ export const addToWishlist = async (
   });
 
   if (!product) {
-    throw new NotFoundError('Product not found');
+    throw new NotFoundError("Product not found");
   }
 
   if (!product.isActive) {
-    throw new BadRequestError('This product is no longer available');
+    throw new BadRequestError("This product is no longer available");
   }
 
   await prisma.wishlistItem.upsert({
@@ -99,7 +98,7 @@ export const addToWishlist = async (
     create: { userId, productId },
   });
 
-  logger.info('[Wishlist] Item added', { userId, productId });
+  logger.info("[Wishlist] Item added", { userId, productId });
 
   // Return the full item so the client can insert it without a refetch
   const [item] = await getWishlist(userId).then((all) =>
@@ -117,10 +116,10 @@ export const removeFromWishlist = async (userId: string, productId: string): Pro
   const result = await prisma.wishlistItem.deleteMany({ where: { userId, productId } });
 
   if (result.count === 0) {
-    throw new NotFoundError('This product is not in your wishlist');
+    throw new NotFoundError("This product is not in your wishlist");
   }
 
-  logger.info('[Wishlist] Item removed', { userId, productId });
+  logger.info("[Wishlist] Item removed", { userId, productId });
 };
 
 /**
@@ -160,7 +159,7 @@ export const mergeWishlist = async (
   }
 
   const skipped = unique.length - toAdd.length;
-  logger.info('[Wishlist] Guest list merged on login', { userId, added: toAdd.length, skipped });
+  logger.info("[Wishlist] Guest list merged on login", { userId, added: toAdd.length, skipped });
 
   return { added: toAdd.length, skipped };
 };

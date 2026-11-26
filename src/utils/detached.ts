@@ -18,8 +18,8 @@
  * that a failure stays contained.
  */
 
-import { describeError } from './describe-error.js';
-import logger from './logger.js';
+import { describeError } from "./describe-error.js";
+import logger from "./logger.js";
 
 export const runDetached = (label: string, task: () => Promise<void>): void => {
   void Promise.resolve()

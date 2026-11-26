@@ -14,11 +14,11 @@
  * a CSRF-protected write, so the global API limiter and the CSRF layer must not apply.
  */
 
-import { Router } from 'express';
-import type { Request, Response } from 'express';
-import { renderMetrics, syntheticMetrics } from '@utils/metrics.js';
-import { describeError } from '@utils/describe-error.js';
-import logger from '@utils/logger.js';
+import { Router } from "express";
+import type { Request, Response } from "express";
+import { renderMetrics, syntheticMetrics } from "@utils/metrics.js";
+import { describeError } from "@utils/describe-error.js";
+import logger from "@utils/logger.js";
 
 const router = Router();
 
@@ -42,22 +42,22 @@ const tokensMatch = (received: string, expected: string): boolean => {
  * weakens anything: the comparison is still against the full secret.
  */
 const presentedToken = (req: Request): string => {
-  const header = (req.get('authorization') ?? '').trim();
+  const header = (req.get("authorization") ?? "").trim();
 
   const bearer = /^bearer\s+(.+)$/i.exec(header);
-  if (bearer) return bearer[1]?.trim() ?? '';
+  if (bearer) return bearer[1]?.trim() ?? "";
 
   // Grafana Cloud's Metrics Endpoint offers Basic as well as Bearer, and its Bearer connection test
   // has been seen sending no header at all. For Basic, the token is the *password*; the username
   // is ignored. It is the same secret, compared the same way.
   const basic = /^basic\s+(.+)$/i.exec(header);
   if (basic) {
-    const decoded = Buffer.from(basic[1]?.trim() ?? '', 'base64').toString('utf8');
-    const separator = decoded.indexOf(':');
-    return separator === -1 ? '' : decoded.slice(separator + 1).trim();
+    const decoded = Buffer.from(basic[1]?.trim() ?? "", "base64").toString("utf8");
+    const separator = decoded.indexOf(":");
+    return separator === -1 ? "" : decoded.slice(separator + 1).trim();
   }
 
-  return '';
+  return "";
 };
 
 /**
@@ -68,7 +68,7 @@ const presentedToken = (req: Request): string => {
  * scrape: an unauthenticated caller learns nothing about whether the endpoint exists.
  */
 const authorized = (req: Request): boolean => {
-  const expected = process.env.METRICS_TOKEN ?? '';
+  const expected = process.env.METRICS_TOKEN ?? "";
   if (!expected) return false;
 
   const received = presentedToken(req);
@@ -76,18 +76,18 @@ const authorized = (req: Request): boolean => {
   return Boolean(received) && tokensMatch(received, expected);
 };
 
-router.get('/', async (req: Request, res: Response): Promise<void> => {
+router.get("/", async (req: Request, res: Response): Promise<void> => {
   if (!authorized(req)) {
     // Only warn when a token was actually presented: a missing METRICS_TOKEN makes the whole
     // endpoint 404 by design, and warning on every such scrape would be pure noise.
     if (process.env.METRICS_TOKEN) {
-      logger.warn('Metrics scrape rejected', {
-        hasAuthorizationHeader: Boolean(req.get('authorization')),
+      logger.warn("Metrics scrape rejected", {
+        hasAuthorizationHeader: Boolean(req.get("authorization")),
       });
     }
     if (!process.env.METRICS_TOKEN) {
       // Never configured: indistinguishable from a route that does not exist.
-      res.status(404).json({ success: false, message: 'Not found' });
+      res.status(404).json({ success: false, message: "Not found" });
       return;
     }
     // Configured but credentials missing or wrong: a standard 401 challenge. Grafana Cloud's
@@ -95,20 +95,23 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
     // is told the endpoint is protected; a 404 there is reported as "did not return a valid
     // response" and the real credentials are never sent. Revealing that /metrics exists costs
     // nothing — it is a well-known path and still unreadable without the token.
-    res.set('WWW-Authenticate', ['Basic realm="metrics", charset="UTF-8"', 'Bearer realm="metrics"']);
-    res.status(401).json({ success: false, message: 'Unauthorized' });
+    res.set("WWW-Authenticate", [
+      'Basic realm="metrics", charset="UTF-8"',
+      'Bearer realm="metrics"',
+    ]);
+    res.status(401).json({ success: false, message: "Unauthorized" });
     return;
   }
 
   try {
     const { contentType, body } = await renderMetrics();
-    res.set('Content-Type', contentType);
+    res.set("Content-Type", contentType);
     res.status(200).send(body);
   } catch (error) {
     // Authenticated caller, so a plain 500 is correct: the scraper should retry, and
     // Grafana Cloud surfaces a failing scrape as `up == 0`.
-    logger.error('Metrics scrape failed', { error: describeError(error) });
-    res.status(500).json({ success: false, message: 'Metrics unavailable' });
+    logger.error("Metrics scrape failed", { error: describeError(error) });
+    res.status(500).json({ success: false, message: "Metrics unavailable" });
   }
 });
 
@@ -124,15 +127,15 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
  * same bearer token as the scrape, one fixed metric name, and the value is coerced to 0 or 1.
  * There is no route, label or metric name in the body, so nothing here can create a series.
  */
-router.post('/synthetic', (req: Request, res: Response): void => {
+router.post("/synthetic", (req: Request, res: Response): void => {
   if (!authorized(req)) {
-    res.status(404).json({ success: false, message: 'Not found' });
+    res.status(404).json({ success: false, message: "Not found" });
     return;
   }
 
   const success = req.body?.success;
   if (success !== true && success !== false) {
-    res.status(400).json({ success: false, message: 'success must be a boolean' });
+    res.status(400).json({ success: false, message: "success must be a boolean" });
     return;
   }
 
@@ -143,7 +146,7 @@ router.post('/synthetic', (req: Request, res: Response): void => {
     syntheticMetrics.duration.observe(durationSeconds);
   }
 
-  logger.info('Synthetic checkout result recorded', {
+  logger.info("Synthetic checkout result recorded", {
     success,
     durationSeconds: Number.isFinite(durationSeconds) ? durationSeconds : undefined,
   });

@@ -1,0 +1,55 @@
+# 051 — API notes
+
+No endpoint, request body or response body changed. What changed is **who may call**.
+
+## Request headers (set by the storefront; never by a browser)
+| Header | Visitor | Service (static) | Service (timed) |
+|---|---|---|---|
+| `X-Internal-Caller` | `visitor` | `service:web` | `service:web` |
+| `X-Internal-Signature` | 64 hex | 64 hex | 64 hex |
+| `X-Internal-Timestamp` | Unix seconds | *(absent)* | Unix seconds |
+| `X-Internal-Client-IP` | visitor's IP | *(absent)* | *(absent)* |
+| `X-Internal-Client-UA` | up to 256 characters | *(absent)* | *(absent)* |
+| `X-Internal-Request-ID` | may be empty | *(absent)* | may be empty |
+
+`Authorization` and the CSRF headers work as before.
+
+## New error
+`403`
+```json
+{
+  "success": false,
+  "message": "Invalid or missing request signature",
+  "error": { "code": "INVALID_INTERNAL_SIGNATURE" }
+}
+```
+Only in `enforce` mode. The response does not say why; the server log does, as `reason`:
+
+| `reason` | Meaning | First thing to check |
+|---|---|---|
+| `missing_signature` | No signature header | Is the caller the storefront? Is its secret set? |
+| `bad_signature` | Signature does not match | Same secret on both sides; same path, query and body |
+| `stale` | Timestamp over 60 s from the server clock | Clock of the caller |
+| `bad_caller` | Unknown caller, or visitor headers on a service call | Caller code |
+| `invalid_client_ip` | Visitor call without a valid IP | The platform's IP header |
+| `non_public_client_ip` | Private or loopback IP in production | A proxy hid the real address |
+| `service_not_allowed` | Service call outside its allowlist, with a token, or with a body | Keep the two allowlists in step |
+
+## Behaviour change
+For signed visitor calls (in `log` and `enforce`), `req.ip` is the visitor's address, so every rate limiter counts
+per visitor.
+
+## Environment
+| Variable | Where | Purpose |
+|---|---|---|
+| `INTERNAL_API_HMAC_SECRET` | backend and storefront (same value) | signing, at least 32 characters |
+| `INTERNAL_API_HMAC_SECRET_PREVIOUS` | backend | accepted during a rotation |
+| `INTERNAL_API_SIGNATURE_MODE` | backend | `off`, `log`, `enforce` |
+| `IP_HASH_SECRET` | backend only | keys IP hashes, at least 32 characters |
+
+## Local development
+Leave all four empty: nothing is signed or checked. To test signing locally, set the same secret on both sides;
+loopback visitor addresses are accepted outside production.
+
+If the local API fails to connect to Neon with `ETIMEDOUT` after about a second (seen in WSL, far from the database
+region), start it with `NODE_OPTIONS=--network-family-autoselection-attempt-timeout=3000`.

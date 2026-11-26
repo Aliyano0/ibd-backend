@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma } from "@prisma/client";
 
 // Import Decimal type from Prisma
 type Decimal = Prisma.Decimal;
@@ -79,9 +79,9 @@ export interface ProductForBadges {
 
 // Google OAuth types
 export interface GoogleAuthOptions {
-  access_type: 'offline' | 'online';
+  access_type: "offline" | "online";
   scope: string[];
-  prompt?: 'consent' | 'select_account' | 'none';
+  prompt?: "consent" | "select_account" | "none";
   state?: string;
   [key: string]: any; // Allow additional Google OAuth properties
 }

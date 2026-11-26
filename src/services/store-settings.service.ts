@@ -1,7 +1,13 @@
-import { prisma } from '@config/database.js';
-import logger from '@utils/logger.js';
-import { BadRequestError, NotFoundError } from '@utils/errors.js';
-import { FEATURES, FEATURE_LIST, isFeatureId, type FeatureDefinition, type FeatureId } from '@config/features.js';
+import { prisma } from "@config/database.js";
+import logger from "@utils/logger.js";
+import { BadRequestError, NotFoundError } from "@utils/errors.js";
+import {
+  FEATURES,
+  FEATURE_LIST,
+  isFeatureId,
+  type FeatureDefinition,
+  type FeatureId,
+} from "@config/features.js";
 
 /**
  * Shop-wide on/off switches and numbers (spec 047), stored in `store_settings`.
@@ -29,7 +35,7 @@ const loadValues = async (): Promise<Map<string, string>> => {
 export const isFeatureEnabled = async (id: FeatureId): Promise<boolean> => {
   const def = FEATURES[id];
   const stored = (await loadValues()).get(def.key);
-  return stored === undefined ? def.defaultEnabled : stored === 'true';
+  return stored === undefined ? def.defaultEnabled : stored === "true";
 };
 
 const readNumber = (values: Map<string, string>, def: FeatureDefinition): number | null => {
@@ -39,7 +45,8 @@ const readNumber = (values: Map<string, string>, def: FeatureDefinition): number
 };
 
 /** The gift-wrap fee per product line, in rupees. */
-export const getGiftWrapFee = async (): Promise<number> => readNumber(await loadValues(), FEATURES.giftWrap) ?? 200;
+export const getGiftWrapFee = async (): Promise<number> =>
+  readNumber(await loadValues(), FEATURES.giftWrap) ?? 200;
 
 /** Public view: only what the storefront needs to decide what to show. */
 export const getPublicStoreSettings = async () => {
@@ -48,7 +55,7 @@ export const getPublicStoreSettings = async () => {
     features: Object.fromEntries(
       FEATURE_LIST.map((f) => {
         const stored = values.get(f.key);
-        return [f.id, stored === undefined ? f.defaultEnabled : stored === 'true'];
+        return [f.id, stored === undefined ? f.defaultEnabled : stored === "true"];
       }),
     ) as Record<FeatureId, boolean>,
     giftWrapFee: readNumber(values, FEATURES.giftWrap) ?? 200,
@@ -64,7 +71,7 @@ export const listFeaturesForAdmin = async () => {
       id: f.id,
       label: f.label,
       description: f.description,
-      enabled: stored === undefined ? f.defaultEnabled : stored === 'true',
+      enabled: stored === undefined ? f.defaultEnabled : stored === "true",
       setting: f.setting
         ? {
             label: f.setting.label,
@@ -83,20 +90,24 @@ export const updateFeature = async (
   change: { enabled?: boolean | undefined; settingValue?: number | undefined },
   actorUserId: string,
 ) => {
-  if (!isFeatureId(id)) throw new NotFoundError('Unknown feature');
+  if (!isFeatureId(id)) throw new NotFoundError("Unknown feature");
   const def: FeatureDefinition = FEATURES[id];
 
   const writes: Array<{ key: string; value: string }> = [];
   if (change.enabled !== undefined) writes.push({ key: def.key, value: String(change.enabled) });
   if (change.settingValue !== undefined) {
-    if (!def.setting) throw new BadRequestError('This feature has no adjustable value');
+    if (!def.setting) throw new BadRequestError("This feature has no adjustable value");
     const { min, max, label } = def.setting;
-    if (!Number.isFinite(change.settingValue) || change.settingValue < min || change.settingValue > max) {
+    if (
+      !Number.isFinite(change.settingValue) ||
+      change.settingValue < min ||
+      change.settingValue > max
+    ) {
       throw new BadRequestError(`${label} must be between ${min} and ${max}`);
     }
     writes.push({ key: def.setting.key, value: String(Math.round(change.settingValue)) });
   }
-  if (writes.length === 0) throw new BadRequestError('Nothing to change');
+  if (writes.length === 0) throw new BadRequestError("Nothing to change");
 
   await prisma.$transaction(
     writes.map((w) =>
@@ -104,7 +115,11 @@ export const updateFeature = async (
     ),
   );
   clearStoreSettingsCache();
-  logger.info('[StoreSettings] Feature setting changed', { feature: id, actorUserId, changes: writes });
+  logger.info("[StoreSettings] Feature setting changed", {
+    feature: id,
+    actorUserId,
+    changes: writes,
+  });
 
   return (await listFeaturesForAdmin()).find((f) => f.id === id)!;
 };

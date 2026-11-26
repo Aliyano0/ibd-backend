@@ -14,14 +14,20 @@
 
 import { jest } from "@jest/globals";
 import type { CreateOrderData } from "@validators/order.validator.js";
-import { announceSkippedDbSuite, dbTestsAvailable, describeDb } from "../helpers/db-availability.js";
+import {
+  announceSkippedDbSuite,
+  dbTestsAvailable,
+  describeDb,
+} from "../helpers/db-availability.js";
 
 jest.setTimeout(90_000);
 announceSkippedDbSuite("gift-wrap.db");
 
 const { default: DatabaseClient, prisma } = await import("@config/database.js");
-const { createOrder, setOrderItemWrapped, getAllOrders } = await import("@services/order.service.js");
-const { updateFeature, clearStoreSettingsCache } = await import("@services/store-settings.service.js");
+const { createOrder, setOrderItemWrapped, getAllOrders } =
+  await import("@services/order.service.js");
+const { updateFeature, clearStoreSettingsCache } =
+  await import("@services/store-settings.service.js");
 const { createOrderSchema } = await import("@validators/order.validator.js");
 const { FEATURES } = await import("@config/features.js");
 
@@ -64,7 +70,8 @@ const place = async (items: CreateOrderData["items"]) => {
   return order;
 };
 
-const stockOf = async (id: string) => (await prisma.product.findUniqueOrThrow({ where: { id } })).stockQuantity;
+const stockOf = async (id: string) =>
+  (await prisma.product.findUniqueOrThrow({ where: { id } })).stockQuantity;
 
 beforeAll(async () => {
   if (!dbTestsAvailable()) return;
@@ -75,15 +82,43 @@ beforeAll(async () => {
     select: { key: true, value: true },
   });
 
-  const base = { price: String(UNIT_PRICE), stockQuantity: STOCK, isActive: true, description: "gift wrap fixture" };
-  wrappableId = (await prisma.product.create({ data: { ...base, name: "Wrap Widget", slug: `${RUN}-a`, sku: `${RUN}-A`, giftWrapAvailable: true } })).id;
-  plainId = (await prisma.product.create({ data: { ...base, name: "No-Wrap Widget", slug: `${RUN}-b`, sku: `${RUN}-B`, giftWrapAvailable: false } })).id;
+  const base = {
+    price: String(UNIT_PRICE),
+    stockQuantity: STOCK,
+    isActive: true,
+    description: "gift wrap fixture",
+  };
+  wrappableId = (
+    await prisma.product.create({
+      data: {
+        ...base,
+        name: "Wrap Widget",
+        slug: `${RUN}-a`,
+        sku: `${RUN}-A`,
+        giftWrapAvailable: true,
+      },
+    })
+  ).id;
+  plainId = (
+    await prisma.product.create({
+      data: {
+        ...base,
+        name: "No-Wrap Widget",
+        slug: `${RUN}-b`,
+        sku: `${RUN}-B`,
+        giftWrapAvailable: false,
+      },
+    })
+  ).id;
 }, 90_000);
 
 afterAll(async () => {
   if (!dbTestsAvailable()) return;
 
-  const orders = await prisma.order.findMany({ where: { guestEmail: { startsWith: EMAIL_PREFIX } }, select: { id: true } });
+  const orders = await prisma.order.findMany({
+    where: { guestEmail: { startsWith: EMAIL_PREFIX } },
+    select: { id: true },
+  });
   const ids = orders.map((o) => o.id);
   if (ids.length > 0) {
     await prisma.payment.deleteMany({ where: { orderId: { in: ids } } });
@@ -91,7 +126,12 @@ afterAll(async () => {
     await prisma.order.deleteMany({ where: { id: { in: ids } } });
   }
   await prisma.emailLog.deleteMany({
-    where: { OR: [{ email: { startsWith: EMAIL_PREFIX } }, ...createdDisplayNumbers.map((n) => ({ subject: { contains: n } }))] },
+    where: {
+      OR: [
+        { email: { startsWith: EMAIL_PREFIX } },
+        ...createdDisplayNumbers.map((n) => ({ subject: { contains: n } })),
+      ],
+    },
   });
   await prisma.product.deleteMany({ where: { id: { in: [wrappableId, plainId] } } });
 
@@ -108,23 +148,36 @@ describeDb("gift wrap placement (spec 047)", () => {
     await updateFeature("giftWrap", { enabled: false }, "test-admin");
     const stockBefore = await stockOf(wrappableId);
 
-    await expect(place([{ productId: wrappableId, quantity: 1, giftWrap: true }])).rejects.toThrow("not available right now");
+    await expect(place([{ productId: wrappableId, quantity: 1, giftWrap: true }])).rejects.toThrow(
+      "not available right now",
+    );
 
     expect(await stockOf(wrappableId)).toBe(stockBefore);
-    expect(await prisma.order.count({ where: { guestEmail: { startsWith: EMAIL_PREFIX } } })).toBe(0);
+    expect(await prisma.order.count({ where: { guestEmail: { startsWith: EMAIL_PREFIX } } })).toBe(
+      0,
+    );
   });
 
   it("an order without wrap is unaffected, whatever the switch", async () => {
     const order = await place([{ productId: wrappableId, quantity: 2 }]);
     expect(Number(order.giftWrapTotal)).toBe(0);
     expect(Number(order.total)).toBe(2 * UNIT_PRICE);
-    expect(order.items.every((i) => i.giftWrap === false && Number(i.giftWrapFee) === 0)).toBe(true);
+    expect(order.items.every((i) => i.giftWrap === false && Number(i.giftWrapFee) === 0)).toBe(
+      true,
+    );
   });
 
   it("charges the fee once per line (not per unit), on top of the goods, as its own amount", async () => {
     await updateFeature("giftWrap", { enabled: true, settingValue: 200 }, "test-admin");
 
-    const order = await place([{ productId: wrappableId, quantity: 3, giftWrap: true, giftMessage: "  Happy\n birthday   Sara!  " }]);
+    const order = await place([
+      {
+        productId: wrappableId,
+        quantity: 3,
+        giftWrap: true,
+        giftMessage: "  Happy\n birthday   Sara!  ",
+      },
+    ]);
 
     expect(Number(order.subtotal)).toBe(3 * UNIT_PRICE);
     expect(Number(order.giftWrapTotal)).toBe(200);
@@ -138,7 +191,15 @@ describeDb("gift wrap placement (spec 047)", () => {
 
   it("two wrapped lines = two fees", async () => {
     const wrappable2 = await prisma.product.create({
-      data: { name: "Wrap Widget 2", slug: `${RUN}-c`, sku: `${RUN}-C`, price: "500", stockQuantity: 5, isActive: true, giftWrapAvailable: true },
+      data: {
+        name: "Wrap Widget 2",
+        slug: `${RUN}-c`,
+        sku: `${RUN}-C`,
+        price: "500",
+        stockQuantity: 5,
+        isActive: true,
+        giftWrapAvailable: true,
+      },
     });
     try {
       const order = await place([
@@ -157,7 +218,10 @@ describeDb("gift wrap placement (spec 047)", () => {
     const order = await place([{ productId: wrappableId, quantity: 1, giftWrap: true }]);
     await updateFeature("giftWrap", { settingValue: 350 }, "test-admin");
 
-    const reread = await prisma.order.findUniqueOrThrow({ where: { id: order.id }, include: { items: true } });
+    const reread = await prisma.order.findUniqueOrThrow({
+      where: { id: order.id },
+      include: { items: true },
+    });
     expect(Number(reread.giftWrapTotal)).toBe(200);
     expect(Number(reread.items[0]!.giftWrapFee)).toBe(200);
 
@@ -167,7 +231,9 @@ describeDb("gift wrap placement (spec 047)", () => {
   });
 
   it("refuses wrap on a product that does not allow it", async () => {
-    await expect(place([{ productId: plainId, quantity: 1, giftWrap: true }])).rejects.toThrow('not available for "No-Wrap Widget"');
+    await expect(place([{ productId: plainId, quantity: 1, giftWrap: true }])).rejects.toThrow(
+      'not available for "No-Wrap Widget"',
+    );
   });
 
   it("lets staff mark a wrapped line as wrapped, and only a wrapped line", async () => {
@@ -179,13 +245,18 @@ describeDb("gift wrap placement (spec 047)", () => {
     const undone = await setOrderItemWrapped(wrapped.id, wrapped.items[0]!.id, false);
     expect(undone.wrappedAt).toBeNull();
 
-    await expect(setOrderItemWrapped(plain.id, plain.items[0]!.id, true)).rejects.toThrow("not ordered with gift wrap");
-    await expect(setOrderItemWrapped(wrapped.id, "does-not-exist", true)).rejects.toThrow("not found");
+    await expect(setOrderItemWrapped(plain.id, plain.items[0]!.id, true)).rejects.toThrow(
+      "not ordered with gift wrap",
+    );
+    await expect(setOrderItemWrapped(wrapped.id, "does-not-exist", true)).rejects.toThrow(
+      "not found",
+    );
   });
 
   it("admin order list: giftWrap=pending returns only orders with a wrap still to do, on orders still to be sent", async () => {
     await updateFeature("giftWrap", { enabled: true }, "test-admin");
-    const setStatus = (id: string, status: "CONFIRMED" | "CANCELLED" | "SHIPPED") => prisma.order.update({ where: { id }, data: { status } });
+    const setStatus = (id: string, status: "CONFIRMED" | "CANCELLED" | "SHIPPED") =>
+      prisma.order.update({ where: { id }, data: { status } });
 
     const todo = await place([{ productId: wrappableId, quantity: 1, giftWrap: true }]);
     const done = await place([{ productId: wrappableId, quantity: 1, giftWrap: true }]);
@@ -199,11 +270,21 @@ describeDb("gift wrap placement (spec 047)", () => {
 
     const ours = new Set([todo.id, done.id, plain.id, cancelled.id, shipped.id]);
     const idsFor = async (query: Record<string, unknown>) =>
-      (await getAllOrders({ page: 1, limit: 100, sortBy: "createdAt", sortOrder: "desc", ...query } as never)).orders
+      (
+        await getAllOrders({
+          page: 1,
+          limit: 100,
+          sortBy: "createdAt",
+          sortOrder: "desc",
+          ...query,
+        } as never)
+      ).orders
         .map((o) => o.id)
         .filter((id) => ours.has(id));
 
-    expect((await idsFor({ giftWrap: "any" })).sort()).toEqual([todo.id, done.id, cancelled.id, shipped.id].sort());
+    expect((await idsFor({ giftWrap: "any" })).sort()).toEqual(
+      [todo.id, done.id, cancelled.id, shipped.id].sort(),
+    );
     expect(await idsFor({ giftWrap: "pending" })).toEqual([todo.id]);
     expect(await idsFor({ giftWrap: "pending", status: "CONFIRMED" })).toEqual([todo.id]);
     expect(await idsFor({ giftWrap: "pending", status: "SHIPPED" })).toEqual([]);
@@ -221,10 +302,16 @@ describeDb("gift wrap placement (spec 047)", () => {
   });
 
   it("the request schema caps the message at 120 characters and cleans control characters", () => {
-    const base = payload([{ productId: wrappableId, quantity: 1, giftWrap: true, giftMessage: "x".repeat(121) }]);
+    const base = payload([
+      { productId: wrappableId, quantity: 1, giftWrap: true, giftMessage: "x".repeat(121) },
+    ]);
     expect(createOrderSchema.safeParse(base).success).toBe(false);
 
-    const ok = createOrderSchema.safeParse(payload([{ productId: wrappableId, quantity: 1, giftWrap: true, giftMessage: "a\u0000b\n\nc" }]));
+    const ok = createOrderSchema.safeParse(
+      payload([
+        { productId: wrappableId, quantity: 1, giftWrap: true, giftMessage: "a\u0000b\n\nc" },
+      ]),
+    );
     expect(ok.success).toBe(true);
     if (ok.success) expect(ok.data.items![0]!.giftMessage).toBe("a b c");
   });

@@ -13,10 +13,10 @@
  * without sending, run it with `OPS_DIGEST_ENABLED=false`.
  */
 
-import 'dotenv/config';
-import { sendOpsDigest } from '../src/jobs/ops-digest.job.js';
-import logger from '../src/utils/logger.js';
+import "dotenv/config";
+import { sendOpsDigest } from "../src/jobs/ops-digest.job.js";
+import logger from "../src/utils/logger.js";
 
-logger.info('[OpsDigest] Manual run requested (scripts/send-ops-digest.ts)');
+logger.info("[OpsDigest] Manual run requested (scripts/send-ops-digest.ts)");
 
 await sendOpsDigest();

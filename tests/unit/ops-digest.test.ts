@@ -13,11 +13,7 @@
  *     digest shows.
  */
 
-import {
-  buildOpsDigest,
-  sendOpsDigest,
-  type DigestInput,
-} from "@jobs/ops-digest.job.js";
+import { buildOpsDigest, sendOpsDigest, type DigestInput } from "@jobs/ops-digest.job.js";
 
 const quietInput = (overrides: Partial<DigestInput> = {}): DigestInput => ({
   reachable: true,
@@ -50,9 +46,7 @@ describe("buildOpsDigest (spec 041 §13)", () => {
         "Standing conditions",
         "Activity (last 24 h)",
       ]);
-      expect(
-        digest.sections.every((section) => section.status === "clean"),
-      ).toBe(true);
+      expect(digest.sections.every((section) => section.status === "clean")).toBe(true);
     });
 
     it("renders the numbers rather than just counting them", () => {
@@ -83,9 +77,7 @@ describe("buildOpsDigest (spec 041 §13)", () => {
       expect(digest.subject).toContain("Alerts right now");
       expect(digest.subject).not.toContain("all clear");
 
-      const section = digest.sections.find(
-        (entry) => entry.title === "Alerts right now",
-      );
+      const section = digest.sections.find((entry) => entry.title === "Alerts right now");
       expect(section?.status).toBe("findings");
       expect(section?.summary).toBe("1 firing · 0 pending");
       expect(section?.rows[0]?.label).toBe("XPayAmountMismatch [critical]");
@@ -110,9 +102,7 @@ describe("buildOpsDigest (spec 041 §13)", () => {
       expect(digest.hasFindings).toBe(false);
       expect(digest.subject).toContain("all clear");
 
-      const section = digest.sections.find(
-        (entry) => entry.title === "Alerts right now",
-      );
+      const section = digest.sections.find((entry) => entry.title === "Alerts right now");
       expect(section?.status).toBe("clean");
       expect(section?.summary).toBe("0 firing · 1 pending");
       expect(digest.html).toContain("XPayIntentCreateP95Slow");
@@ -126,17 +116,13 @@ describe("buildOpsDigest (spec 041 §13)", () => {
       expect(digest.hasFindings).toBe(true);
       expect(digest.subject).toContain("Standing conditions");
 
-      const section = digest.sections.find(
-        (entry) => entry.title === "Standing conditions",
-      );
+      const section = digest.sections.find((entry) => entry.title === "Standing conditions");
       expect(section?.status).toBe("findings");
       expect(digest.html).toContain("OPEN");
     });
 
     it("a stuck payment or a dead-letter backlog also counts", () => {
-      const stuck = buildOpsDigest(
-        quietInput({ gauges: { breaker: 0, stuck: 4, deadLetter: 0 } }),
-      );
+      const stuck = buildOpsDigest(quietInput({ gauges: { breaker: 0, stuck: 4, deadLetter: 0 } }));
       const deadLetter = buildOpsDigest(
         quietInput({ gauges: { breaker: 0, stuck: 0, deadLetter: 1 } }),
       );
@@ -173,9 +159,7 @@ describe("buildOpsDigest (spec 041 §13)", () => {
     });
 
     it("says the numbers are missing rather than zero", () => {
-      const section = unreachable.sections.find(
-        (entry) => entry.title === "Monitoring",
-      );
+      const section = unreachable.sections.find((entry) => entry.title === "Monitoring");
 
       expect(section?.status).toBe("unreachable");
       expect(section?.summary).toContain("fetch failed");
@@ -184,14 +168,10 @@ describe("buildOpsDigest (spec 041 §13)", () => {
 
     it("marks the unanswerable sections as unreachable, not clean", () => {
       expect(
-        unreachable.sections.find(
-          (entry) => entry.title === "Activity (last 24 h)",
-        )?.status,
+        unreachable.sections.find((entry) => entry.title === "Activity (last 24 h)")?.status,
       ).toBe("unreachable");
       expect(
-        unreachable.sections.find(
-          (entry) => entry.title === "Standing conditions",
-        )?.status,
+        unreachable.sections.find((entry) => entry.title === "Standing conditions")?.status,
       ).toBe("unreachable");
     });
 

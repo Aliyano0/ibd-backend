@@ -117,9 +117,7 @@ const getJson = async <T>(path: string): Promise<T> => {
 
 /** First sample of an instant query, or `null` when the expression has no data. */
 const instantValue = async (expr: string): Promise<number | null> => {
-  const body = await getJson<PromVector>(
-    `/api/v1/query?query=${encodeURIComponent(expr)}`,
-  );
+  const body = await getJson<PromVector>(`/api/v1/query?query=${encodeURIComponent(expr)}`);
   const sample = body.data.result[0];
 
   if (!sample) return null;
@@ -144,8 +142,7 @@ const instantValueOrNull = (expr: string): Promise<number | null> =>
 const errorLine = (error: unknown): string => {
   const described = describeError(error);
   const name = typeof described.name === "string" ? described.name : "Error";
-  const message =
-    typeof described.message === "string" ? described.message : "";
+  const message = typeof described.message === "string" ? described.message : "";
 
   return message ? `${name}: ${message}` : name;
 };
@@ -221,14 +218,13 @@ export const collectDigestInput = async (): Promise<DigestInput> => {
       state: alert.state,
     }));
 
-    const [scrapeUp, breaker, stuck, deadLetter, ...activityValues] =
-      await Promise.all([
-        instantValueOrNull('max(up{job="ibd-backend"})'),
-        instantValueOrNull("max(xpay_breaker_state)"),
-        instantValueOrNull("max(xpay_pending_older_than_2h)"),
-        instantValueOrNull("max(xpay_webhook_dead_letter_backlog)"),
-        ...ACTIVITY_QUERIES.map((query) => instantValueOrNull(query.expr)),
-      ]);
+    const [scrapeUp, breaker, stuck, deadLetter, ...activityValues] = await Promise.all([
+      instantValueOrNull('max(up{job="ibd-backend"})'),
+      instantValueOrNull("max(xpay_breaker_state)"),
+      instantValueOrNull("max(xpay_pending_older_than_2h)"),
+      instantValueOrNull("max(xpay_webhook_dead_letter_backlog)"),
+      ...ACTIVITY_QUERIES.map((query) => instantValueOrNull(query.expr)),
+    ]);
 
     return {
       reachable: true,
@@ -341,8 +337,7 @@ export const buildOpsDigest = (
         : {
             title: "Scrape",
             status: "findings",
-            summary:
-              "NOT being scraped (up = 0) — the numbers below are stale, not zero",
+            summary: "NOT being scraped (up = 0) — the numbers below are stale, not zero",
             rows: [],
           },
   );
@@ -378,11 +373,7 @@ export const buildOpsDigest = (
   sections.push({
     title: "Standing conditions",
     status:
-      conditionRows.length === 0
-        ? "unreachable"
-        : conditionsNeedAttention
-          ? "findings"
-          : "clean",
+      conditionRows.length === 0 ? "unreachable" : conditionsNeedAttention ? "findings" : "clean",
     summary:
       conditionRows.length === 0
         ? "no data from Prometheus"
@@ -412,10 +403,7 @@ export const buildOpsDigest = (
   // "all clear" — an ops digest is only worth reading if silence only ever means good news.
   const attention = sections.filter((entry) => entry.status !== "clean");
   const named = attention.slice(0, 2).map((entry) => entry.title);
-  const extra =
-    attention.length > named.length
-      ? ` +${attention.length - named.length} more`
-      : "";
+  const extra = attention.length > named.length ? ` +${attention.length - named.length} more` : "";
 
   return {
     subject: attention.length
@@ -429,10 +417,7 @@ export const buildOpsDigest = (
 
 // ── Rendering ────────────────────────────────────────────────────────────────────────────
 
-const STATUS_STYLE: Record<
-  DigestSection["status"],
-  { color: string; text: string }
-> = {
+const STATUS_STYLE: Record<DigestSection["status"], { color: string; text: string }> = {
   clean: { color: "#15803d", text: "clean" },
   findings: { color: "#b91c1c", text: "needs a look" },
   unreachable: { color: "#6b7280", text: "no data" },
@@ -462,10 +447,7 @@ const digestLinks = (): {
   prometheus: string;
   alertmanager: string;
 } => {
-  const base = (process.env.OPS_DIGEST_BASE_URL ?? "http://localhost").replace(
-    /\/+$/,
-    "",
-  );
+  const base = (process.env.OPS_DIGEST_BASE_URL ?? "http://localhost").replace(/\/+$/, "");
 
   return {
     dashboard: `${base}:3001/d/xpay-s13`,
@@ -544,9 +526,7 @@ export const sendOpsDigest = async (): Promise<void> => {
   // Re-enabling it is one variable (`OPS_DIGEST_ENABLED=true`) once the stack is hosted again;
   // nothing in this file has to change.
   if (process.env.OPS_DIGEST_ENABLED !== "true") {
-    logger.info(
-      "[OpsDigest] Daily digest not enabled (set OPS_DIGEST_ENABLED=true to send it)",
-    );
+    logger.info("[OpsDigest] Daily digest not enabled (set OPS_DIGEST_ENABLED=true to send it)");
     return;
   }
 
@@ -556,14 +536,10 @@ export const sendOpsDigest = async (): Promise<void> => {
     .filter(Boolean);
   const recipients = configured.length
     ? configured
-    : [process.env.ADMIN_EMAIL].filter((value): value is string =>
-        Boolean(value),
-      );
+    : [process.env.ADMIN_EMAIL].filter((value): value is string => Boolean(value));
 
   if (recipients.length === 0) {
-    logger.error(
-      "[OpsDigest] No recipients configured (OPS_DIGEST_RECIPIENTS / ADMIN_EMAIL)",
-    );
+    logger.error("[OpsDigest] No recipients configured (OPS_DIGEST_RECIPIENTS / ADMIN_EMAIL)");
     return;
   }
 
@@ -572,12 +548,9 @@ export const sendOpsDigest = async (): Promise<void> => {
     const digest = buildOpsDigest(input);
 
     if (!input.reachable) {
-      logger.error(
-        "[OpsDigest] Prometheus did not answer — sending a digest that says so",
-        {
-          reason: input.unreachableReason,
-        },
-      );
+      logger.error("[OpsDigest] Prometheus did not answer — sending a digest that says so", {
+        reason: input.unreachableReason,
+      });
     } else if (digest.hasFindings) {
       logger.error("[OpsDigest] Digest needs a look", {
         sections: digest.sections

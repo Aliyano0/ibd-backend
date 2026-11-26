@@ -1,6 +1,5 @@
 // Extend Express Request type to include user information
-import { Request } from 'express';
-import { UserRole } from './common.types.js';
+import { UserRole } from "./common.types.js";
 
 export interface AuthUser {
   id: string;
@@ -24,6 +23,16 @@ declare global {
        * parser already allocated, so retaining it costs nothing.
        */
       rawBody?: Buffer;
+      /**
+       * Who is calling, set by the internal-signature middleware (spec 051). `visitor`: the storefront acting for a
+       * person, with their signed IP (which also replaces `req.ip`). `service`: the storefront itself, no visitor.
+       * `unsigned`: no valid signature (webhooks, health, OAuth redirects, or any call in `log` mode that failed).
+       * Absent when request signing is off.
+       */
+      callerContext?:
+        | { kind: "visitor"; ip: string; ipHash: string; userAgent: string; requestId: string }
+        | { kind: "service"; requestId: string }
+        | { kind: "unsigned" };
     }
   }
 }

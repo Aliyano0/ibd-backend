@@ -14,14 +14,13 @@
  * failure, so this must not classify it as "skip".
  */
 
-import { jest } from '@jest/globals';
 import {
   dbTestsAvailable,
   isPlaceholderDatabase,
   testDatabaseUrl,
-} from '../helpers/db-availability.js';
+} from "../helpers/db-availability.js";
 
-describe('db-availability (DB-backed suite gating)', () => {
+describe("db-availability (DB-backed suite gating)", () => {
   const originalDatabaseUrl = process.env.DATABASE_URL;
   const originalDirectUrl = process.env.DIRECT_URL;
 
@@ -37,43 +36,40 @@ describe('db-availability (DB-backed suite gating)', () => {
     setUrls(originalDatabaseUrl, originalDirectUrl);
   });
 
-  it('is unavailable when only the setup placeholder is configured', () => {
+  it("is unavailable when only the setup placeholder is configured", () => {
     // What tests/setup.ts injects when there is no database at all.
-    setUrls('postgresql://placeholder:placeholder@localhost:5432/not-configured', undefined);
+    setUrls("postgresql://placeholder:placeholder@localhost:5432/not-configured", undefined);
 
     expect(isPlaceholderDatabase()).toBe(true);
     expect(dbTestsAvailable()).toBe(false);
   });
 
-  it('is unavailable when nothing is configured', () => {
+  it("is unavailable when nothing is configured", () => {
     setUrls(undefined, undefined);
 
-    expect(testDatabaseUrl()).toBe('');
+    expect(testDatabaseUrl()).toBe("");
     expect(dbTestsAvailable()).toBe(false);
   });
 
-  it('runs the suites from DIRECT_URL alone, because database.ts falls back to it', () => {
-    setUrls(
-      undefined,
-      'postgresql://user:pass@ep-xxx.c-2.region.aws.neon.tech/db?sslmode=require',
-    );
+  it("runs the suites from DIRECT_URL alone, because database.ts falls back to it", () => {
+    setUrls(undefined, "postgresql://user:pass@ep-xxx.c-2.region.aws.neon.tech/db?sslmode=require");
 
     expect(dbTestsAvailable()).toBe(true);
   });
 
-  it('prefers DATABASE_URL when both are set', () => {
+  it("prefers DATABASE_URL when both are set", () => {
     setUrls(
-      'postgresql://user:pass@ep-xxx-pooler.c-2.region.aws.neon.tech/db?sslmode=require',
-      'postgresql://user:pass@ep-xxx.c-2.region.aws.neon.tech/db?sslmode=require',
+      "postgresql://user:pass@ep-xxx-pooler.c-2.region.aws.neon.tech/db?sslmode=require",
+      "postgresql://user:pass@ep-xxx.c-2.region.aws.neon.tech/db?sslmode=require",
     );
 
-    expect(testDatabaseUrl()).toContain('-pooler');
+    expect(testDatabaseUrl()).toContain("-pooler");
     expect(dbTestsAvailable()).toBe(true);
   });
 
-  it('treats a real but unreachable URL as available, so a genuine failure stays loud', () => {
+  it("treats a real but unreachable URL as available, so a genuine failure stays loud", () => {
     // Never skip a real URL: skipping would hide a broken database behind green tests.
-    setUrls('postgresql://user:pass@localhost:5432/some_real_db', undefined);
+    setUrls("postgresql://user:pass@localhost:5432/some_real_db", undefined);
 
     expect(isPlaceholderDatabase()).toBe(false);
     expect(dbTestsAvailable()).toBe(true);

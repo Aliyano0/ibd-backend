@@ -1,4 +1,29 @@
+# Build output, dependencies and runtime files
 node_modules
-.env
 dist
 build
+coverage
+logs
+public
+src/generated
+package-lock.json
+*.tsbuildinfo
+
+# Documentation is prose, not code: specs, guides and PRDs keep their own layout.
+*.md
+specs
+spec
+docs
+monitoring
+
+# Data and migrations are generated or hand-reviewed SQL
+prisma/migrations
+*.csv
+*.json
+!package.json
+!tsconfig.json
+
+# Secrets
+.env
+.env.*
+!.env.example

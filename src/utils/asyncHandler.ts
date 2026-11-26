@@ -1,4 +1,4 @@
-import type { Request, Response, NextFunction, RequestHandler } from 'express';
+import type { Request, Response, NextFunction, RequestHandler } from "express";
 
 /**
  * Async handler wrapper to catch errors in async route handlers

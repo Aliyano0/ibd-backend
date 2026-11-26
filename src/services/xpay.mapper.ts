@@ -12,8 +12,8 @@
  * payment failed when money actually moved — or worse, regressing a paid order.
  */
 
-import { XPAY_PI_STATUS } from '@services/xpay.constants.js';
-import type { InternalPaymentStatus } from '@services/payment.state-machine.js';
+import { XPAY_PI_STATUS } from "@services/xpay.constants.js";
+import type { InternalPaymentStatus } from "@services/payment.state-machine.js";
 
 export interface XPayOutcomeMapping {
   /** XPay's value, verbatim — persisted as-is for diagnosis */
@@ -37,16 +37,16 @@ export interface XPayOutcomeMapping {
  * the full enum.
  */
 const FAILURE_MARKERS = [
-  'fail',
-  'declin',
-  'cancel',
-  'expire',
-  'timeout',
-  'timedout',
-  'timed_out',
-  'abort',
-  'reject',
-  'error',
+  "fail",
+  "declin",
+  "cancel",
+  "expire",
+  "timeout",
+  "timedout",
+  "timed_out",
+  "abort",
+  "reject",
+  "error",
 ];
 
 const base = (providerStatus: string): XPayOutcomeMapping => ({
@@ -69,33 +69,33 @@ const base = (providerStatus: string): XPayOutcomeMapping => ({
  * (the A1 guard rejects that transition regardless).
  */
 export const mapPiStatus = (providerStatus: string | null | undefined): XPayOutcomeMapping => {
-  const status = (providerStatus ?? '').trim();
+  const status = (providerStatus ?? "").trim();
   const lower = status.toLowerCase();
   const outcome = base(status);
 
   if (status === XPAY_PI_STATUS.SUCCEEDED) {
-    return { ...outcome, internalStatus: 'PAID', terminal: true };
+    return { ...outcome, internalStatus: "PAID", terminal: true };
   }
 
   if (status === XPAY_PI_STATUS.REQUIRES_ACTION) {
     // The customer has a 3-D Secure / wallet prompt on screen. Retryable in the
     // sense that the same intent may still complete, but we MUST NOT create a
     // second one while this is unresolved.
-    return { ...outcome, internalStatus: 'PENDING', customerActionRequired: true };
+    return { ...outcome, internalStatus: "PENDING", customerActionRequired: true };
   }
 
   if (status === XPAY_PI_STATUS.REQUIRES_PAYMENT_METHOD) {
-    return { ...outcome, internalStatus: 'PENDING', retryable: true };
+    return { ...outcome, internalStatus: "PENDING", retryable: true };
   }
 
   if (status === XPAY_PI_STATUS.REQUIRES_CAPTURE) {
     // We never request manual capture (auto-capture suits retail checkout), so
     // this indicates someone changed the account configuration.
-    return { ...outcome, internalStatus: 'PENDING' };
+    return { ...outcome, internalStatus: "PENDING" };
   }
 
   if (FAILURE_MARKERS.some((marker) => lower.includes(marker))) {
-    return { ...outcome, internalStatus: 'FAILED', terminal: true, retryable: true };
+    return { ...outcome, internalStatus: "FAILED", terminal: true, retryable: true };
   }
 
   // Unknown provider status: apply nothing, and let the caller alert.
@@ -128,17 +128,17 @@ export const isSucceeded = (providerStatus: string | null | undefined): boolean 
  * `pi_status: succeeded`, so a transaction verdict may **never** promote a payment).
  */
 export const XPAY_TRANSACTION_STATUS = {
-  CAPTURED: 'CAPTURED',
-  FAILED: 'FAILED',
-  CANCELLED: 'CANCELLED',
-  CANCELED: 'CANCELED',
-  DECLINED: 'DECLINED',
-  EXPIRED: 'EXPIRED',
-  TIMED_OUT: 'TIMED_OUT',
-  TIMEOUT: 'TIMEOUT',
-  ERROR: 'ERROR',
-  REJECTED: 'REJECTED',
-  AUTHENTICATION_FAILED: 'AUTHENTICATION_FAILED',
+  CAPTURED: "CAPTURED",
+  FAILED: "FAILED",
+  CANCELLED: "CANCELLED",
+  CANCELED: "CANCELED",
+  DECLINED: "DECLINED",
+  EXPIRED: "EXPIRED",
+  TIMED_OUT: "TIMED_OUT",
+  TIMEOUT: "TIMEOUT",
+  ERROR: "ERROR",
+  REJECTED: "REJECTED",
+  AUTHENTICATION_FAILED: "AUTHENTICATION_FAILED",
 } as const;
 
 /**
@@ -165,12 +165,12 @@ export const XPAY_TRANSACTION_FAILURE_STATUSES: readonly string[] = [
 export const normaliseTransactionStatus = (
   transactionStatus: string | null | undefined,
 ): string | null => {
-  const value = (transactionStatus ?? '').trim();
-  return value === '' ? null : value.toUpperCase();
+  const value = (transactionStatus ?? "").trim();
+  return value === "" ? null : value.toUpperCase();
 };
 
 export const isTransactionFailure = (transactionStatus: string | null | undefined): boolean =>
-  XPAY_TRANSACTION_FAILURE_STATUSES.includes(normaliseTransactionStatus(transactionStatus) ?? '');
+  XPAY_TRANSACTION_FAILURE_STATUSES.includes(normaliseTransactionStatus(transactionStatus) ?? "");
 
 /**
  * PI statuses on which a transaction-level failure may decide the outcome.
@@ -182,7 +182,7 @@ export const isTransactionFailure = (transactionStatus: string | null | undefine
  * charge — the conservative outcome for a payload that disagrees with itself.
  */
 const TXN_FAILURE_DECISIVE_PI_STATUSES: readonly string[] = [
-  '',
+  "",
   XPAY_PI_STATUS.REQUIRES_PAYMENT_METHOD,
   XPAY_PI_STATUS.REQUIRES_ACTION,
 ];
@@ -198,7 +198,7 @@ export interface XPayIntentVerdict extends XPayOutcomeMapping {
   /** The transaction verdict, verbatim — `null` when the provider sent none */
   transactionStatus: string | null;
   /** Which signal decided `internalStatus` — named so a log line can say why */
-  source: 'pi_status' | 'transaction_details' | 'none';
+  source: "pi_status" | "transaction_details" | "none";
   /**
    * The PI status was one we do not recognise, and the transaction verdict carried
    * the decision. Distinguishes "the failure is ours to alert on because XPay's
@@ -233,7 +233,7 @@ export const deriveIntentVerdict = (signals: XPayIntentSignals = {}): XPayIntent
 
   const from = (
     mapping: XPayOutcomeMapping,
-    source: XPayIntentVerdict['source'],
+    source: XPayIntentVerdict["source"],
   ): XPayIntentVerdict => ({
     ...mapping,
     transactionStatus,
@@ -241,9 +241,9 @@ export const deriveIntentVerdict = (signals: XPayIntentSignals = {}): XPayIntent
     unrecognisedPiStatus: pi.unrecognised,
   });
 
-  if (pi.internalStatus === 'PAID') return from(pi, 'pi_status');
+  if (pi.internalStatus === "PAID") return from(pi, "pi_status");
 
-  const piStatus = (signals.piStatus ?? '').trim();
+  const piStatus = (signals.piStatus ?? "").trim();
   if (
     isTransactionFailure(transactionStatus) &&
     TXN_FAILURE_DECISIVE_PI_STATUSES.includes(piStatus)
@@ -253,7 +253,7 @@ export const deriveIntentVerdict = (signals: XPayIntentSignals = {}): XPayIntent
         // The PI status is still reported verbatim (it is what we mirror for
         // diagnosis), but the verdict — and therefore our state — is the failure.
         ...base(pi.providerStatus),
-        internalStatus: 'FAILED',
+        internalStatus: "FAILED",
         terminal: true,
         retryable: true,
         // **Not** unrecognised: `unrecognised` means "we could not read the provider's
@@ -266,11 +266,11 @@ export const deriveIntentVerdict = (signals: XPayIntentSignals = {}): XPayIntent
         // vocabulary-moved signal for the D1 rate.
         unrecognised: false,
       },
-      'transaction_details',
+      "transaction_details",
     );
   }
 
-  return from(pi, pi.unrecognised ? 'none' : 'pi_status');
+  return from(pi, pi.unrecognised ? "none" : "pi_status");
 };
 
 // ── §6.15 — the customer-facing failure code ─────────────────────────────────
@@ -286,7 +286,7 @@ export const deriveIntentVerdict = (signals: XPayIntentSignals = {}): XPayIntent
  */
 export const XPAY_FAILURE_CODE = {
   /** Issuer declined (funds, card restrictions, risk) */
-  DECLINED: 'DECLINED',
+  DECLINED: "DECLINED",
   /**
    * JazzCash rejected the payment because the wallet details do not match.
    *
@@ -296,23 +296,23 @@ export const XPAY_FAILURE_CODE = {
    * therefore the one JazzCash failure where "try again" is useless advice without
    * also saying *what to check*.
    */
-  JAZZCASH_DETAILS_MISMATCH: 'JAZZCASH_DETAILS_MISMATCH',
+  JAZZCASH_DETAILS_MISMATCH: "JAZZCASH_DETAILS_MISMATCH",
   /** JazzCash failed for any other reason */
-  JAZZCASH_FAILED: 'JAZZCASH_FAILED',
+  JAZZCASH_FAILED: "JAZZCASH_FAILED",
   /** 3-D Secure / wallet OTP challenge failed */
-  AUTH_FAILED: 'AUTH_FAILED',
+  AUTH_FAILED: "AUTH_FAILED",
   /** The attempt expired or was abandoned at the provider */
-  TIMED_OUT: 'TIMED_OUT',
+  TIMED_OUT: "TIMED_OUT",
   /** Provider reports a different amount than we sent (§2.3/X2) */
-  AMOUNT_MISMATCH: 'AMOUNT_MISMATCH',
+  AMOUNT_MISMATCH: "AMOUNT_MISMATCH",
   /** Anything else: definitively failed, no actionable detail */
-  PAYMENT_FAILED: 'PAYMENT_FAILED',
+  PAYMENT_FAILED: "PAYMENT_FAILED",
 } as const;
 
 export type XPayFailureCode = (typeof XPAY_FAILURE_CODE)[keyof typeof XPAY_FAILURE_CODE];
 
 /** JazzCash's bank code for "wallet details do not match" (live, 2026-09-29). */
-const JAZZCASH_DETAILS_MISMATCH_BANK_CODE = '156';
+const JAZZCASH_DETAILS_MISMATCH_BANK_CODE = "156";
 
 export interface XPayFailureSignals extends XPayIntentSignals {
   /** `transaction_details.gateway` — e.g. `jazzcash-wallet`, `bank-alfalah` */
@@ -346,9 +346,9 @@ export interface XPayFailureClassification {
 }
 
 const isJazzCash = (signals: XPayFailureSignals): boolean => {
-  const gateway = (signals.gateway ?? '').toLowerCase();
-  const methodType = (signals.notificationMethodType ?? '').toLowerCase();
-  return gateway.includes('jazzcash') || methodType.includes('jazzcash');
+  const gateway = (signals.gateway ?? "").toLowerCase();
+  const methodType = (signals.notificationMethodType ?? "").toLowerCase();
+  return gateway.includes("jazzcash") || methodType.includes("jazzcash");
 };
 
 /**
@@ -362,16 +362,16 @@ const isJazzCash = (signals: XPayFailureSignals): boolean => {
 export const classifyProviderFailure = (
   signals: XPayFailureSignals = {},
 ): XPayFailureClassification => {
-  const bankCode = (signals.statusCodeFromBank ?? '').trim();
-  const bankResponse = (signals.responseFromBank ?? '').toLowerCase();
-  const transactionStatus = normaliseTransactionStatus(signals.transactionStatus) ?? '';
-  const piStatus = (signals.piStatus ?? '').trim().toLowerCase();
+  const bankCode = (signals.statusCodeFromBank ?? "").trim();
+  const bankResponse = (signals.responseFromBank ?? "").toLowerCase();
+  const transactionStatus = normaliseTransactionStatus(signals.transactionStatus) ?? "";
+  const piStatus = (signals.piStatus ?? "").trim().toLowerCase();
   const haystack = `${transactionStatus.toLowerCase()} ${piStatus} ${bankResponse}`;
 
   const detailsMismatch =
     bankCode === JAZZCASH_DETAILS_MISMATCH_BANK_CODE ||
-    bankResponse.includes('cnic') ||
-    bankResponse.includes('mobile number');
+    bankResponse.includes("cnic") ||
+    bankResponse.includes("mobile number");
 
   let code: XPayFailureCode;
   if (isJazzCash(signals) && detailsMismatch) {
@@ -386,22 +386,26 @@ export const classifyProviderFailure = (
     transactionStatus === XPAY_TRANSACTION_STATUS.CANCELED
   ) {
     code = XPAY_FAILURE_CODE.TIMED_OUT;
-  } else if (haystack.includes('declin') || bankCode === '05' || bankCode === '51') {
+  } else if (haystack.includes("declin") || bankCode === "05" || bankCode === "51") {
     code = XPAY_FAILURE_CODE.DECLINED;
-  } else if (haystack.includes('3ds') || haystack.includes('3-d') || haystack.includes('authentic')) {
+  } else if (
+    haystack.includes("3ds") ||
+    haystack.includes("3-d") ||
+    haystack.includes("authentic")
+  ) {
     code = XPAY_FAILURE_CODE.AUTH_FAILED;
   } else {
     code = XPAY_FAILURE_CODE.PAYMENT_FAILED;
   }
 
   const detail = [
-    `pi=${(signals.piStatus ?? '').trim() || 'none'}`,
-    `txn=${transactionStatus || 'none'}`,
+    `pi=${(signals.piStatus ?? "").trim() || "none"}`,
+    `txn=${transactionStatus || "none"}`,
     signals.gateway ? `gateway=${signals.gateway}` : null,
     bankCode ? `bank=${bankCode}` : null,
   ]
     .filter(Boolean)
-    .join(' ');
+    .join(" ");
 
   return { code, detail };
 };

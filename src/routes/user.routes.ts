@@ -1,7 +1,7 @@
-import { Router } from 'express';
-import * as userController from '@controllers/user.controller.js';
-import { authenticate } from '@middleware/auth.middleware.js';
-import { validateBody } from '@middleware/validate.middleware.js';
+import { Router } from "express";
+import * as userController from "@controllers/user.controller.js";
+import { authenticate } from "@middleware/auth.middleware.js";
+import { validateBody } from "@middleware/validate.middleware.js";
 import {
   updateProfileSchema,
   updatePasswordSchema,
@@ -9,7 +9,7 @@ import {
   updateAddressSchema,
   addWishlistItemSchema,
   mergeWishlistSchema,
-} from '@validators/user.validator.js';
+} from "@validators/user.validator.js";
 
 const router = Router();
 
@@ -18,22 +18,22 @@ const router = Router();
 // ============================================
 
 // Get user profile
-router.get('/profile', authenticate, userController.getUserProfile);
+router.get("/profile", authenticate, userController.getUserProfile);
 
 // Update user profile
 router.put(
-  '/profile',
+  "/profile",
   authenticate,
   validateBody(updateProfileSchema),
-  userController.updateUserProfile
+  userController.updateUserProfile,
 );
 
 // Change password
 router.put(
-  '/password',
+  "/password",
   authenticate,
   validateBody(updatePasswordSchema),
-  userController.updatePassword
+  userController.updatePassword,
 );
 
 // ============================================
@@ -44,66 +44,66 @@ router.put(
 // Returns 200 with `data: null` when there is no active draft (not 204 — the
 // frontend's apiClient throws INVALID_RESPONSE on an empty body). Side-effect-free:
 // never rotates the resume token.
-router.get('/me/draft', authenticate, userController.getMyDraft);
+router.get("/me/draft", authenticate, userController.getMyDraft);
 
 // Mint a fresh resume token (rotates the stored hash) for /checkout?resume=…
-router.post('/me/draft/resume', authenticate, userController.resumeMyDraft);
+router.post("/me/draft/resume", authenticate, userController.resumeMyDraft);
 
 // Discard the active draft.
-router.delete('/me/draft', authenticate, userController.discardMyDraft);
+router.delete("/me/draft", authenticate, userController.discardMyDraft);
 
 // ============================================
 // ADDRESS ROUTES (All require authentication)
 // ============================================
 
 // Get all user addresses
-router.get('/addresses', authenticate, userController.getUserAddresses);
+router.get("/addresses", authenticate, userController.getUserAddresses);
 
 // Get single address
-router.get('/addresses/:addressId', authenticate, userController.getAddressById);
+router.get("/addresses/:addressId", authenticate, userController.getAddressById);
 
 // Create new address
 router.post(
-  '/addresses',
+  "/addresses",
   authenticate,
   validateBody(createAddressSchema),
-  userController.createAddress
+  userController.createAddress,
 );
 
 // Update address
 router.put(
-  '/addresses/:addressId',
+  "/addresses/:addressId",
   authenticate,
   validateBody(updateAddressSchema),
-  userController.updateAddress
+  userController.updateAddress,
 );
 
 // Delete address
-router.delete('/addresses/:addressId', authenticate, userController.deleteAddress);
+router.delete("/addresses/:addressId", authenticate, userController.deleteAddress);
 
 // ============================================
 // WISHLIST ROUTES (Spec 040 §4) — all require authentication
 // ============================================
 // Guests keep their wishlist in localStorage and never reach these endpoints.
 
-router.get('/me/wishlist', authenticate, userController.getWishlist);
+router.get("/me/wishlist", authenticate, userController.getWishlist);
 
 // Idempotent add — re-adding an existing product succeeds (toggle-friendly)
 router.post(
-  '/me/wishlist',
+  "/me/wishlist",
   authenticate,
   validateBody(addWishlistItemSchema),
-  userController.addWishlistItem
+  userController.addWishlistItem,
 );
 
 // One-time local → server merge on login; skips unknown/inactive products
 router.post(
-  '/me/wishlist/merge',
+  "/me/wishlist/merge",
   authenticate,
   validateBody(mergeWishlistSchema),
-  userController.mergeWishlist
+  userController.mergeWishlist,
 );
 
-router.delete('/me/wishlist/:productId', authenticate, userController.removeWishlistItem);
+router.delete("/me/wishlist/:productId", authenticate, userController.removeWishlistItem);
 
 export default router;

@@ -1,12 +1,12 @@
-import { prisma } from '@config/database.js';
-import { BadRequestError, NotFoundError, ForbiddenError } from '@utils/errors.js';
-import type { Prisma } from '@prisma/client';
+import { prisma } from "@config/database.js";
+import { BadRequestError, NotFoundError, ForbiddenError } from "@utils/errors.js";
+import type { Prisma } from "@prisma/client";
 import type {
   CreateReviewData,
   UpdateReviewData,
   ApproveReviewData,
   ReviewQueryData,
-} from '@validators/review.validator.js';
+} from "@validators/review.validator.js";
 
 // ============================================
 // REVIEW SERVICES
@@ -22,7 +22,7 @@ export const createReview = async (userId: string, data: CreateReviewData) => {
   });
 
   if (!product) {
-    throw new NotFoundError('Product not found');
+    throw new NotFoundError("Product not found");
   }
 
   // Check if user already reviewed this product
@@ -34,7 +34,7 @@ export const createReview = async (userId: string, data: CreateReviewData) => {
   });
 
   if (existingReview) {
-    throw new BadRequestError('You have already reviewed this product');
+    throw new BadRequestError("You have already reviewed this product");
   }
 
   // Check if this is a verified purchase
@@ -43,7 +43,7 @@ export const createReview = async (userId: string, data: CreateReviewData) => {
       productId: data.productId,
       order: {
         userId,
-        status: 'DELIVERED',
+        status: "DELIVERED",
       },
     },
   });
@@ -80,7 +80,15 @@ export const createReview = async (userId: string, data: CreateReviewData) => {
  * Get reviews for a product
  */
 export const getProductReviews = async (productId: string, query: ReviewQueryData) => {
-  const { page = 1, limit = 10, rating, isApproved, isVerifiedPurchase, sortBy = 'createdAt', sortOrder = 'desc' } = query;
+  const {
+    page = 1,
+    limit = 10,
+    rating,
+    isApproved,
+    isVerifiedPurchase,
+    sortBy = "createdAt",
+    sortOrder = "desc",
+  } = query;
   const pageNum = Number(page);
   const limitNum = Number(limit);
   const skip = (pageNum - 1) * limitNum;
@@ -135,7 +143,7 @@ export const getProductReviews = async (productId: string, query: ReviewQueryDat
  * Get user's reviews
  */
 export const getUserReviews = async (userId: string, query: ReviewQueryData) => {
-  const { page = 1, limit = 10, sortBy = 'createdAt', sortOrder = 'desc' } = query;
+  const { page = 1, limit = 10, sortBy = "createdAt", sortOrder = "desc" } = query;
   const pageNum = Number(page);
   const limitNum = Number(limit);
   const skip = (pageNum - 1) * limitNum;
@@ -153,7 +161,7 @@ export const getUserReviews = async (userId: string, query: ReviewQueryData) => 
             slug: true,
             images: {
               take: 1,
-              orderBy: { displayOrder: 'asc' },
+              orderBy: { displayOrder: "asc" },
             },
           },
         },
@@ -200,12 +208,12 @@ export const getReviewById = async (reviewId: string, userId?: string, isAdmin =
   });
 
   if (!review) {
-    throw new NotFoundError('Review not found');
+    throw new NotFoundError("Review not found");
   }
 
   // Check authorization (users can only view their own reviews if not approved)
   if (!isAdmin && !review.isApproved && review.userId !== userId) {
-    throw new ForbiddenError('You do not have permission to view this review');
+    throw new ForbiddenError("You do not have permission to view this review");
   }
 
   return review;
@@ -220,12 +228,12 @@ export const updateReview = async (reviewId: string, userId: string, data: Updat
   });
 
   if (!review) {
-    throw new NotFoundError('Review not found');
+    throw new NotFoundError("Review not found");
   }
 
   // Check authorization
   if (review.userId !== userId) {
-    throw new ForbiddenError('You do not have permission to update this review');
+    throw new ForbiddenError("You do not have permission to update this review");
   }
 
   // Build update data with only defined fields
@@ -264,12 +272,12 @@ export const deleteReview = async (reviewId: string, userId: string, isAdmin = f
   });
 
   if (!review) {
-    throw new NotFoundError('Review not found');
+    throw new NotFoundError("Review not found");
   }
 
   // Check authorization
   if (!isAdmin && review.userId !== userId) {
-    throw new ForbiddenError('You do not have permission to delete this review');
+    throw new ForbiddenError("You do not have permission to delete this review");
   }
 
   await prisma.review.delete({
@@ -279,7 +287,7 @@ export const deleteReview = async (reviewId: string, userId: string, isAdmin = f
   // Update product rating
   await updateProductRating(review.productId);
 
-  return { message: 'Review deleted successfully' };
+  return { message: "Review deleted successfully" };
 };
 
 /**
@@ -291,7 +299,7 @@ export const approveReview = async (reviewId: string, data: ApproveReviewData) =
   });
 
   if (!review) {
-    throw new NotFoundError('Review not found');
+    throw new NotFoundError("Review not found");
   }
 
   const updatedReview = await prisma.review.update({

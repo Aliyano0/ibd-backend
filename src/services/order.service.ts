@@ -1,10 +1,6 @@
 import { prisma } from "@config/database.js";
 import { restockOrderItems } from "@services/order-stock.service.js";
-import {
-  BadRequestError,
-  NotFoundError,
-  ForbiddenError,
-} from "@utils/errors.js";
+import { BadRequestError, NotFoundError, ForbiddenError } from "@utils/errors.js";
 import type { Prisma } from "@prisma/client";
 import type {
   CreateOrderData,
@@ -23,7 +19,13 @@ import { buildOrderReceiptData } from "./order-email.service.js";
 import logger from "@utils/logger.js";
 import { generateUniqueDisplayNumber, normalizeDisplayNumber } from "@utils/order-number.js";
 import { cleanGiftMessage, WRAP_TODO_ORDER_STATUSES, wrapTodoItemWhere } from "@utils/gift-wrap.js";
-import { assertGiftWrapAllowed, emailGiftWrap, feeForLine, getGiftWrapContext, isWrapStillAllowed } from "@services/gift-wrap.service.js";
+import {
+  assertGiftWrapAllowed,
+  emailGiftWrap,
+  feeForLine,
+  getGiftWrapContext,
+  isWrapStillAllowed,
+} from "@services/gift-wrap.service.js";
 import { cloudinary } from "@config/cloudinary.js";
 import { verifyReceiptToken } from "./receipt-token.service.js";
 import { markXPayWork } from "@utils/xpay-work.js";
@@ -65,7 +67,8 @@ const ORDER_PAYMENT_SELECT: Prisma.PaymentSelect = {
  * Addresses are stored as a JSON *string* by `createOrder`, but a row written some other way (fixtures, scripts)
  * can hold a JSON object. Accept both, so one such row cannot make an entire order list answer 500.
  */
-const parseAddress = (value: unknown): unknown => (typeof value === "string" ? JSON.parse(value) : value);
+const parseAddress = (value: unknown): unknown =>
+  typeof value === "string" ? JSON.parse(value) : value;
 
 export const createOrder = async (data: CreateOrderData, userId?: string) => {
   const isGuest = !userId;
@@ -76,13 +79,11 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
       throw new BadRequestError("Cart items are required for guest orders");
     }
     if (!data.guestEmail || !data.guestPhone || !data.guestFullName) {
-      throw new BadRequestError(
-        "Guest contact information (email, phone, full name) is required",
-      );
+      throw new BadRequestError("Guest contact information (email, phone, full name) is required");
     }
   }
 
-  let orderItems: Array<{
+  const orderItems: Array<{
     productId: string;
     variantId: string | null;
     quantity: number;
@@ -124,9 +125,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
         });
 
         if (!variant || !variant.isActive) {
-          throw new BadRequestError(
-            `Variant for ${product.name} is not available`,
-          );
+          throw new BadRequestError(`Variant for ${product.name} is not available`);
         }
 
         if (variant.stockQuantity < item.quantity) {
@@ -142,7 +141,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
             typeof variant.attributes === "string"
               ? JSON.parse(variant.attributes)
               : variant.attributes;
-        } catch (e) {
+        } catch {
           variantAttributes = null;
         }
       } else {
@@ -200,9 +199,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
     for (const item of cart.items) {
       // Check if product is active
       if (!item.product.isActive) {
-        throw new BadRequestError(
-          `Product "${item.product.name}" is no longer available`,
-        );
+        throw new BadRequestError(`Product "${item.product.name}" is no longer available`);
       }
 
       // Get variant if variantId exists
@@ -219,9 +216,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
           throw new NotFoundError("Product variant not found");
         }
         if (!variant.isActive) {
-          throw new BadRequestError(
-            `Variant "${variant.name}" is no longer available`,
-          );
+          throw new BadRequestError(`Variant "${variant.name}" is no longer available`);
         }
         if (variant.stockQuantity < item.quantity) {
           throw new BadRequestError(
@@ -236,7 +231,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
             typeof variant.attributes === "string"
               ? JSON.parse(variant.attributes)
               : variant.attributes;
-        } catch (e) {
+        } catch {
           variantAttributes = null;
         }
       } else {
@@ -275,25 +270,17 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
 
   // Use billing address same as shipping if specified
   const billingAddress =
-    data.sameAsShipping || !data.billingAddress
-      ? data.shippingAddress
-      : data.billingAddress;
+    data.sameAsShipping || !data.billingAddress ? data.shippingAddress : data.billingAddress;
 
   // Validate and calculate discount from promo code
   let discountAmount = 0;
   let promoCodeId: string | null = null;
 
   if (data.promoCode) {
-    const promoValidation = await validatePromoCode(
-      data.promoCode,
-      subtotal,
-      userId,
-    );
+    const promoValidation = await validatePromoCode(data.promoCode, subtotal, userId);
 
     if (!promoValidation.valid) {
-      throw new BadRequestError(
-        promoValidation.message || "Invalid promo code",
-      );
+      throw new BadRequestError(promoValidation.message || "Invalid promo code");
     }
 
     discountAmount = promoValidation.discountAmount || 0;
@@ -321,9 +308,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
     }
 
     if (!shippingMethod.isActive) {
-      throw new BadRequestError(
-        "Selected shipping method is no longer available",
-      );
+      throw new BadRequestError("Selected shipping method is no longer available");
     }
 
     // Conditional pricing — must mirror the frontend (useShippingMethods hook):
@@ -337,9 +322,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
         ? Number(shippingMethod.freeShippingThreshold)
         : null;
     const conditionalCost =
-      shippingMethod.conditionalCost != null
-        ? Number(shippingMethod.conditionalCost)
-        : null;
+      shippingMethod.conditionalCost != null ? Number(shippingMethod.conditionalCost) : null;
     const baseCost = Number(shippingMethod.baseCost);
 
     if (threshold !== null) {
@@ -378,9 +361,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
       logger.warn("Receipt asset missing at order creation", {
         receiptPublicId,
       });
-      throw new BadRequestError(
-        "Receipt token invalid or expired — please re-upload your receipt",
-      );
+      throw new BadRequestError("Receipt token invalid or expired — please re-upload your receipt");
     }
   }
 
@@ -404,9 +385,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
         userId,
       });
 
-      throw new BadRequestError(
-        "Price mismatch detected. Please refresh your cart and try again.",
-      );
+      throw new BadRequestError("Price mismatch detected. Please refresh your cart and try again.");
     }
   }
 
@@ -422,9 +401,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
       });
 
       if (existingUser) {
-        throw new BadRequestError(
-          "Email already registered. Please login instead.",
-        );
+        throw new BadRequestError("Email already registered. Please login instead.");
       }
 
       // Hash password
@@ -448,10 +425,13 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
 
     // Short customer-facing number "IBD-QK418" (spec 046). Drawn here, before the insert, because a unique-violation
     // inside a Postgres transaction would abort it; the unique index still guarantees no two orders share a code.
-    const { code: displayNumber, attempts: displayNumberAttempts } = await generateUniqueDisplayNumber(tx);
+    const { code: displayNumber, attempts: displayNumberAttempts } =
+      await generateUniqueDisplayNumber(tx);
     if (displayNumberAttempts > 5) {
       // Needing many draws means the code space is filling up — time to lengthen the code (spec 046 §3).
-      logger.warn('[OrderNumber] Many collisions drawing an order number', { attempts: displayNumberAttempts });
+      logger.warn("[OrderNumber] Many collisions drawing an order number", {
+        attempts: displayNumberAttempts,
+      });
     }
 
     // Create order - COD orders are auto-confirmed, others pending
@@ -459,10 +439,8 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
       data: {
         displayNumber,
         userId: newUserId ?? null,
-        guestEmail:
-          isGuest && !data.createAccount ? (data.guestEmail ?? null) : null,
-        guestPhone:
-          isGuest && !data.createAccount ? (data.guestPhone ?? null) : null,
+        guestEmail: isGuest && !data.createAccount ? (data.guestEmail ?? null) : null,
+        guestPhone: isGuest && !data.createAccount ? (data.guestPhone ?? null) : null,
         status: data.paymentMethod === "COD" ? "CONFIRMED" : "PENDING",
         paymentMethod: data.paymentMethod,
         paymentStatus: "PENDING",
@@ -639,7 +617,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
         where: { OR: draftIdentities },
       });
       if (cleared.count > 0) {
-        logger.info('[DraftOrder] Draft cleared after order placement', {
+        logger.info("[DraftOrder] Draft cleared after order placement", {
           orderId: newOrder.id,
           draftsCleared: cleared.count,
         });
@@ -662,31 +640,24 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
         where: { orderId: order.id },
         data: { receiptPublicId: finalPublicId },
       });
-    } catch (renameError) {
+    } catch {
       // Retry once — if it still fails the receipt stays in tmp/ but remains
       // attached to the order (cleanup cross-checks Payment before deleting)
       try {
-        await cloudinary.uploader.rename(
-          receiptPublicId,
-          `payment-receipts/${order.id}/receipt`,
-          {
-            type: "authenticated",
-            invalidate: true,
-          },
-        );
+        await cloudinary.uploader.rename(receiptPublicId, `payment-receipts/${order.id}/receipt`, {
+          type: "authenticated",
+          invalidate: true,
+        });
         await prisma.payment.update({
           where: { orderId: order.id },
           data: { receiptPublicId: `payment-receipts/${order.id}/receipt` },
         });
       } catch (retryError) {
-        logger.error(
-          "Receipt rename failed after retry — receipt remains in tmp/",
-          {
-            orderId: order.id,
-            receiptPublicId,
-            error: retryError,
-          },
-        );
+        logger.error("Receipt rename failed after retry — receipt remains in tmp/", {
+          orderId: order.id,
+          receiptPublicId,
+          error: retryError,
+        });
       }
     }
 
@@ -724,10 +695,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
         orderId: order.id,
       });
     } catch (emailError) {
-      logger.error(
-        `Failed to send bank transfer emails for order ${order.id}:`,
-        emailError,
-      );
+      logger.error(`Failed to send bank transfer emails for order ${order.id}:`, emailError);
     }
   }
 
@@ -753,19 +721,14 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
 
       // Send customer confirmation email
       await sendOrderReceiptEmail(customerEmail, orderEmailData);
-      logger.info(
-        `Order confirmation email sent to customer for order ${order.id}`,
-      );
+      logger.info(`Order confirmation email sent to customer for order ${order.id}`);
 
       // Send admin notification email
       await sendAdminOrderNotification(orderEmailData);
       logger.info(`Admin notification email sent for order ${order.id}`);
     } catch (emailError) {
       // Log email error but don't fail the order creation
-      logger.error(
-        `Failed to send order emails for order ${order.id}:`,
-        emailError,
-      );
+      logger.error(`Failed to send order emails for order ${order.id}:`, emailError);
     }
   }
 
@@ -781,13 +744,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
  * Get user's orders
  */
 export const getUserOrders = async (userId: string, query: OrderQueryData) => {
-  const {
-    page = 1,
-    limit = 10,
-    status,
-    sortBy = "createdAt",
-    sortOrder = "desc",
-  } = query;
+  const { page = 1, limit = 10, status, sortBy = "createdAt", sortOrder = "desc" } = query;
   const pageNum = Number(page);
   const limitNum = Number(limit);
   const skip = (pageNum - 1) * limitNum;
@@ -954,11 +911,7 @@ export const getAllOrders = async (query: OrderQueryData) => {
 /**
  * Get order by ID
  */
-export const getOrderById = async (
-  orderId: string,
-  userId?: string,
-  isAdmin = false,
-) => {
+export const getOrderById = async (orderId: string, userId?: string, isAdmin = false) => {
   const order = await prisma.order.findUnique({
     where: { id: orderId },
     include: {
@@ -1010,10 +963,7 @@ export const getOrderById = async (
 /**
  * Update order status (admin only)
  */
-export const updateOrderStatus = async (
-  orderId: string,
-  data: UpdateOrderStatusData,
-) => {
+export const updateOrderStatus = async (orderId: string, data: UpdateOrderStatusData) => {
   const order = await prisma.order.findUnique({
     where: { id: orderId },
   });
@@ -1029,13 +979,9 @@ export const updateOrderStatus = async (
 
   if (
     statusChanging &&
-    (order.status === "DELIVERED" ||
-      order.status === "CANCELLED" ||
-      order.status === "REFUNDED")
+    (order.status === "DELIVERED" || order.status === "CANCELLED" || order.status === "REFUNDED")
   ) {
-    throw new BadRequestError(
-      `Cannot update order with status ${order.status}`,
-    );
+    throw new BadRequestError(`Cannot update order with status ${order.status}`);
   }
 
   // Prepare update data
@@ -1062,8 +1008,7 @@ export const updateOrderStatus = async (
    * rollback followed by re-delivery, or repeat saves on an already-delivered
    * order, never re-sends.
    */
-  const isFirstDelivery =
-    statusChanging && data.status === "DELIVERED" && !order.deliveredAt;
+  const isFirstDelivery = statusChanging && data.status === "DELIVERED" && !order.deliveredAt;
 
   const updatedOrder = await prisma.order.update({
     where: { id: orderId },
@@ -1097,10 +1042,8 @@ export const updateOrderStatus = async (
     const shippingAddr = JSON.parse(updatedOrder.shippingAddress as string) as {
       fullName?: string;
     };
-    const customerEmail =
-      updatedOrder.user?.email || updatedOrder.guestEmail || null;
-    const customerName =
-      updatedOrder.user?.fullName || shippingAddr.fullName || "Customer";
+    const customerEmail = updatedOrder.user?.email || updatedOrder.guestEmail || null;
+    const customerName = updatedOrder.user?.fullName || shippingAddr.fullName || "Customer";
 
     if (customerEmail) {
       try {
@@ -1244,23 +1187,12 @@ export const cancelOrder = async (
   }
 
   // Validate order can be cancelled
-  if (
-    order.status === "DELIVERED" ||
-    order.status === "CANCELLED" ||
-    order.status === "REFUNDED"
-  ) {
-    throw new BadRequestError(
-      `Cannot cancel order with status ${order.status}`,
-    );
+  if (order.status === "DELIVERED" || order.status === "CANCELLED" || order.status === "REFUNDED") {
+    throw new BadRequestError(`Cannot cancel order with status ${order.status}`);
   }
 
-  if (
-    !isAdmin &&
-    (order.status === "SHIPPED" || order.status === "PROCESSING")
-  ) {
-    throw new BadRequestError(
-      "Please contact support to cancel shipped or processing orders",
-    );
+  if (!isAdmin && (order.status === "SHIPPED" || order.status === "PROCESSING")) {
+    throw new BadRequestError("Please contact support to cancel shipped or processing orders");
   }
 
   // Cancel order and restore stock
@@ -1338,7 +1270,9 @@ export const trackGuestOrder = async (email: string, orderNumber: string) => {
   // The customer types the short number from their email ("IBD-QK418", any case, with or without "IBD-" / "#");
   // older orders and email deep links use the long reference. Either way the email must also match.
   const shortNumber = normalizeDisplayNumber(orderNumber);
-  const reference = shortNumber ? { displayNumber: shortNumber } : { orderNumber: orderNumber.trim() };
+  const reference = shortNumber
+    ? { displayNumber: shortNumber }
+    : { orderNumber: orderNumber.trim() };
 
   const order = await prisma.order.findFirst({
     where: {

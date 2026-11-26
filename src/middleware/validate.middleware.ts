@@ -1,6 +1,6 @@
-import type { Request, Response, NextFunction } from 'express';
-import { ZodError, type ZodTypeAny } from 'zod';
-import { ValidationError } from '@utils/errors.js';
+import type { Request, Response, NextFunction } from "express";
+import { ZodError, type ZodTypeAny } from "zod";
+import { ValidationError } from "@utils/errors.js";
 
 /**
  * Zod validation middleware factory
@@ -42,10 +42,10 @@ export const validate = (schemas: {
     } catch (error) {
       if (error instanceof ZodError) {
         const details = error.issues.map((err) => ({
-          field: err.path.join('.'),
+          field: err.path.join("."),
           message: err.message,
         }));
-        next(new ValidationError('Validation failed', details));
+        next(new ValidationError("Validation failed", details));
       } else {
         next(error);
       }

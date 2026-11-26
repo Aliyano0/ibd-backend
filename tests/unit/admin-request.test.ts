@@ -1,12 +1,12 @@
-import { describe, it, expect } from '@jest/globals';
-import { isAdminRequest } from '@utils/admin-request.js';
+import { describe, it, expect } from "@jest/globals";
+import { isAdminRequest } from "@utils/admin-request.js";
 
-describe('isAdminRequest', () => {
+describe("isAdminRequest", () => {
   it.each([
-    ['no user (visitor / invalid token)', {}, false],
-    ['customer', { user: { role: 'USER' } }, false],
-    ['admin', { user: { role: 'ADMIN' } }, true],
-  ])('%s', (_n, req, expected) => {
+    ["no user (visitor / invalid token)", {}, false],
+    ["customer", { user: { role: "USER" } }, false],
+    ["admin", { user: { role: "ADMIN" } }, true],
+  ])("%s", (_n, req, expected) => {
     expect(isAdminRequest(req as any)).toBe(expected);
   });
 });

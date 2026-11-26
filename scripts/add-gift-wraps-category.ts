@@ -1,14 +1,14 @@
 // One-off: adds "Gift Wraps & Decorative Paper" subcategory under Paper Products
 // and maps the holographic decorated sheet product to it (spec 016 re-categorization).
 // Usage: npx tsx scripts/add-gift-wraps-category.ts
-import 'dotenv/config';
-import DatabaseClient from '../src/config/database.js';
-import type { PrismaClient } from '@prisma/client';
+import "dotenv/config";
+import DatabaseClient from "../src/config/database.js";
+import type { PrismaClient } from "@prisma/client";
 
-const PARENT_NAME = 'Paper Products';
-const SUB_NAME = 'Gift Wraps & Decorative Paper';
-const SUB_SLUG = 'gift-wraps-decorative-paper';
-const PRODUCT_SKU = 'IBD-holographic sheet-026';
+const PARENT_NAME = "Paper Products";
+const SUB_NAME = "Gift Wraps & Decorative Paper";
+const SUB_SLUG = "gift-wraps-decorative-paper";
+const PRODUCT_SKU = "IBD-holographic sheet-026";
 
 async function main() {
   const prisma: PrismaClient = await DatabaseClient.connect();
@@ -22,7 +22,7 @@ async function main() {
   // 2. Create subcategory (idempotent by slug), displayOrder after existing children
   const children = await prisma.category.findMany({
     where: { parentId: parent.id },
-    orderBy: { displayOrder: 'desc' },
+    orderBy: { displayOrder: "desc" },
     take: 1,
   });
   const nextOrder = (children[0]?.displayOrder ?? 0) + 1;
@@ -33,13 +33,15 @@ async function main() {
     create: {
       name: SUB_NAME,
       slug: SUB_SLUG,
-      description: 'Gift wrapping paper, holographic sheets and decorative papers',
+      description: "Gift wrapping paper, holographic sheets and decorative papers",
       parentId: parent.id,
       displayOrder: nextOrder,
       isActive: true,
     },
   });
-  console.log(`✅ Subcategory ready: ${sub.name} (slug: ${sub.slug}, displayOrder: ${sub.displayOrder}, parent: ${PARENT_NAME})`);
+  console.log(
+    `✅ Subcategory ready: ${sub.name} (slug: ${sub.slug}, displayOrder: ${sub.displayOrder}, parent: ${PARENT_NAME})`,
+  );
 
   // 3. Map product to the new subcategory (idempotent)
   const product = await prisma.product.findUnique({
@@ -64,6 +66,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error('Failed:', error);
+  console.error("Failed:", error);
   process.exit(1);
 });
