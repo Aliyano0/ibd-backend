@@ -13,9 +13,9 @@ Spec: [051-production-foundation-and-signed-api.md](./051-production-foundation-
 | 7a. Push and first CI run | ✅ pushed | 2026-11-26 | First run failed: test hang, gitleaks and Semgrep false positives; fixed (test cases, “First CI run”) |
 | 7b. Repository variables and secrets, merge | ⏳ owner | — | See below |
 | 8. Rollout: `off` → `log` → `enforce` | ⏳ owner | not before 2026-12-01 | Spec §5. Storefront first, then the Space secrets |
-| 9. Database tests pass; `database` CI job required | ✅ done locally | 2026-11-26 | Spec §7.1; not yet run on GitHub |
-| 10. Route access tests; bugs they found fixed | ✅ done locally | 2026-11-26 | Spec §7.2–7.3 |
-| 11. Tests refuse a remote database; work merged into `chore/foundation-ci-lint-deps` | ✅ done locally | 2026-11-27 | Spec §7.1 |
+| 9. Database tests pass; `database` CI job required | ✅ done | 2026-11-27 | Spec §7.1; passed on GitHub (PostgreSQL 17, run 45883520515, commit `67c47eb`) |
+| 10. Route access tests; bugs they found fixed | ✅ done | 2026-11-26 | Spec §7.2–7.3 |
+| 11. Tests refuse a remote database; work merged into `chore/foundation-ci-lint-deps` | ✅ done, pushed | 2026-11-27 | Spec §7.1 |
 
 ## Owner steps
 1. Review and commit (nothing has been committed). Branch in both repos: `chore/foundation-ci-lint-deps`.
@@ -28,7 +28,6 @@ Spec: [051-production-foundation-and-signed-api.md](./051-production-foundation-
 6. Follow the rollout in spec §5.
 
 ## Known gaps
-- The `database` job as now written (required, whole suite) has not run on GitHub yet.
 - `package.json` has a `create-admin` script that points to `scripts/create-admin.ts`, which does not exist (older).
 - `synthetic-checkout.yml` (older, spec 042) sets `working-directory: ibd-backend`, which does not exist inside this
   repository, so it would fail when scheduled. Only its signing was changed here.

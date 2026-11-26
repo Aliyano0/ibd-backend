@@ -131,3 +131,8 @@ statements, so the env file could set the opt-out. `setup.ts` now reads the opt-
 
 With the guard, the counts above grow by one suite and 16 tests.
 
+## CI on GitHub (2026-11-27, commit 67c47eb, run 45883520515)
+All six jobs passed. Database job (PostgreSQL 17): migrations applied, no drift, 64 suites / **1264 passed**.
+`checks` job: 53 suites / **1062 passed**, 11 suites / 202 tests skipped. Docker build, npm audit, gitleaks and
+Semgrep passed.
+
