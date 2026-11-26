@@ -48,12 +48,11 @@ jobs:
       - run: npm run build
 
   database:
-    # NOT yet required. The DB-backed suites have never run in CI (they need a Postgres), and the migration and drift
-    # checks have never run against a clean database. Make this job required once it has been green on main.
-    name: Migrations on an empty database, drift, DB-backed tests (not yet required)
+    # The DB-backed suites against an empty PostgreSQL made for this job: every migration must apply to it, the result
+    # must match schema.prisma, and the whole test suite must pass. Required since 2026-11-26 (spec 051 §7).
+    name: Migrations on an empty database, drift, DB-backed tests (required)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    continue-on-error: true
     services:
       postgres:
         image: postgres:17

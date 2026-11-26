@@ -1,14 +1,20 @@
 // Test setup and global configuration
 
-// Load a developer's `.env` BEFORE the defaults below are assigned.
-//
-// This ordering is load-bearing: src/config/database.ts prefers DATABASE_URL, and
-// the DB-backed suites (tests/integration/*.db.test.ts) must reach the real dev
-// database rather than the placeholder further down. Variables assigned explicitly
-// in this file still win, because those assignments run after dotenv (which never
-// overwrites a variable that already exists) — so unit tests keep their controlled,
-// offline values.
-import "dotenv/config";
+import dotenv from "dotenv";
+import { assertSafeTestDatabase, OPT_OUT_VARIABLE } from "./helpers/database-guard.js";
+
+// Read BEFORE `.env` is loaded, so only the shell can opt out of the guard: a line left in `.env` does not count.
+const hostAllowedByShell = process.env[OPT_OUT_VARIABLE];
+
+// Load a developer's `.env` BEFORE the defaults below are assigned. Variables assigned explicitly in this file still
+// win, because those assignments run after dotenv (which never overwrites a variable that already exists) — so unit
+// tests keep their controlled, offline values.
+// Called here, not `import "dotenv/config"`: Jest loads that CommonJS module ahead of this file's other statements,
+// whatever the import order, which let `.env` set the opt-out.
+dotenv.config({ path: process.env.DOTENV_CONFIG_PATH });
+
+// Runs before every test file, so nothing can connect first. A remote database is refused (spec 051 §7.1).
+assertSafeTestDatabase(process.env, hostAllowedByShell);
 
 // Mock environment variables for testing
 process.env.NODE_ENV = "test";
@@ -64,7 +70,7 @@ process.env.XPAY_API_WEBHOOK_SECRET = "unit-test-webhook-hmac-secret";
 process.env.XPAY_SDK_URL = "https://js.xstak.com/v5/xpay-stage.js";
 
 // Spec 041 §10 (G-1/G-2): the XPay transitions now send customer + admin email, and
-// the DB-backed suites drive those transitions for real. `dotenv/config` above has
+// the DB-backed suites drive those transitions for real. Loading `.env` above has
 // already loaded a developer's `.env`, which on a working checkout carries live Brevo
 // credentials — so without this guard a `npm test` emailed a real provider (and the
 // admin alert address) from the test process. Verified: 21 provider sends in one run of

@@ -16,9 +16,9 @@ traffic that came through the storefront.
 | Dependencies | Updated to current releases. `nodemailer` 10 (security fixes; its only breaking change is Node 20+). `@types/node` follows Node 24 |
 | `effect` | Overridden to `3.22.5`: Prisma 7.10 pins a version with a high advisory (ReDoS). Remove the override once `@prisma/config` ships a patched one |
 | Held majors | Prisma 8 (release candidate), TypeScript 7, `googleapis` 174+, `dotenv` 17, `node-cron` 4, `@types/jest` 30, `@types/supertest` 7. Ignored in Dependabot until reviewed |
-| Lint | ESLint 10 flat config + typescript-eslint. Legacy findings are warnings with a ratchet: `lint:ci` allows at most 297. Lower the number as they are fixed; never raise it |
+| Lint | ESLint 10 flat config + typescript-eslint. Legacy findings are warnings with a ratchet: `lint:ci` allows at most 289 (297 until 2026-11-26). Lower the number as they are fixed; never raise it |
 | Format | Prettier, checked in CI (`endOfLine: auto`) |
-| CI (`ci.yml`) | `checks` (format, lint, typecheck, tests, build), `audit` (high/critical), `gitleaks`, `semgrep`, `docker`, and `database` (migrations on an empty Postgres, drift, DB suites), which is **not yet required** |
+| CI (`ci.yml`) | `checks` (format, lint, typecheck, tests, build), `audit` (high/critical), `gitleaks`, `semgrep`, `docker`, and `database` (migrations on an empty Postgres, drift, the whole test suite), **required since 2026-11-26** (§7) |
 | Dependabot | Weekly, 14-day cooldown, minor and patch grouped, actions pinned by SHA |
 
 ## 3. Production deploy: a manual gate
@@ -106,8 +106,62 @@ Any other direct caller (Postman, `scripts/test-bulk-operations.sh`) must sign, 
 After a suspected leak, skip `PREVIOUS`: set the new value on both and accept a short outage.
 Changing `IP_HASH_SECRET` only breaks matching between old and new hashes.
 
-## 7. Later steps (not in this spec)
-Route authentication matrix test · token revocation (`tokenVersion`) · rate limiting keyed by the signed visitor,
+## 7. Database tests and route access (added 2026-11-26)
+
+### 7.1 Database tests
+The suites that need a database had never passed against one: 98 of them failed on an empty PostgreSQL. Most causes
+were old test code (a fake password hash followed by a login, products without `sku`, routes and response shapes that
+have changed, soft-deleted names reused). They now sign in through `tests/helpers/auth.ts`, use unique names, can
+run in parallel and can run again on the same database. `variant-image.test.ts`, excluded until now, was rewritten
+with a stand-in for Cloudinary. The `database` CI job is required.
+
+**Tests refuse a database that is not on this machine** (`tests/helpers/database-guard.ts`, called by
+`tests/setup.ts` before each test file). `DATABASE_URL` and `DIRECT_URL` must both point at `localhost`,
+`127.0.0.1`, `::1` or a Unix socket, including any `?host=` in the address. Otherwise every suite stops before it
+runs, naming the host only. This applies to plain `npm test` when `.env` points at Neon, dev or production.
+
+| To run | Command |
+|---|---|
+| Without a database (database suites skip) | `DOTENV_CONFIG_PATH=/dev/null npm test` |
+| With a local, throwaway database | `DOTENV_CONFIG_PATH=/dev/null DATABASE_URL=postgresql://USER:PASS@127.0.0.1:5433/ibd_test npm test` |
+| Against a remote one, on purpose | `ALLOW_REMOTE_TEST_DATABASE_HOST=<exact host> npm test` |
+
+The opt-out counts only when set in the shell; a line in `.env` is ignored. Migrate a new database first
+(`npx prisma migrate deploy` with the same variables). `DOTENV_CONFIG_PATH=/dev/null` also keeps the other
+credentials in `.env` out of a test run.
+
+The guard cannot see through a tunnel or proxy on this machine that forwards to a remote database. It covers
+`npm test`, not scripts or `prisma` commands.
+
+### 7.2 Route access
+`tests/unit/route-access.test.ts` holds the reviewed list of every route and who may call it: public, guest with
+CSRF, signed in, staff (moderator or admin), admin, or its own secret. It needs no database, so it runs in `checks`.
+It fails when a route is missing from the list or no longer exists, when a caller gets further than listed (or is
+blocked where allowed), and when another route answers the request. **A new route needs a line in this list.**
+
+It tests route guards only. Final handlers are replaced, so ownership checks (my order, my address), draft and
+tracking tokens and webhook signatures are not covered by it.
+
+### 7.3 Bugs these tests found
+| Bug | Effect | Fix |
+|---|---|---|
+| `/variants/:id` was registered before `/variants/bulk-update` and `/variants/bulk-delete` | Both always answered 404. No storefront screen calls them yet | Bulk routes moved above `:id` |
+| Bulk delete cleared the default variant only when no variant remained | Once reachable, a product could point at a deleted variant | Same rule as the single delete, in one transaction |
+| Bulk update wrote `isDefault` without updating the product | Once reachable, two defaults were possible | `isDefault` refused in bulk (422) |
+| Registration tracking read the body before validation | `POST /auth/register` with no body, or a non-text email, answered 500 | Left to validation (422) |
+| `handleUploadError` was never called | An oversized or extra file answered 500. The checkout already blocks receipts over 5 MB before sending | The error handler answers 400 with the reason |
+| `DatabaseClient.connect()` never cleared its 30 s timeout | A finished script or test stayed alive up to 30 s | Timer cleared |
+
+### 7.4 Seen, not changed
+- The storefront action `bulkUpdateVariants` sends `{ variants }`; the API expects `{ updates }`. Nothing calls the
+  action yet. Fix it when a screen uses it.
+- Variant image upload sends the file to Cloudinary before checking that the variant exists, so a wrong id leaves an
+  unused image there.
+- Guest CSRF protection is skipped for any `Authorization: Bearer …` header, valid or not. Another website cannot
+  add that header without CORS approval; a script can, but CSRF protection was never a defence against scripts.
+
+## 8. Later steps (not in this spec)
+Token revocation (`tokenVersion`) · rate limiting keyed by the signed visitor,
 backed by storage only where it does not cost Neon compute · idempotency keys · bot check on public forms.
 Features (brands as subcategories, timed discounts, review invites, manual order entry, courier integration) get
 their own specs after planning.

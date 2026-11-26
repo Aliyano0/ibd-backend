@@ -5,10 +5,7 @@ module.exports = {
   testEnvironment: "node",
   roots: ["<rootDir>/tests"],
   testMatch: ["**/__tests__/**/*.ts", "**/?(*.)+(spec|test).ts"],
-  // Quarantined (spec 051 foundation): stale since the ESM move. It uses the `jest` global, which does not exist under
-  // ESM (it needs `import { jest } from '@jest/globals'` and `unstable_mockModule`), and it needs a database. Rewrite it,
-  // then remove it from this list.
-  testPathIgnorePatterns: ["/node_modules/", "<rootDir>/tests/unit/variant-image.test.ts"],
+  testPathIgnorePatterns: ["/node_modules/"],
   extensionsToTreatAsEsm: [".ts"],
   transform: {
     "^.+\\.ts$": ["ts-jest", { useESM: true }],

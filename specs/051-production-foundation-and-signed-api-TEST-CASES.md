@@ -81,3 +81,53 @@ Local check of C1: `jest --maxWorkers=1` in a clean copy without `.env` hung bef
 **Database job (not required):** 5 suites, 98 tests fail on an empty PostgreSQL 17. The most common error is
 ``Argument `sku` is missing`` from old test fixtures; some requests also return 401 (not yet traced).
 
+## Database tests and route access (2026-11-26, branch `test/db-suites-route-auth`)
+Local Docker PostgreSQL 18 (CI uses 17), `.env` not read. Figures replace the earlier ones above.
+
+| # | Run | Result |
+|---|---|---|
+| R1 | Fresh database, one worker (as CI) | 63 suites, **1248 passed**, Jest exits |
+| R2 | Same database, parallel workers, eight runs in a row | 1248 passed each time |
+| R3 | No database, one worker (the `checks` job) | 52 suites, **1046 passed**, 11 suites / 202 tests skipped |
+| R4 | Migrations on the empty database, then drift check | applied; no difference |
+| R5 | format, typecheck, build; `lint:ci` | pass; 0 errors, 289 warnings (the cap) |
+| R6 | gitleaks 8.30.1 on the changed files; Semgrep 1.179.0 | no leaks; 0 findings |
+
+### Do the new tests catch the problems?
+| # | Temporary change, then restored | Result |
+|---|---|---|
+| M1 | Old route order and old bulk handlers | 6 bulk tests fail |
+| M2 | Route order fixed, old handlers and validator | the 2 default-variant tests fail |
+| M3 | Old route order, access tests only | bulk update and delete reported as answered by another route |
+| M4 | Staff check removed from `GET /admin/orders` | the USER case fails |
+| M5 | A new route without a line in the list | the route-list test fails |
+
+### New or rewritten files
+- `route-access.test.ts` (450): every route × no token, forged token, user, moderator, admin; plus the two
+  registration cases.
+- `upload-errors.test.ts` (3, no database): receipt over 5 MB, image over 10 MB, unexpected field.
+- `variant-image.test.ts` (19, database): upload, add by address, list, update, delete, file type, size and count.
+- `bulk-operations.test.ts`: 3 new default-variant cases.
+
+A test-only bug seen in parallel runs: one suite's cleanup deleted every product with `bulk` in its slug, including
+another suite's. Cleanup now names only its own records.
+
+## Test database guard (2026-11-27)
+`tests/unit/database-guard.test.ts` (16): local and socket addresses allowed; hosted, look-alike, `?host=`,
+`?hostaddr=`, LAN, host-less and unreadable addresses refused; either variable alone refused; no credentials in the
+message; the opt-out matches one exact host.
+
+End to end, with an invented remote host that cannot resolve:
+| # | Run | Result |
+|---|---|---|
+| G1 | Whole suite, env file pointing at it | all suites refused, 0 tests ran, no connection attempt logged |
+| G2 | Opt-out written in the env file, two files in one process | both refused |
+| G3 | Opt-out set in the shell, files that open no connection | run and pass |
+| G4 | The real `.env` (dev Neon that day), same two files | refused |
+| G5 | A harmless value in an env file | still reaches the tests |
+
+G2 failed with the first version (`import "dotenv/config"`): Jest loads that module before the setup file's other
+statements, so the env file could set the opt-out. `setup.ts` now reads the opt-out, then calls `dotenv.config()`.
+
+With the guard, the counts above grow by one suite and 16 tests.
+

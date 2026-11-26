@@ -81,20 +81,22 @@ export const uploadMultipleImages = upload.array("images", 5);
 export const uploadReceipt = receiptUpload.single("receipt");
 
 /**
- * Error handler for multer errors
+ * What to tell the caller about a file multer refused. Used by the error handler: without it these are unknown errors
+ * and answer 500.
  */
-export const handleUploadError = (error: Error): void => {
-  if (error instanceof multer.MulterError) {
-    if (error.code === "LIMIT_FILE_SIZE") {
+export const toUploadError = (error: multer.MulterError): BadRequestError => {
+  switch (error.code) {
+    case "LIMIT_FILE_SIZE":
       // Receipt uploads have a tighter limit than product images — report the right one
-      throw new BadRequestError(
+      return new BadRequestError(
         error.field === "receipt" ? "File size exceeds 5MB limit" : "File size exceeds 10MB limit",
       );
-    } else if (error.code === "LIMIT_FILE_COUNT") {
-      throw new BadRequestError("Maximum 5 files allowed");
-    } else if (error.code === "LIMIT_UNEXPECTED_FILE") {
-      throw new BadRequestError(`Unexpected field: ${error.field}`);
-    }
+    case "LIMIT_FILE_COUNT":
+      return new BadRequestError("Maximum 5 files allowed");
+    // `upload.array(name, max)` reports one file too many this way as well.
+    case "LIMIT_UNEXPECTED_FILE":
+      return new BadRequestError(`Too many files, or an unexpected field: ${error.field ?? ""}`);
+    default:
+      return new BadRequestError("The upload could not be processed");
   }
-  throw error;
 };

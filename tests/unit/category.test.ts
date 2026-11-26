@@ -4,6 +4,7 @@
  */
 
 import { describeDb } from "../helpers/db-availability.js";
+import { createTestUser } from "../helpers/auth.js";
 import request from "supertest";
 import { createApp } from "../../src/app.ts";
 import DatabaseClient from "../../src/config/database.ts";
@@ -16,28 +17,7 @@ describeDb("Category Management", () => {
 
   // Setup: Create admin user and get token
   beforeAll(async () => {
-    const prisma = await DatabaseClient.connect();
-
-    // Create test admin user (if not exists)
-    await prisma.user.upsert({
-      where: { email: "test-admin@example.com" },
-      update: {},
-      create: {
-        email: "test-admin@example.com",
-        password: "$2a$10$test.hashed.password",
-        fullName: "Test Admin",
-        role: "ADMIN",
-        emailVerified: true,
-      },
-    });
-
-    // Login to get token
-    const loginResponse = await request(app).post("/api/v1/auth/login").send({
-      email: "test-admin@example.com",
-      password: "test-password",
-    });
-
-    adminToken = loginResponse.body.data?.token || "";
+    adminToken = (await createTestUser("ADMIN", "test-admin@example.com")).token;
   });
 
   // Cleanup after all tests
@@ -105,23 +85,13 @@ describeDb("Category Management", () => {
       testCategoryId = response.body.data.id;
     });
 
-    it("should auto-generate slug if not provided", async () => {
-      const response = await request(app)
+    // The caller makes the slug; the API does not invent one.
+    it("should require a slug", async () => {
+      await request(app)
         .post("/api/v1/categories")
         .set("Authorization", `Bearer ${adminToken}`)
-        .send({
-          name: "Auto Slug Category",
-          description: "Test auto slug",
-          isActive: true,
-        })
-        .expect(201);
-
-      expect(response.body.data.slug).toBe("auto-slug-category");
-
-      // Cleanup
-      await DatabaseClient.connect().then((prisma) =>
-        prisma.category.delete({ where: { id: response.body.data.id } }),
-      );
+        .send({ name: "Category Without Slug", isActive: true })
+        .expect(422);
     });
 
     it("should reject category with duplicate slug", async () => {
@@ -133,7 +103,7 @@ describeDb("Category Management", () => {
           slug: "test-parent-category", // Already exists
           isActive: true,
         })
-        .expect(400);
+        .expect(409);
     });
 
     it("should reject category with invalid parent ID", async () => {
@@ -146,7 +116,7 @@ describeDb("Category Management", () => {
           parentId: "invalid-id-12345",
           isActive: true,
         })
-        .expect(400);
+        .expect(404);
     });
 
     it("should reject request without admin token", async () => {
@@ -167,7 +137,7 @@ describeDb("Category Management", () => {
           name: "A", // Too short
           slug: "too-short",
         })
-        .expect(400);
+        .expect(422);
     });
   });
 
@@ -179,15 +149,15 @@ describeDb("Category Management", () => {
         .expect(200);
 
       expect(response.body.success).toBe(true);
-      expect(Array.isArray(response.body.data)).toBe(true);
-      expect(response.body.data.length).toBeGreaterThan(0);
+      expect(Array.isArray(response.body.data.categories)).toBe(true);
+      expect(response.body.data.categories.length).toBeGreaterThan(0);
     });
 
     it("should filter active categories only", async () => {
       const response = await request(app).get("/api/v1/categories?isActive=true").expect(200);
 
       expect(response.body.success).toBe(true);
-      response.body.data.forEach((cat: any) => {
+      response.body.data.categories.forEach((cat: any) => {
         expect(cat.isActive).toBe(true);
       });
     });
@@ -309,6 +279,7 @@ describeDb("Category Management", () => {
 
   describe("DELETE /api/v1/categories/:id - Delete Category", () => {
     let categoryToDelete: string;
+    let deleteRun = 0;
 
     beforeEach(async () => {
       // Create a category to delete
@@ -316,8 +287,9 @@ describeDb("Category Management", () => {
         .post("/api/v1/categories")
         .set("Authorization", `Bearer ${adminToken}`)
         .send({
-          name: "Category To Delete",
-          slug: `delete-test-${Date.now()}`,
+          // Delete only hides a category, so its name stays taken: each one needs its own.
+          name: `Category To Delete ${++deleteRun} ${Date.now()}`,
+          slug: `delete-test-${deleteRun}-${Date.now()}`,
           isActive: true,
         });
 
@@ -332,7 +304,7 @@ describeDb("Category Management", () => {
         .expect(200);
 
       expect(response.body.success).toBe(true);
-      expect(response.body.message).toContain("deleted");
+      expect(response.body.data.message).toContain("deleted");
 
       // Verify it's deleted
       await request(app).get(`/api/v1/categories/${categoryToDelete}`).expect(404);
@@ -366,7 +338,7 @@ describeDb("Category Management", () => {
       // Get current categories
       const listResponse = await request(app).get("/api/v1/categories").expect(200);
 
-      const categories = listResponse.body.data.slice(0, 3);
+      const categories = listResponse.body.data.categories.slice(0, 3);
 
       if (categories.length >= 2) {
         const reorderData = categories.map((cat: any, index: number) => ({
@@ -377,7 +349,7 @@ describeDb("Category Management", () => {
         const response = await request(app)
           .put("/api/v1/categories/reorder")
           .set("Authorization", `Bearer ${adminToken}`)
-          .send({ categories: reorderData })
+          .send({ order: reorderData })
           .expect(200);
 
         expect(response.body.success).toBe(true);
@@ -397,7 +369,7 @@ describeDb("Category Management", () => {
         .send({
           description: "Missing name",
         })
-        .expect(400);
+        .expect(422);
     });
 
     it("should reject category with invalid displayOrder", async () => {
@@ -409,21 +381,18 @@ describeDb("Category Management", () => {
           slug: "invalid-order",
           displayOrder: -1, // Negative not allowed
         })
-        .expect(400);
+        .expect(422);
     });
 
-    it("should handle special characters in name", async () => {
+    it("should keep special characters in a name", async () => {
+      const name = `Category with Special! @#$% Characters ${Date.now()}`;
       const response = await request(app)
         .post("/api/v1/categories")
         .set("Authorization", `Bearer ${adminToken}`)
-        .send({
-          name: "Category with Special! @#$% Characters",
-          isActive: true,
-        })
+        .send({ name, slug: `special-characters-${Date.now()}`, isActive: true })
         .expect(201);
 
-      expect(response.body.success).toBe(true);
-      expect(response.body.data.slug).toMatch(/^[a-z0-9-]+$/); // Slug should be sanitized
+      expect(response.body.data.name).toBe(name);
 
       // Cleanup
       await DatabaseClient.connect().then((prisma) =>

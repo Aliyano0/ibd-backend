@@ -86,10 +86,13 @@ export async function trackRegistration(
 ): Promise<void> {
   try {
     const ip = getClientIp(req);
-    const email = req.body.email?.toLowerCase();
+    // Runs before validation: there may be no body at all (Express 5 leaves it undefined), or the email may not be
+    // text. Either used to throw here and answer 500.
+    const rawEmail: unknown = (req.body as { email?: unknown } | undefined)?.email;
+    const email = typeof rawEmail === "string" ? rawEmail.toLowerCase() : "";
 
     if (!email) {
-      return next(); // Let validation middleware handle missing email
+      return next(); // Let validation middleware handle a missing or invalid email
     }
 
     const now = new Date();

@@ -151,7 +151,13 @@ export const bulkUpdateVariantsSchema = z.object({
     .array(
       z.object({
         variantId: z.string().min(1, "Variant ID is required"),
-        data: updateVariantSchema,
+        // Which variant is the default also lives on the product, so it changes only through
+        // PATCH /products/:productId/default-variant (or a single-variant update). Refused, not silently dropped.
+        data: updateVariantSchema.refine((data) => data.isDefault === undefined, {
+          message:
+            "isDefault cannot be changed in bulk; use the product's default-variant endpoint",
+          path: ["isDefault"],
+        }),
       }),
     )
     .min(1)

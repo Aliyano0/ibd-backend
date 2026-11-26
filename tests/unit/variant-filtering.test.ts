@@ -102,6 +102,7 @@ describeDb("Variant Attribute Filtering", () => {
         data: {
           name: productData.name,
           slug: productData.slug,
+          sku: `FILTER-${productData.slug}`,
           description: `Test product for filtering: ${productData.name}`,
           price: 250,
           stockQuantity: 100,

@@ -182,27 +182,22 @@ export const bulkDeleteVariants = async (
 
     const productIds = [...new Set(variants.map((v) => v.productId))];
 
-    // Delete variants (cascade will delete images)
-    const result = await prisma.productVariant.deleteMany({
-      where: { id: { in: variantIds } },
-    });
+    // Delete (images cascade) and keep each product consistent in one transaction, as the single delete does.
+    const result = await prisma.$transaction(async (tx) => {
+      const deleted = await tx.productVariant.deleteMany({ where: { id: { in: variantIds } } });
 
-    // Update hasVariants flag for affected products
-    for (const productId of productIds) {
-      const remainingVariants = await prisma.productVariant.count({
-        where: { productId },
+      // A product must not keep pointing at a default variant that is gone, even if other variants remain.
+      await tx.product.updateMany({
+        where: { id: { in: productIds }, defaultVariantId: { in: variantIds } },
+        data: { defaultVariantId: null },
+      });
+      await tx.product.updateMany({
+        where: { id: { in: productIds }, variants: { none: {} } },
+        data: { hasVariants: false },
       });
 
-      if (remainingVariants === 0) {
-        await prisma.product.update({
-          where: { id: productId },
-          data: {
-            hasVariants: false,
-            defaultVariantId: null,
-          },
-        });
-      }
-    }
+      return deleted;
+    });
 
     sendSuccess(res, {
       message: `${result.count} variants deleted successfully`,

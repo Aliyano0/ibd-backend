@@ -4,6 +4,8 @@
  */
 
 import { describeDb } from "../helpers/db-availability.js";
+import { createTestUser } from "../helpers/auth.js";
+import { findVariant } from "../helpers/variants.js";
 import request from "supertest";
 import { createApp } from "../../src/app.ts";
 import DatabaseClient from "../../src/config/database.ts";
@@ -19,32 +21,14 @@ describeDb("Product Variant Management", () => {
   beforeAll(async () => {
     const prisma = await DatabaseClient.connect();
 
-    // Create test admin user
-    await prisma.user.upsert({
-      where: { email: "test-admin-variant@example.com" },
-      update: {},
-      create: {
-        email: "test-admin-variant@example.com",
-        password: "$2a$10$test.hashed.password",
-        fullName: "Test Admin Variant",
-        role: "ADMIN",
-        emailVerified: true,
-      },
-    });
-
-    // Login to get token
-    const loginResponse = await request(app).post("/api/v1/auth/login").send({
-      email: "test-admin-variant@example.com",
-      password: "test-password",
-    });
-
-    adminToken = loginResponse.body.data?.token || "";
+    adminToken = (await createTestUser("ADMIN", "test-admin-variant@example.com")).token;
 
     // Create a test product for variants
     const product = await prisma.product.create({
       data: {
         name: "Test Notebook for Variants",
         slug: `test-notebook-variants-${Date.now()}`,
+        sku: `TEST-VAR-${Date.now()}`,
         description: "Test product for variant testing",
         price: 250,
         stockQuantity: 100,
@@ -102,7 +86,7 @@ describeDb("Product Variant Management", () => {
       expect(response.body.data).toHaveProperty("id");
       expect(response.body.data.name).toBe("A4 Red Spiral - 200 Pages");
       expect(response.body.data.productId).toBe(testProductId);
-      expect(response.body.data.price).toBe("250.00");
+      expect(Number(response.body.data.price)).toBe(250);
       expect(response.body.data.stockQuantity).toBe(100);
       expect(response.body.data.isDefault).toBe(true);
 
@@ -173,7 +157,7 @@ describeDb("Product Variant Management", () => {
           stockQuantity: 50,
           attributes: { size: "A5" },
         })
-        .expect(400);
+        .expect(409);
     });
 
     it("should reject variant with invalid product ID", async () => {
@@ -188,7 +172,7 @@ describeDb("Product Variant Management", () => {
           stockQuantity: 100,
           attributes: { size: "A4" },
         })
-        .expect(400);
+        .expect(404);
     });
 
     it("should reject variant with negative price", async () => {
@@ -203,7 +187,7 @@ describeDb("Product Variant Management", () => {
           stockQuantity: 100,
           attributes: { size: "A4" },
         })
-        .expect(400);
+        .expect(422);
     });
 
     it("should reject variant with negative stock", async () => {
@@ -218,7 +202,7 @@ describeDb("Product Variant Management", () => {
           stockQuantity: -10,
           attributes: { size: "A4" },
         })
-        .expect(400);
+        .expect(422);
     });
 
     it("should reject variant without attributes", async () => {
@@ -233,7 +217,7 @@ describeDb("Product Variant Management", () => {
           stockQuantity: 100,
           attributes: {},
         })
-        .expect(400);
+        .expect(422);
     });
 
     it("should reject request without admin token", async () => {
@@ -296,20 +280,12 @@ describeDb("Product Variant Management", () => {
     });
   });
 
-  describe("GET /api/v1/variants/:id - Get Single Variant", () => {
-    it("should get variant by ID", async () => {
-      const response = await request(app)
-        .get(`/api/v1/variants/${testVariantId}`)
-        .expect("Content-Type", /json/)
-        .expect(200);
+  // There is no GET /variants/:id route: the storefront reads variants through their product.
+  describe("Reading one variant through its product", () => {
+    it("should list the variant under its product", async () => {
+      const variant = await findVariant(app, testProductId, testVariantId, adminToken);
 
-      expect(response.body.success).toBe(true);
-      expect(response.body.data.id).toBe(testVariantId);
-      expect(response.body.data.name).toBe("A4 Red Spiral - 200 Pages");
-    });
-
-    it("should return 404 for non-existent variant", async () => {
-      await request(app).get("/api/v1/variants/non-existent-variant-123").expect(404);
+      expect(variant?.name).toBe("A4 Red Spiral - 200 Pages");
     });
   });
 
@@ -325,7 +301,7 @@ describeDb("Product Variant Management", () => {
         .expect(200);
 
       expect(response.body.success).toBe(true);
-      expect(response.body.data.price).toBe("300.00");
+      expect(Number(response.body.data.price)).toBe(300);
     });
 
     it("should update variant stock quantity", async () => {
@@ -447,16 +423,12 @@ describeDb("Product Variant Management", () => {
       expect(response.body.success).toBe(true);
 
       // Verify new default
-      const newDefaultResponse = await request(app)
-        .get(`/api/v1/variants/${secondVariantId}`)
-        .expect(200);
-      expect(newDefaultResponse.body.data.isDefault).toBe(true);
+      const newDefault = await findVariant(app, testProductId, secondVariantId, adminToken);
+      expect(newDefault?.isDefault).toBe(true);
 
       // Verify old default is unset
-      const oldDefaultResponse = await request(app)
-        .get(`/api/v1/variants/${defaultVariantId}`)
-        .expect(200);
-      expect(oldDefaultResponse.body.data.isDefault).toBe(false);
+      const oldDefault = await findVariant(app, testProductId, defaultVariantId, adminToken);
+      expect(oldDefault?.isDefault).toBe(false);
     });
 
     it("should reject invalid variant ID", async () => {
@@ -466,7 +438,7 @@ describeDb("Product Variant Management", () => {
         .send({
           variantId: "invalid-variant-id",
         })
-        .expect(400);
+        .expect(404);
     });
 
     it("should reject without admin token", async () => {
@@ -507,10 +479,10 @@ describeDb("Product Variant Management", () => {
         .expect(200);
 
       expect(response.body.success).toBe(true);
-      expect(response.body.message).toContain("deleted");
+      expect(response.body.data.message).toContain("deleted");
 
       // Verify it's deleted
-      await request(app).get(`/api/v1/variants/${variantToDelete}`).expect(404);
+      expect(await findVariant(app, testProductId, variantToDelete, adminToken)).toBeUndefined();
     });
 
     it("should cascade delete variant images", async () => {
@@ -547,7 +519,7 @@ describeDb("Product Variant Management", () => {
           stockQuantity: 100,
           attributes: { size: "A4" },
         })
-        .expect(400);
+        .expect(422);
     });
 
     it("should handle special characters in variant name", async () => {

@@ -1,4 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
+import multer from "multer";
+import { toUploadError } from "./upload.middleware.js";
 import { ApiError } from "@utils/errors.js";
 import { sendError } from "@utils/response.js";
 import { HTTP_STATUS, ERROR_CODES } from "@utils/constants.js";
@@ -51,6 +53,13 @@ export const errorHandler = (
       ? { details: redactForLogs(err.details) }
       : {}),
   });
+
+  // A file multer refused (too large, too many, wrong field) is the caller's mistake, not ours.
+  if (err instanceof multer.MulterError) {
+    const uploadError = toUploadError(err);
+    sendError(res, uploadError.statusCode, uploadError.message, uploadError.code);
+    return;
+  }
 
   // Handle known ApiError
   if (err instanceof ApiError) {

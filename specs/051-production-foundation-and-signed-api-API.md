@@ -39,6 +39,21 @@ Only in `enforce` mode. The response does not say why; the server log does, as `
 For signed visitor calls (in `log` and `enforce`), `req.ip` is the visitor's address, so every rate limiter counts
 per visitor.
 
+## Bulk variant endpoints (spec §7.3, admin only)
+Reachable since 2026-11-26.
+
+| Endpoint | Body | Notes |
+|---|---|---|
+| `PUT /api/v1/variants/bulk-update` | `{ "updates": [{ "variantId": "…", "data": { … } }] }`, at most 50 | `data.isDefault` answers 422: use `PATCH /api/v1/products/:productId/default-variant`. 404 if any variant is missing |
+| `DELETE /api/v1/variants/bulk-delete` | `{ "variantIds": ["…"] }`, at most 50 | Clears the product's default if it is deleted; clears `hasVariants` when none remain |
+
+## Errors that used to be 500
+| Request | Now |
+|---|---|
+| `POST /auth/register` without a body, or with a non-text email | 422 validation error |
+| Receipt over 5 MB · product or variant image over 10 MB | 400 `File size exceeds 5MB limit` / `… 10MB limit` |
+| More than five images, or a file under an unexpected field | 400 `Too many files, or an unexpected field: …` |
+
 ## Environment
 | Variable | Where | Purpose |
 |---|---|---|

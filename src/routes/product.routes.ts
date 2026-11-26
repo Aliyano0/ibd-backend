@@ -186,25 +186,8 @@ router.post(
   validateBody(createVariantSchema),
   productController.createVariant,
 );
-router.put(
-  "/variants/:id",
-  authenticate,
-  requireAdmin,
-  validateBody(updateVariantSchema),
-  productController.updateVariant,
-);
-router.delete("/variants/:id", authenticate, requireAdmin, productController.deleteVariant);
-
-// Set default variant for a product
-router.patch(
-  "/products/:productId/default-variant",
-  authenticate,
-  requireAdmin,
-  validateBody(setDefaultVariantSchema),
-  productController.setDefaultVariant,
-);
-
-// Variant bulk operations
+// Variant bulk operations. They must stay ABOVE the `/variants/:id` routes: Express takes the first match, so below
+// them `bulk-update` and `bulk-delete` were read as a variant id and answered 404.
 router.post(
   "/variants/bulk-create",
   authenticate,
@@ -225,6 +208,24 @@ router.delete(
   requireAdmin,
   validateBody(bulkDeleteVariantsSchema),
   bulkOpsController.bulkDeleteVariants,
+);
+
+router.put(
+  "/variants/:id",
+  authenticate,
+  requireAdmin,
+  validateBody(updateVariantSchema),
+  productController.updateVariant,
+);
+router.delete("/variants/:id", authenticate, requireAdmin, productController.deleteVariant);
+
+// Set default variant for a product
+router.patch(
+  "/products/:productId/default-variant",
+  authenticate,
+  requireAdmin,
+  validateBody(setDefaultVariantSchema),
+  productController.setDefaultVariant,
 );
 
 // ============================================

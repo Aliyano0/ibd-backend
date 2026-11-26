@@ -52,7 +52,7 @@ jobs:
             exit 1
           fi
           # The push run of ci.yml for this exact commit. Its conclusion is "success" only when every required job
-          # passed (the `database` job is allowed to fail while it is not yet required).
+          # passed, the database job included.
           passed="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq .total_count)"
           if [ "$passed" -lt 1 ]; then
             echo "::error::CI has not succeeded for $GITHUB_SHA. Wait for it to finish green, then run this again."

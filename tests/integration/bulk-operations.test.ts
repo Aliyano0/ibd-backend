@@ -4,11 +4,14 @@
  */
 
 import { describeDb } from "../helpers/db-availability.js";
+import { createTestUser } from "../helpers/auth.js";
 import request from "supertest";
 import { createApp } from "@/src/app.js";
-import { prisma } from "@config/database.js";
+import DatabaseClient, { prisma } from "@config/database.js";
 
 describeDb("Bulk Operations", () => {
+  // Delete only hides a category, so names from an earlier run on the same database stay taken.
+  const runId = Date.now();
   const app = createApp();
   let authToken: string;
   let _adminUserId: string;
@@ -16,19 +19,9 @@ describeDb("Bulk Operations", () => {
   let _testCategoryId: string;
 
   beforeAll(async () => {
-    // Create admin user for authentication
-    const adminUser = await prisma.user.create({
-      data: {
-        email: "bulkops.admin@test.com",
-        password: "$2b$10$hashedpassword", // In real tests, use bcrypt
-        name: "Bulk Ops Admin",
-        role: "admin",
-      },
-    });
-    _adminUserId = adminUser.id;
-
-    // Mock JWT token (in real tests, generate actual token)
-    authToken = "Bearer mock-admin-token";
+    const admin = await createTestUser("ADMIN", "bulkops.admin@test.com");
+    _adminUserId = admin.id;
+    authToken = admin.bearer;
 
     // Create test product
     const product = await prisma.product.create({
@@ -59,16 +52,22 @@ describeDb("Bulk Operations", () => {
     await prisma.productVariant.deleteMany({
       where: { productId: testProductId },
     });
+    // Only what this file made: other files run at the same time, and some of their slugs contain "bulk" too.
     await prisma.product.deleteMany({
-      where: { slug: { contains: "bulk" } },
+      where: {
+        OR: [{ id: testProductId }, { slug: { startsWith: "test-product-delete-all-" } }],
+      },
     });
     await prisma.category.deleteMany({
-      where: { slug: { contains: "bulk" } },
+      where: {
+        OR: [{ slug: "test-category-bulk" }, { slug: { startsWith: "bulk-category-" } }],
+      },
     });
     await prisma.user.deleteMany({
       where: { email: { contains: "bulkops" } },
     });
-    await prisma.$disconnect();
+    // Not prisma.$disconnect(): that leaves our connection pool open and Jest never exits.
+    await DatabaseClient.disconnect();
   });
 
   describe("POST /api/v1/variants/bulk-create", () => {
@@ -140,7 +139,7 @@ describeDb("Bulk Operations", () => {
         .expect(400);
 
       expect(response.body).toHaveProperty("success", false);
-      expect(response.body.error.message).toMatch(/Duplicate SKUs/i);
+      expect(response.body.message).toMatch(/Duplicate SKUs/i);
     });
 
     it("should reject if product does not exist", async () => {
@@ -180,7 +179,7 @@ describeDb("Bulk Operations", () => {
           variants,
         })
         .expect("Content-Type", /json/)
-        .expect(400);
+        .expect(422);
 
       expect(response.body).toHaveProperty("success", false);
     });
@@ -253,7 +252,7 @@ describeDb("Bulk Operations", () => {
 
       expect(response.body).toHaveProperty("success", true);
       expect(response.body.data.variants).toHaveLength(2);
-      expect(response.body.data.variants[0]).toHaveProperty("price", 1500);
+      expect(Number(response.body.data.variants[0].price)).toBe(1500);
       expect(response.body.data.variants[1]).toHaveProperty("name", "Updated Name");
     });
 
@@ -361,13 +360,89 @@ describeDb("Bulk Operations", () => {
     });
   });
 
+  describe("Bulk operations keep the default variant consistent", () => {
+    const makeProductWithVariants = async () => {
+      const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const product = await prisma.product.create({
+        data: {
+          name: "Default Rules",
+          slug: `default-rules-${stamp}`,
+          sku: `DR-${stamp}`,
+          price: 100,
+        },
+      });
+      const [first, second] = await Promise.all(
+        [1, 2].map((n) =>
+          prisma.productVariant.create({
+            data: {
+              productId: product.id,
+              name: `Variant ${n}`,
+              sku: `DR-${n}-${stamp}`,
+              price: 100,
+              isDefault: n === 1,
+              attributes: JSON.stringify({ size: String(n) }),
+            },
+          }),
+        ),
+      );
+      await prisma.product.update({
+        where: { id: product.id },
+        data: { hasVariants: true, defaultVariantId: first.id },
+      });
+      return { productId: product.id, defaultId: first.id, otherId: second.id };
+    };
+
+    afterAll(async () => {
+      await prisma.product.deleteMany({ where: { slug: { startsWith: "default-rules-" } } });
+    });
+
+    it("bulk delete clears the product's default even when other variants remain", async () => {
+      const { productId, defaultId } = await makeProductWithVariants();
+
+      await request(app)
+        .delete("/api/v1/variants/bulk-delete")
+        .set("Authorization", authToken)
+        .send({ variantIds: [defaultId] })
+        .expect(200);
+
+      const product = await prisma.product.findUnique({ where: { id: productId } });
+      expect(product).toMatchObject({ defaultVariantId: null, hasVariants: true });
+    });
+
+    it("bulk delete of another variant leaves the default alone", async () => {
+      const { productId, defaultId, otherId } = await makeProductWithVariants();
+
+      await request(app)
+        .delete("/api/v1/variants/bulk-delete")
+        .set("Authorization", authToken)
+        .send({ variantIds: [otherId] })
+        .expect(200);
+
+      const product = await prisma.product.findUnique({ where: { id: productId } });
+      expect(product).toMatchObject({ defaultVariantId: defaultId, hasVariants: true });
+    });
+
+    it("bulk update refuses to change which variant is the default", async () => {
+      const { otherId } = await makeProductWithVariants();
+
+      await request(app)
+        .put("/api/v1/variants/bulk-update")
+        .set("Authorization", authToken)
+        .send({ updates: [{ variantId: otherId, data: { isDefault: true } }] })
+        .expect(422);
+
+      const variant = await prisma.productVariant.findUnique({ where: { id: otherId } });
+      expect(variant?.isDefault).toBe(false);
+    });
+  });
+
   describe("GET /api/v1/categories/tree-view", () => {
     beforeAll(async () => {
       // Create category hierarchy
       const parent = await prisma.category.create({
         data: {
-          name: "Parent Category Tree",
-          slug: "parent-category-tree",
+          name: `Parent Category Tree ${runId}`,
+          slug: `parent-category-tree-${runId}`,
           displayOrder: 1,
         },
       });
@@ -375,14 +450,14 @@ describeDb("Bulk Operations", () => {
       await prisma.category.createMany({
         data: [
           {
-            name: "Child 1 Tree",
-            slug: "child-1-tree",
+            name: `Child 1 Tree ${runId}`,
+            slug: `child-1-tree-${runId}`,
             parentId: parent.id,
             displayOrder: 1,
           },
           {
-            name: "Child 2 Tree",
-            slug: "child-2-tree",
+            name: `Child 2 Tree ${runId}`,
+            slug: `child-2-tree-${runId}`,
             parentId: parent.id,
             displayOrder: 2,
           },
@@ -410,16 +485,16 @@ describeDb("Bulk Operations", () => {
     beforeAll(async () => {
       const cat1 = await prisma.category.create({
         data: {
-          name: "Reorder Test 1",
-          slug: "reorder-test-1",
+          name: `Reorder Test 1 ${runId}`,
+          slug: `reorder-test-1-${runId}`,
           displayOrder: 1,
         },
       });
 
       const cat2 = await prisma.category.create({
         data: {
-          name: "Reorder Test 2",
-          slug: "reorder-test-2",
+          name: `Reorder Test 2 ${runId}`,
+          slug: `reorder-test-2-${runId}`,
           displayOrder: 2,
         },
       });
@@ -512,7 +587,7 @@ describeDb("Bulk Operations", () => {
         .expect(400);
 
       expect(response.body).toHaveProperty("success", false);
-      expect(response.body.error.message).toMatch(/Duplicate slugs/i);
+      expect(response.body.message).toMatch(/Duplicate slugs/i);
     });
   });
 
@@ -577,7 +652,7 @@ describeDb("Bulk Operations", () => {
         .expect(400);
 
       expect(response.body).toHaveProperty("success", false);
-      expect(response.body.error.message).toMatch(/subcategories/i);
+      expect(response.body.message).toMatch(/subcategories/i);
     });
   });
 });

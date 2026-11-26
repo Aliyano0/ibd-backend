@@ -1643,7 +1643,7 @@ Current settings (optimized):
 ### CI and the production gate (spec 051)
 
 Every push runs `.github/workflows/ci.yml`: format, lint (capped warnings), typecheck, tests, build, npm audit,
-gitleaks, Semgrep and a Docker build. Dependabot opens weekly update pull requests.
+gitleaks, Semgrep, a Docker build, and the whole test suite on an empty PostgreSQL after applying the migrations. Dependabot opens weekly update pull requests.
 
 Production is deployed **only** when you start `deploy-production.yml` by hand (Actions → Deploy production → branch
 `main` → type `deploy`). It refuses a commit whose CI run did not succeed, applies migrations, pushes to the Space,
@@ -1817,7 +1817,7 @@ npx prisma generate
 # Start development server
 npm run dev
 
-# Run tests
+# Run tests (refuses a remote database: see Testing below)
 npm test
 
 # Test specific endpoint
@@ -1838,6 +1838,12 @@ tests/
 ```
 
 ### Running Tests
+
+Tests refuse a database that is not on this machine. If `.env` points at Neon, use one of these (more in
+`specs/051-production-foundation-and-signed-api.md` §7.1):
+
+- without a database: `DOTENV_CONFIG_PATH=/dev/null npm test`
+- with a local one: add `DATABASE_URL` and `DIRECT_URL`, both pointing at `127.0.0.1`
 
 ```bash
 # All tests
@@ -1892,6 +1898,10 @@ A signed visitor call carries the visitor's IP, so rate limits count per visitor
 store a keyed hash instead of the address. CORS is unchanged.
 
 A signature shows a request came through the storefront, not that a person made it.
+
+Who may call each route is listed and tested in `tests/unit/route-access.test.ts`; a new route needs a line there
+(spec §7.2). Tests refuse a database that is not on this machine, so plain `npm test` stops when `.env` points at
+Neon; spec §7.1 has the commands for running them.
 
 Format, rollout and secret rotation: `specs/051-production-foundation-and-signed-api.md`; headers and error reasons:
 `specs/051-production-foundation-and-signed-api-API.md`.

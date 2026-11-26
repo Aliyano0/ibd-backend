@@ -99,13 +99,21 @@ class DatabaseClient {
       // Note: Prisma middleware ($use) is not compatible with adapters
       // Retry logic and slow query detection can be implemented at the service layer if needed
 
-      // Connect with timeout
-      await Promise.race([
-        this.instance.$connect(),
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error("Database connection timeout after 30s")), 30000),
-        ),
-      ]);
+      // Connect with timeout. The timer is cleared either way: left pending, it keeps the process alive for 30 s.
+      let connectTimer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          this.instance.$connect(),
+          new Promise((_, reject) => {
+            connectTimer = setTimeout(
+              () => reject(new Error("Database connection timeout after 30s")),
+              30000,
+            );
+          }),
+        ]);
+      } finally {
+        clearTimeout(connectTimer);
+      }
 
       // Warmup query to ensure connection pool is ready
       logger.info("Warming up database connection...");

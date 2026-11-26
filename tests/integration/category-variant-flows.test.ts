@@ -4,11 +4,14 @@
  */
 
 import { describeDb } from "../helpers/db-availability.js";
+import { createTestUser } from "../helpers/auth.js";
+import { findVariant } from "../helpers/variants.js";
 import request from "supertest";
 import { createApp } from "@/src/app.js";
 import DatabaseClient from "@config/database.js";
 
 describeDb("Category-Variant Integration Flows", () => {
+  const runId = Date.now();
   const app = createApp();
   let adminToken: string;
   let categoryId: string;
@@ -17,26 +20,7 @@ describeDb("Category-Variant Integration Flows", () => {
 
   // Setup: Create admin and login
   beforeAll(async () => {
-    const prisma = await DatabaseClient.connect();
-
-    await prisma.user.upsert({
-      where: { email: "integration-admin@example.com" },
-      update: {},
-      create: {
-        email: "integration-admin@example.com",
-        password: "$2a$10$test.hashed.password",
-        fullName: "Integration Test Admin",
-        role: "ADMIN",
-        emailVerified: true,
-      },
-    });
-
-    const loginResponse = await request(app).post("/api/v1/auth/login").send({
-      email: "integration-admin@example.com",
-      password: "test-password",
-    });
-
-    adminToken = loginResponse.body.data?.token || "";
+    adminToken = (await createTestUser("ADMIN", "integration-admin@example.com")).token;
   });
 
   // Cleanup after all tests
@@ -64,7 +48,7 @@ describeDb("Category-Variant Integration Flows", () => {
         .post("/api/v1/categories")
         .set("Authorization", `Bearer ${adminToken}`)
         .send({
-          name: "Integration Test Category",
+          name: `Integration Test Category ${runId}`,
           slug: `integration-category-${Date.now()}`,
           description: "Category for integration testing",
           isActive: true,
@@ -81,7 +65,7 @@ describeDb("Category-Variant Integration Flows", () => {
         .get(`/api/v1/categories/${createdCategoryId}`)
         .expect(200);
 
-      expect(readResponse.body.data.name).toBe("Integration Test Category");
+      expect(readResponse.body.data.name).toBe(`Integration Test Category ${runId}`);
       expect(readResponse.body.data.isActive).toBe(true);
 
       // Step 3: Update category
@@ -89,21 +73,23 @@ describeDb("Category-Variant Integration Flows", () => {
         .put(`/api/v1/categories/${createdCategoryId}`)
         .set("Authorization", `Bearer ${adminToken}`)
         .send({
-          name: "Updated Category Name",
+          name: `Updated Flow Category ${runId}`,
           description: "Updated description",
           isActive: false,
         })
         .expect(200);
 
-      expect(updateResponse.body.data.name).toBe("Updated Category Name");
+      expect(updateResponse.body.data.name).toBe(`Updated Flow Category ${runId}`);
       expect(updateResponse.body.data.isActive).toBe(false);
 
-      // Step 4: Verify update persisted
+      // Step 4: Verify update persisted. The category is hidden now: visitors get 404, an admin still sees it.
+      await request(app).get(`/api/v1/categories/${createdCategoryId}`).expect(404);
       const verifyResponse = await request(app)
         .get(`/api/v1/categories/${createdCategoryId}`)
+        .set("Authorization", `Bearer ${adminToken}`)
         .expect(200);
 
-      expect(verifyResponse.body.data.name).toBe("Updated Category Name");
+      expect(verifyResponse.body.data.name).toBe(`Updated Flow Category ${runId}`);
 
       // Step 5: Delete category
       const deleteResponse = await request(app)
@@ -123,7 +109,7 @@ describeDb("Category-Variant Integration Flows", () => {
         .post("/api/v1/categories")
         .set("Authorization", `Bearer ${adminToken}`)
         .send({
-          name: "Parent Category",
+          name: `Parent Category ${runId}`,
           slug: `parent-cat-${Date.now()}`,
           isActive: true,
         })
@@ -136,7 +122,7 @@ describeDb("Category-Variant Integration Flows", () => {
         .post("/api/v1/categories")
         .set("Authorization", `Bearer ${adminToken}`)
         .send({
-          name: "Child Category",
+          name: `Child Category ${runId}`,
           slug: `child-cat-${Date.now()}`,
           parentId: parentId,
           isActive: true,
@@ -170,7 +156,7 @@ describeDb("Category-Variant Integration Flows", () => {
         .post("/api/v1/categories")
         .set("Authorization", `Bearer ${adminToken}`)
         .send({
-          name: "Notebooks",
+          name: `Notebooks ${runId}`,
           slug: `notebooks-flow-${Date.now()}`,
           isActive: true,
         });
@@ -186,6 +172,7 @@ describeDb("Category-Variant Integration Flows", () => {
         .send({
           name: "Test Notebook with Variants",
           slug: `test-notebook-flow-${Date.now()}`,
+          sku: `TEST-FLOW-${Date.now()}`,
           description: "Integration test notebook",
           price: 250,
           stockQuantity: 0,
@@ -263,12 +250,12 @@ describeDb("Category-Variant Integration Flows", () => {
         .expect(200);
 
       // Verify new default
-      const newDefaultCheck = await request(app).get(`/api/v1/variants/${variantId}`).expect(200);
-      expect(newDefaultCheck.body.data.isDefault).toBe(true);
+      const newDefault = await findVariant(app, productId, variantId, adminToken);
+      expect(newDefault?.isDefault).toBe(true);
 
       // Verify old default is unset
-      const oldDefaultCheck = await request(app).get(`/api/v1/variants/${variant1Id}`).expect(200);
-      expect(oldDefaultCheck.body.data.isDefault).toBe(false);
+      const oldDefault = await findVariant(app, productId, variant1Id, adminToken);
+      expect(oldDefault?.isDefault).toBe(false);
 
       // Step 7: Update variant stock
       await request(app)
@@ -279,8 +266,8 @@ describeDb("Category-Variant Integration Flows", () => {
         })
         .expect(200);
 
-      const stockCheck = await request(app).get(`/api/v1/variants/${variantId}`).expect(200);
-      expect(stockCheck.body.data.stockQuantity).toBe(150);
+      const stockCheck = await findVariant(app, productId, variantId, adminToken);
+      expect(stockCheck).toMatchObject({ stockQuantity: 150 });
     });
   });
 
@@ -377,7 +364,7 @@ describeDb("Category-Variant Integration Flows", () => {
         .post("/api/v1/categories")
         .set("Authorization", `Bearer ${adminToken}`)
         .send({
-          name: "Cascade Test Category",
+          name: `Cascade Test Category ${runId}`,
           slug: `cascade-cat-${Date.now()}`,
           isActive: true,
         })
@@ -391,6 +378,7 @@ describeDb("Category-Variant Integration Flows", () => {
         .send({
           name: "Cascade Test Product",
           slug: `cascade-prod-${Date.now()}`,
+          sku: `TEST-CASCADE-${Date.now()}`,
           price: 100,
           stockQuantity: 50,
           categoryIds: [testCatId],
@@ -427,6 +415,7 @@ describeDb("Category-Variant Integration Flows", () => {
         .send({
           name: "Bulk Variants Product",
           slug: `bulk-variants-${Date.now()}`,
+          sku: `TEST-BULKVAR-${Date.now()}`,
           price: 250,
           stockQuantity: 0,
           categoryIds: [categoryId],
@@ -437,7 +426,7 @@ describeDb("Category-Variant Integration Flows", () => {
 
       // Bulk create variants
       const bulkResponse = await request(app)
-        .post("/api/v1/admin/variants/bulk-create")
+        .post("/api/v1/variants/bulk-create")
         .set("Authorization", `Bearer ${adminToken}`)
         .send({
           productId: bulkProductId,
@@ -467,7 +456,7 @@ describeDb("Category-Variant Integration Flows", () => {
         })
         .expect(201);
 
-      expect(bulkResponse.body.data.length).toBe(3);
+      expect(bulkResponse.body.data.variants.length).toBe(3);
 
       // Verify all variants were created
       const variantsCheck = await request(app)
@@ -544,7 +533,7 @@ describeDb("Category-Variant Integration Flows", () => {
           stockQuantity: 50,
           attributes: { size: "A5" },
         })
-        .expect(400);
+        .expect(409);
 
       // Verify only one variant with that SKU exists
       const variantsResponse = await request(app)
@@ -592,12 +581,11 @@ describeDb("Category-Variant Integration Flows", () => {
       expect(result2.status).toBe(200);
 
       // Final state should reflect both updates
-      const finalCheck = await request(app)
-        .get(`/api/v1/variants/${concurrentVariantId}`)
-        .expect(200);
+      const finalCheck = await findVariant(app, productId, concurrentVariantId, adminToken);
 
-      // One of the updates should be reflected
-      expect(finalCheck.body.data).toBeTruthy();
+      // The two updates touch different fields, so neither may undo the other
+      expect(finalCheck).toMatchObject({ stockQuantity: 150 });
+      expect(Number((finalCheck as { price?: string } | undefined)?.price)).toBe(300);
     });
   });
 });
