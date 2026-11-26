@@ -1,0 +1,13 @@
+# gitleaks configuration (spec 051). The default rules all stay on; this only names known false positives.
+[extend]
+useDefault = true
+
+# Made-up XPay-shaped values that the log-redaction test feeds to the logger to prove they are masked. All three
+# conditions must hold: this rule, this file and exactly one of these four values. Matching by value rather than by
+# commit keeps it working after a merge, squash or rebase.
+[[allowlists]]
+description = "fake keys in the log-redaction test"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^tests/unit/logger-redaction\.test\.ts$''']
+regexes = ['''^xpay_sk_test_(SECRETKEY123|ALTKEY456|PAIRKEY789|RAWKEY789)$''']

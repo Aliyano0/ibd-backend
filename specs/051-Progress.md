@@ -10,7 +10,8 @@ Spec: [051-production-foundation-and-signed-api.md](./051-production-foundation-
 | 4. Manual production deploy | ✅ written | 2026-11-26 | First version used a `production` environment gate; changed to manual start only (spec §3). Never run yet |
 | 5. Tests green without a database | ✅ done | 2026-11-26 | DB suites skip without a database; email guard test no longer depends on quote style |
 | 6. Signed storefront calls and IP hashing | ✅ done | 2026-11-26 | 64 unit cases; run locally in `enforce` with the storefront on the dev database |
-| 7. Repository settings, push, first CI run | ⏳ owner | — | See below |
+| 7a. Push and first CI run | ✅ pushed | 2026-11-26 | First run failed: test hang, gitleaks and Semgrep false positives; fixed (test cases, “First CI run”) |
+| 7b. Repository variables and secrets, merge | ⏳ owner | — | See below |
 | 8. Rollout: `off` → `log` → `enforce` | ⏳ owner | — | Spec §5. Storefront first, then the Space secrets |
 
 ## Owner steps

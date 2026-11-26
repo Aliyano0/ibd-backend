@@ -201,5 +201,5 @@ export function cleanupTrackingCache(): void {
   logger.debug("[Registration Tracking] Cache cleaned", { activeIps: registrationCache.size });
 }
 
-// Run cleanup every hour
-setInterval(cleanupTrackingCache, 60 * 60 * 1000);
+// Run cleanup every hour. `unref` so this timer alone never keeps the process alive.
+setInterval(cleanupTrackingCache, 60 * 60 * 1000).unref();

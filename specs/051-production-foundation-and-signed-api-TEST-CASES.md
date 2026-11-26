@@ -64,3 +64,20 @@ Not run locally: XPay payment, a real file or image upload, Google sign-in, regi
 | M6 | `enforce`: repeat M1–M4 | All work |
 | M7 | `enforce`: `curl` the products URL | `403` |
 | M8 | Deploy workflow with the wrong word, from another branch, or before CI is green | Refused; nothing migrated |
+
+## First CI run (2026-11-26, commit 2025b05) and fixes
+Format, lint and typecheck steps ran before the test step; the Docker build and npm audit passed. Three problems:
+
+| # | Problem | Cause | Fix |
+|---|---|---|---|
+| C1 | `npm test` hit the 20-minute limit after 593 tests had passed | Two cleanup timers (`utils/cache.ts`, `registrationTracking.middleware.ts`) and the cron jobs started by loading the app kept Jest alive. With one worker (as on the runner) tests run in the main process; with several, Jest ends the workers, which hid it locally | `.unref()` on both timers; `tests/setup.ts` sets `JOBS_ENABLED=false` |
+| C2 | gitleaks: 4 `generic-api-key` findings | Made-up keys in `tests/unit/logger-redaction.test.ts`, re-added by reformatting | `.gitleaks.toml`: that rule, that file and those four values only |
+| C3 | Semgrep: `tainted-sql-string` | An error message containing "delete"; no SQL (the query is Prisma) | `nosemgrep` for that one rule on that line |
+
+Local check of C1: `jest --maxWorkers=1` in a clean copy without `.env` hung before the fix; after it, exits 0 in about
+31 s with 593 passed. Run it this way to reproduce the runner. C2/C3 were checked with gitleaks 8.30.1 and Semgrep
+1.179.0: no findings, and a different fake key in the same file is still reported.
+
+**Database job (not required):** 5 suites, 98 tests fail on an empty PostgreSQL 17. The most common error is
+``Argument `sku` is missing`` from old test fixtures; some requests also return 401 (not yet traced).
+

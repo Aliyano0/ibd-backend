@@ -388,6 +388,8 @@ export const bulkDeleteCategories = async (
       sendError(
         res,
         HTTP_STATUS.BAD_REQUEST,
+        // Not SQL: an error message that happens to contain "delete". The query above goes through Prisma.
+        // nosemgrep: javascript.express.security.injection.tainted-sql-string.tainted-sql-string
         `Cannot delete categories with subcategories: ${names.join(", ")}. Delete subcategories first.`,
         ERROR_CODES.INVALID_INPUT,
       );

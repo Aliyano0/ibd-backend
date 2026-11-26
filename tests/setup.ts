@@ -12,6 +12,9 @@ import "dotenv/config";
 
 // Mock environment variables for testing
 process.env.NODE_ENV = "test";
+// No scheduled jobs in tests. Loading the app calls initializeJobs(), which would register the real crons
+// (abandoned-cart email, payment sweeps) against whatever database is configured, and their timers stop Jest exiting.
+process.env.JOBS_ENABLED = "false";
 process.env.PORT = "5001";
 process.env.JWT_SECRET = "test-jwt-secret-key-for-testing-only";
 // Required at boot by src/config/jwt.ts — provide it so tests never depend on a

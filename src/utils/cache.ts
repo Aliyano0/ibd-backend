@@ -85,13 +85,14 @@ class SimpleCache {
 // Singleton instance
 export const cache = new SimpleCache();
 
-// Auto-cleanup every 5 minutes
+// Auto-cleanup every 5 minutes. `unref`: housekeeping must never be what keeps the process alive (the HTTP server
+// does that), or a test run that imports this module never exits.
 setInterval(
   () => {
     cache.cleanExpired();
   },
   5 * 60 * 1000,
-);
+).unref();
 
 // Helper function to generate cache keys
 export const cacheKeys = {
