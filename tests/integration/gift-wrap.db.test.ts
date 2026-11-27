@@ -302,13 +302,18 @@ describeDb("gift wrap placement (spec 047)", () => {
   });
 
   it("the request schema caps the message at 120 characters and cleans control characters", () => {
-    const base = payload([
+    // A complete request, so that only the message can make it fail
+    const request = (lines: Parameters<typeof payload>[0]) => ({
+      ...payload(lines),
+      shippingMethodId: "any-delivery-method",
+    });
+    const base = request([
       { productId: wrappableId, quantity: 1, giftWrap: true, giftMessage: "x".repeat(121) },
     ]);
     expect(createOrderSchema.safeParse(base).success).toBe(false);
 
     const ok = createOrderSchema.safeParse(
-      payload([
+      request([
         { productId: wrappableId, quantity: 1, giftWrap: true, giftMessage: "a\u0000b\n\nc" },
       ]),
     );
