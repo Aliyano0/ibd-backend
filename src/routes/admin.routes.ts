@@ -24,6 +24,12 @@ import {
   createCategorySchema,
   updateCategorySchema,
 } from "@validators/product.validator.js";
+import * as brandController from "@controllers/brand.controller.js";
+import {
+  createBrandSchema,
+  updateBrandSchema,
+  reorderBrandsSchema,
+} from "@validators/brand.validator.js";
 
 const router = Router();
 
@@ -134,6 +140,14 @@ router.put("/categories/:id", validateBody(updateCategorySchema), productControl
 
 // Delete category
 router.delete("/categories/:id", productController.deleteCategory);
+
+// ── Brands and publishers (spec 052) ─────────────────────────────────────────────────────
+router.get("/brands", brandController.listBrandsForAdmin);
+router.post("/brands", validateBody(createBrandSchema), brandController.createBrand);
+// Before "/brands/:id", which would otherwise take "reorder" for an id.
+router.put("/brands/reorder", validateBody(reorderBrandsSchema), brandController.reorderBrands);
+router.put("/brands/:id", validateBody(updateBrandSchema), brandController.updateBrand);
+router.delete("/brands/:id", brandController.removeBrand);
 
 // ============================================
 // FEATURE SWITCHES (ADMIN ONLY — spec 047)
