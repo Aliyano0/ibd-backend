@@ -28,3 +28,8 @@ Spec: [052-brand-filters.md](./052-brand-filters.md) · Frontend: `ibd-frontend/
 - For the owner: "M&G Writing Pencils" is not in the Pencils category in the local copy, so M&G does not appear when
   filtering Pencils. Check the product's categories in production.
 
+## 2026-11-28
+- Owner confirmed that Euro Pen and Garden are brands.
+- Owner will review the brand assignments for the live products before the rollout. Do not run
+  `brands:assign` on production until that review is done and the go-ahead is given.
+
