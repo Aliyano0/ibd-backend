@@ -123,7 +123,8 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
           where: { id: item.variantId },
         });
 
-        if (!variant || !variant.isActive) {
+        // The variant must be this product's own: its price is what gets charged (spec 051 §7.6).
+        if (!variant || variant.productId !== product.id || !variant.isActive) {
           throw new BadRequestError(
             `Variant for ${product.name} is not available`,
           );
