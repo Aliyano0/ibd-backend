@@ -190,3 +190,22 @@ ORDER BY o."createdAt" DESC;
 ```
 
 After deploying, check on the storefront: frontend spec 048 test cases V1–V8.
+
+## Secret scan and merge commits (2026-11-27)
+The first push containing a merge failed (run 45929019973): `gitleaks scanned 1 of 2 commits`. No secret was found.
+Git shows no changes for a merge commit by default, so gitleaks never read one, while the script counted it. That also
+meant **a secret typed while resolving a conflict was not scanned**.
+
+`.github/scripts/gitleaks-scan.sh` now compares merges with their first parent, and expects exactly the commits that
+have text to read. Checked locally with gitleaks 8.30.1 (checksum as pinned in CI) on throwaway repositories, using a
+made-up token generated per run:
+
+| Case | Result |
+|---|---|
+| Secret in an ordinary commit · only in a merge resolution · added then removed on a merged branch | Found, job fails (the second was **missed** before) |
+| Clean merge · `--no-ff` release merge · merge changing nothing · deletion-only commit · empty commit | Passes (all failed before) |
+| A range Git cannot read | Fails |
+| The failed push, all CI-branch commits since `main`, a simulated release merge | Every commit read, no leaks |
+
+The storefront repository has the same script and needs the same change before it merges.
+

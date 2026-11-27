@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Scans the commits a push or pull request adds for secrets. gitleaks reports a git error
 # as "0 commits scanned" and exits 0, so this counts the commits itself first and fails unless gitleaks read every one.
+# Merge commits are compared with their first parent. Without that git shows no changes for them, so a secret typed
+# while resolving a conflict was never scanned.
 # Environment: GITLEAKS (the binary), EVENT, BEFORE, PR_BASE, PR_HEAD, GITHUB_SHA, GITHUB_REF_NAME, RUNNER_TEMP.
 set -euo pipefail
 
@@ -19,11 +21,16 @@ fi
 
 # The range may be several git log arguments, so it is split on purpose. A range git can't read fails here.
 # shellcheck disable=SC2086
-expected=$(git rev-list --count $range)
-echo "Scanning $expected commit(s): $range"
+total=$(git rev-list --count $range)
+# gitleaks counts a commit only when there is text to read in it: changed lines in a file that is neither binary nor
+# deleted. Empty commits, deletions, plain renames and binary-only commits are not counted.
+# shellcheck disable=SC2086
+expected=$(git log --diff-merges=first-parent --diff-filter=d --numstat --format='commit %H' $range |
+  awk '$1 == "commit" { c = $2; next } NF >= 3 && $1 != "-" && $1 + $2 > 0 && !seen[c]++ { n++ } END { print n + 0 }')
+echo "Scanning $total commit(s), $expected with text to read: $range"
 
 log="${RUNNER_TEMP:-/tmp}/gitleaks.log"
-"$GITLEAKS" git --log-opts="$range" --redact --no-banner --verbose . 2>&1 | tee "$log"
+"$GITLEAKS" git --log-opts="--diff-merges=first-parent $range" --redact --no-banner --verbose . 2>&1 | tee "$log"
 
 scanned=$(sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -oE '[0-9]+ commits scanned' | grep -oE '^[0-9]+' || echo none)
 if [ "$scanned" != "$expected" ]; then
