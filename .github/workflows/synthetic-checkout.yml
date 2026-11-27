@@ -38,7 +38,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version-file: '.nvmrc'
+          node-version-file: ".nvmrc"
           cache: npm
           cache-dependency-path: ibd-backend/package-lock.json
 
@@ -65,6 +65,8 @@ jobs:
         env:
           SPACE_URL: ${{ vars.SPACE_URL }}
           METRICS_TOKEN: ${{ secrets.METRICS_TOKEN }}
+          # Spec 051: needed once the API enforces request signatures. Empty is fine before then.
+          INTERNAL_API_HMAC_SECRET: ${{ secrets.INTERNAL_API_HMAC_SECRET }}
         run: |
           set +e
           node scripts/synthetic-checkout.mjs | tee synthetic-result.json

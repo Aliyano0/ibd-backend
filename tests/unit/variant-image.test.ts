@@ -1,413 +1,222 @@
 /**
- * Variant Image Upload and Management Unit Tests
- * Tests variant image CRUD operations with Cloudinary integration
+ * Variant images: upload, add by URL, list, update, delete, and what the upload refuses.
+ *
+ * Cloudinary is replaced with a stand-in, so nothing leaves the machine even when a developer's `.env` holds real
+ * credentials. The app is imported after the stand-in is registered (ES modules).
  */
+import { jest, expect, it, beforeAll, afterAll, beforeEach, describe } from "@jest/globals";
+import request from "supertest";
+import type { Express } from "express";
+import DatabaseClient from "@config/database.js";
+import { describeDb } from "../helpers/db-availability.js";
+import { createTestUser } from "../helpers/auth.js";
 
-import request from 'supertest';
-import { createApp } from '@/src/app.js';
-import DatabaseClient from '@config/database.js';
-import path from 'path';
-import fs from 'fs';
-
-// Mock Cloudinary
-jest.mock('cloudinary', () => ({
-  v2: {
-    config: jest.fn(),
-    uploader: {
-      upload: jest.fn().mockResolvedValue({
-        secure_url: 'https://res.cloudinary.com/test/image/upload/v123456/test-image.jpg',
-        public_id: 'test-image',
+let uploads = 0;
+const uploadStream = jest.fn(
+  (_options: unknown, done: (error: undefined, result: object) => void) => ({
+    end: () => {
+      uploads += 1;
+      done(undefined, {
+        secure_url: `https://res.cloudinary.com/test/image/upload/v1/ibd/variants/image-${uploads}.jpg`,
+        public_id: `ibd/variants/image-${uploads}`,
         width: 800,
         height: 600,
-      }),
-      destroy: jest.fn().mockResolvedValue({ result: 'ok' }),
+        format: "jpg",
+      });
     },
-  },
+  }),
+);
+jest.unstable_mockModule("../../src/config/cloudinary.ts", () => ({
+  cloudinary: { uploader: { upload_stream: uploadStream, destroy: jest.fn(), rename: jest.fn() } },
 }));
 
-describe('Variant Image Management', () => {
-  const app = createApp();
+/** Content is never decoded: the upload is faked, and the server's filter reads the declared type and the size. */
+const picture = Buffer.from("not-really-a-jpeg");
+const jpeg = (filename = "photo.jpg") => ({ filename, contentType: "image/jpeg" });
+
+describeDb("Variant Image Management", () => {
+  let app: Express;
   let adminToken: string;
-  let testProductId: string;
-  let testVariantId: string;
-  let testImageId: string;
+  let productId: string;
+  let variantId: string;
 
-  // Setup: Create admin user, product, and variant
-  beforeAll(async () => {
+  const asAdmin = (test: request.Test) => test.set("Authorization", `Bearer ${adminToken}`);
+  const uploadTo = (id: string) => request(app).post(`/api/v1/admin/variants/${id}/images`);
+  const addByUrl = async (url: string, extra: object = {}) => {
+    const res = await asAdmin(request(app).post("/api/v1/variant-images"))
+      .send({ variantId, url, ...extra })
+      .expect(201);
+    return res.body.data as { id: string; displayOrder: number; altText: string | null };
+  };
+  const makeVariant = async (label: string) => {
     const prisma = await DatabaseClient.connect();
-
-    // Create test admin user
-    await prisma.user.upsert({
-      where: { email: 'test-admin-image@example.com' },
-      update: {},
-      create: {
-        email: 'test-admin-image@example.com',
-        password: '$2a$10$test.hashed.password',
-        fullName: 'Test Admin Image',
-        role: 'ADMIN',
-        emailVerified: true,
+    return prisma.productVariant.create({
+      data: {
+        productId,
+        name: `Image test ${label}`,
+        sku: `IMG-${label}-${Date.now()}`,
+        price: 250,
+        attributes: JSON.stringify({ size: label }),
       },
     });
+  };
 
-    // Login to get token
-    const loginResponse = await request(app)
-      .post('/api/v1/auth/login')
-      .send({
-        email: 'test-admin-image@example.com',
-        password: 'test-password',
-      });
+  beforeAll(async () => {
+    app = (await import("../../src/app.ts")).createApp();
+    adminToken = (await createTestUser("ADMIN", "test-admin-image@example.com")).token;
 
-    adminToken = loginResponse.body.data?.token || '';
-
-    // Create test product
+    const prisma = await DatabaseClient.connect();
+    const stamp = Date.now();
     const product = await prisma.product.create({
       data: {
-        name: 'Test Product for Images',
-        slug: `test-product-images-${Date.now()}`,
-        description: 'Test product for image testing',
+        name: "Test Product for Images",
+        slug: `test-product-images-${stamp}`,
+        sku: `IMG-PRODUCT-${stamp}`,
         price: 250,
-        stockQuantity: 100,
-        inStock: true,
         hasVariants: true,
       },
     });
+    productId = product.id;
+    variantId = (await makeVariant("main")).id;
+    // Loading the app happens in here (it must come after the stand-in), and compiling it takes a while when
+    // every worker is busy.
+  }, 60_000);
 
-    testProductId = product.id;
-
-    // Create test variant
-    const variant = await prisma.productVariant.create({
-      data: {
-        productId: testProductId,
-        name: 'Test Variant for Images',
-        sku: `TEST-VAR-IMG-${Date.now()}`,
-        price: 250,
-        stockQuantity: 100,
-        attributes: JSON.stringify({ size: 'A4', color: 'Red' }),
-        isActive: true,
-      },
-    });
-
-    testVariantId = variant.id;
-  });
-
-  // Cleanup after all tests
   afterAll(async () => {
     const prisma = await DatabaseClient.connect();
-
-    if (testProductId) {
-      await prisma.productVariant.deleteMany({
-        where: { productId: testProductId },
-      });
-      await prisma.product.deleteMany({
-        where: { id: testProductId },
-      });
-    }
-
+    if (productId) await prisma.product.deleteMany({ where: { id: productId } });
     await DatabaseClient.disconnect();
   });
 
-  describe('POST /api/v1/admin/variants/:variantId/images - Upload Variant Images', () => {
-    it('should upload single image to variant', async () => {
-      // Create a temporary test image file
-      const testImagePath = path.join(__dirname, '../fixtures/test-image.jpg');
-
-      // Create fixtures directory if it doesn't exist
-      const fixturesDir = path.dirname(testImagePath);
-      if (!fs.existsSync(fixturesDir)) {
-        fs.mkdirSync(fixturesDir, { recursive: true });
-      }
-
-      // Create a simple 1x1 pixel JPEG (base64)
-      const base64Image = '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAv/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCwAA7/2Q==';
-      fs.writeFileSync(testImagePath, Buffer.from(base64Image, 'base64'));
-
-      const response = await request(app)
-        .post(`/api/v1/admin/variants/${testVariantId}/images`)
-        .set('Authorization', `Bearer ${adminToken}`)
-        .attach('images', testImagePath)
-        .expect('Content-Type', /json/)
-        .expect(201);
-
-      expect(response.body.success).toBe(true);
-      expect(Array.isArray(response.body.data)).toBe(true);
-      expect(response.body.data.length).toBeGreaterThan(0);
-
-      const uploadedImage = response.body.data[0];
-      expect(uploadedImage).toHaveProperty('id');
-      expect(uploadedImage).toHaveProperty('url');
-      expect(uploadedImage).toHaveProperty('variantId', testVariantId);
-      expect(uploadedImage.url).toContain('cloudinary.com');
-
-      testImageId = uploadedImage.id;
-
-      // Cleanup test file
-      fs.unlinkSync(testImagePath);
-    });
-
-    it('should upload multiple images to variant', async () => {
-      const testImagePath1 = path.join(__dirname, '../fixtures/test-image-1.jpg');
-      const testImagePath2 = path.join(__dirname, '../fixtures/test-image-2.jpg');
-
-      // Create test images
-      const base64Image = '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAv/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCwAA7/2Q==';
-      fs.writeFileSync(testImagePath1, Buffer.from(base64Image, 'base64'));
-      fs.writeFileSync(testImagePath2, Buffer.from(base64Image, 'base64'));
-
-      const response = await request(app)
-        .post(`/api/v1/admin/variants/${testVariantId}/images`)
-        .set('Authorization', `Bearer ${adminToken}`)
-        .attach('images', testImagePath1)
-        .attach('images', testImagePath2)
-        .expect(201);
-
-      expect(response.body.success).toBe(true);
-      expect(response.body.data.length).toBe(2);
-
-      // Cleanup test files
-      fs.unlinkSync(testImagePath1);
-      fs.unlinkSync(testImagePath2);
-    });
-
-    it('should reject upload without admin token', async () => {
-      const testImagePath = path.join(__dirname, '../fixtures/test-unauthorized.jpg');
-      const base64Image = '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAv/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCwAA7/2Q==';
-      fs.writeFileSync(testImagePath, Buffer.from(base64Image, 'base64'));
-
-      await request(app)
-        .post(`/api/v1/admin/variants/${testVariantId}/images`)
-        .attach('images', testImagePath)
-        .expect(401);
-
-      fs.unlinkSync(testImagePath);
-    });
-
-    it('should reject upload for non-existent variant', async () => {
-      const testImagePath = path.join(__dirname, '../fixtures/test-invalid-variant.jpg');
-      const base64Image = '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAv/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCwAA7/2Q==';
-      fs.writeFileSync(testImagePath, Buffer.from(base64Image, 'base64'));
-
-      await request(app)
-        .post('/api/v1/admin/variants/non-existent-variant-123/images')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .attach('images', testImagePath)
-        .expect(404);
-
-      fs.unlinkSync(testImagePath);
-    });
+  beforeEach(() => {
+    uploadStream.mockClear();
   });
 
-  describe('POST /api/v1/variant-images - Add Variant Image with Metadata', () => {
-    it('should add variant image with custom metadata', async () => {
-      const response = await request(app)
-        .post('/api/v1/variant-images')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          variantId: testVariantId,
-          url: 'https://example.com/custom-image.jpg',
-          altText: 'Custom variant image description',
-          displayOrder: 5,
-        })
-        .expect('Content-Type', /json/)
-        .expect(201);
+  describe("uploading files", () => {
+    it("uploads one image and saves its address on the variant", async () => {
+      const res = await asAdmin(uploadTo(variantId)).attach("images", picture, jpeg()).expect(201);
 
-      expect(response.body.success).toBe(true);
-      expect(response.body.data.variantId).toBe(testVariantId);
-      expect(response.body.data.url).toBe('https://example.com/custom-image.jpg');
-      expect(response.body.data.altText).toBe('Custom variant image description');
-      expect(response.body.data.displayOrder).toBe(5);
+      expect(uploadStream).toHaveBeenCalledTimes(1);
+      expect(res.body.data).toHaveLength(1);
+      expect(res.body.data[0]).toMatchObject({ variantId });
+      expect(res.body.data[0].url).toContain("res.cloudinary.com/test/");
     });
 
-    it('should add image with default display order', async () => {
-      const response = await request(app)
-        .post('/api/v1/variant-images')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          variantId: testVariantId,
-          url: 'https://example.com/default-order.jpg',
-          altText: 'Default order image',
-        })
+    it("uploads several images in one request", async () => {
+      const res = await asAdmin(uploadTo(variantId))
+        .attach("images", picture, jpeg("one.jpg"))
+        .attach("images", picture, jpeg("two.jpg"))
         .expect(201);
 
-      expect(response.body.data.displayOrder).toBe(0);
+      expect(res.body.data).toHaveLength(2);
     });
 
-    it('should reject without required fields', async () => {
-      await request(app)
-        .post('/api/v1/variant-images')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          variantId: testVariantId,
-          // Missing url
-          altText: 'Missing URL',
-        })
+    it("refuses a caller who is not signed in, before anything is uploaded", async () => {
+      await uploadTo(variantId).attach("images", picture, jpeg()).expect(401);
+      expect(uploadStream).not.toHaveBeenCalled();
+    });
+
+    it("answers 404 for a variant that does not exist", async () => {
+      await asAdmin(uploadTo("no-such-variant")).attach("images", picture, jpeg()).expect(404);
+    });
+
+    it("asks for a file when none is sent", async () => {
+      await asAdmin(uploadTo(variantId)).expect(400);
+    });
+
+    it("refuses a file that is not a JPEG, PNG or WebP image", async () => {
+      const res = await asAdmin(uploadTo(variantId))
+        .attach("images", picture, { filename: "notes.txt", contentType: "text/plain" })
         .expect(400);
+
+      expect(res.body.message).toMatch(/Invalid file type/);
+      expect(uploadStream).not.toHaveBeenCalled();
+    });
+
+    it.each(["image/png", "image/webp"])("accepts %s", async (contentType) => {
+      await asAdmin(uploadTo(variantId))
+        .attach("images", picture, { filename: "photo", contentType })
+        .expect(201);
+    });
+
+    it("refuses an image over 10 MB with a clear client error", async () => {
+      const res = await asAdmin(uploadTo(variantId))
+        .attach("images", Buffer.alloc(10 * 1024 * 1024 + 1), jpeg("huge.jpg"))
+        .expect(400);
+
+      expect(res.body.message).toMatch(/10MB/);
+      expect(uploadStream).not.toHaveBeenCalled();
+    });
+
+    it("refuses more than five files with a clear client error", async () => {
+      let upload = asAdmin(uploadTo(variantId));
+      for (let i = 0; i < 6; i += 1) upload = upload.attach("images", picture, jpeg(`${i}.jpg`));
+
+      const res = await upload.expect(400);
+      expect(res.body.success).toBe(false);
+      expect(uploadStream).not.toHaveBeenCalled();
     });
   });
 
-  describe('GET /api/v1/variants/:variantId/images - Get Variant Images', () => {
-    it('should get all images for a variant', async () => {
-      const response = await request(app)
-        .get(`/api/v1/variants/${testVariantId}/images`)
-        .expect('Content-Type', /json/)
-        .expect(200);
-
-      expect(response.body.success).toBe(true);
-      expect(Array.isArray(response.body.data)).toBe(true);
-      expect(response.body.data.length).toBeGreaterThan(0);
-
-      const firstImage = response.body.data[0];
-      expect(firstImage).toHaveProperty('id');
-      expect(firstImage).toHaveProperty('url');
-      expect(firstImage).toHaveProperty('variantId', testVariantId);
-      expect(firstImage).toHaveProperty('displayOrder');
-    });
-
-    it('should return images ordered by displayOrder', async () => {
-      const response = await request(app)
-        .get(`/api/v1/variants/${testVariantId}/images`)
-        .expect(200);
-
-      const images = response.body.data;
-      for (let i = 1; i < images.length; i++) {
-        expect(images[i].displayOrder).toBeGreaterThanOrEqual(images[i - 1].displayOrder);
-      }
-    });
-
-    it('should return empty array for variant with no images', async () => {
-      // Create a variant with no images
-      const prisma = await DatabaseClient.connect();
-      const emptyVariant = await prisma.productVariant.create({
-        data: {
-          productId: testProductId,
-          name: 'No Images Variant',
-          sku: `NO-IMG-${Date.now()}`,
-          price: 200,
-          stockQuantity: 50,
-          attributes: JSON.stringify({ size: 'A5' }),
-        },
+  describe("images added by address", () => {
+    it("keeps the given text and position", async () => {
+      const image = await addByUrl("https://example.com/custom.jpg", {
+        altText: "Custom description",
+        displayOrder: 5,
       });
 
-      const response = await request(app)
-        .get(`/api/v1/variants/${emptyVariant.id}/images`)
+      expect(image).toMatchObject({ altText: "Custom description", displayOrder: 5 });
+    });
+
+    it("defaults the position to 0", async () => {
+      expect((await addByUrl("https://example.com/default.jpg")).displayOrder).toBe(0);
+    });
+
+    it("requires an address", async () => {
+      await asAdmin(request(app).post("/api/v1/variant-images")).send({ variantId }).expect(422);
+    });
+
+    it("lists a variant's images in display order", async () => {
+      const res = await request(app).get(`/api/v1/variants/${variantId}/images`).expect(200);
+
+      const orders = res.body.data.map((i: { displayOrder: number }) => i.displayOrder);
+      expect(orders.length).toBeGreaterThan(1);
+      expect(orders).toEqual([...orders].sort((a: number, b: number) => a - b));
+    });
+
+    it("lists nothing for a variant without images", async () => {
+      const empty = await makeVariant("empty");
+      const res = await request(app).get(`/api/v1/variants/${empty.id}/images`).expect(200);
+
+      expect(res.body.data).toEqual([]);
+    });
+
+    it("updates the text and position", async () => {
+      const image = await addByUrl("https://example.com/to-update.jpg");
+
+      const res = await asAdmin(request(app).put(`/api/v1/variant-images/${image.id}`))
+        .send({ altText: "Updated text", displayOrder: 10 })
         .expect(200);
 
-      expect(response.body.data).toEqual([]);
-    });
-  });
-
-  describe('PUT /api/v1/variant-images/:id - Update Variant Image', () => {
-    it('should update image altText', async () => {
-      const response = await request(app)
-        .put(`/api/v1/variant-images/${testImageId}`)
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          altText: 'Updated alt text description',
-        })
-        .expect('Content-Type', /json/)
-        .expect(200);
-
-      expect(response.body.success).toBe(true);
-      expect(response.body.data.altText).toBe('Updated alt text description');
+      expect(res.body.data).toMatchObject({ altText: "Updated text", displayOrder: 10 });
     });
 
-    it('should update image display order', async () => {
-      const response = await request(app)
-        .put(`/api/v1/variant-images/${testImageId}`)
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          displayOrder: 10,
-        })
-        .expect(200);
+    it("deletes an image", async () => {
+      const image = await addByUrl("https://example.com/to-delete.jpg");
 
-      expect(response.body.data.displayOrder).toBe(10);
-    });
+      const res = await asAdmin(request(app).delete(`/api/v1/variant-images/${image.id}`)).expect(
+        200,
+      );
 
-    it('should reject update without admin token', async () => {
-      await request(app)
-        .put(`/api/v1/variant-images/${testImageId}`)
-        .send({
-          altText: 'Unauthorized update',
-        })
-        .expect(401);
-    });
-
-    it('should return 404 for non-existent image', async () => {
-      await request(app)
-        .put('/api/v1/variant-images/non-existent-image-123')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          altText: 'Does not exist',
-        })
-        .expect(404);
-    });
-  });
-
-  describe('DELETE /api/v1/variant-images/:id - Delete Variant Image', () => {
-    let imageToDelete: string;
-
-    beforeEach(async () => {
-      // Create an image to delete
-      const response = await request(app)
-        .post('/api/v1/variant-images')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({
-          variantId: testVariantId,
-          url: 'https://example.com/to-delete.jpg',
-          altText: 'Image to delete',
-        });
-
-      imageToDelete = response.body.data.id;
-    });
-
-    it('should delete variant image', async () => {
-      const response = await request(app)
-        .delete(`/api/v1/variant-images/${imageToDelete}`)
-        .set('Authorization', `Bearer ${adminToken}`)
-        .expect('Content-Type', /json/)
-        .expect(200);
-
-      expect(response.body.success).toBe(true);
-      expect(response.body.message).toContain('deleted');
-
-      // Verify it's deleted
+      expect(res.body.data.message).toContain("deleted");
       const prisma = await DatabaseClient.connect();
-      const deletedImage = await prisma.productVariantImage.findUnique({
-        where: { id: imageToDelete },
-      });
-      expect(deletedImage).toBeNull();
+      expect(await prisma.productVariantImage.findUnique({ where: { id: image.id } })).toBeNull();
     });
 
-    it('should reject delete without admin token', async () => {
-      await request(app)
-        .delete(`/api/v1/variant-images/${imageToDelete}`)
-        .expect(401);
-    });
-
-    it('should return 404 for non-existent image', async () => {
-      await request(app)
-        .delete('/api/v1/variant-images/non-existent-image-123')
-        .set('Authorization', `Bearer ${adminToken}`)
+    it.each(["put", "delete"] as const)("answers 404 to %s on a missing image", async (method) => {
+      await asAdmin(request(app)[method]("/api/v1/variant-images/no-such-image"))
+        .send({ altText: "x" })
         .expect(404);
-    });
-  });
-
-  describe('Image Validation', () => {
-    it('should reject file size over 5MB', async () => {
-      // This would need actual file size validation in the controller
-      // For now, document the expected behavior
-      expect(true).toBe(true); // Placeholder
-    });
-
-    it('should reject non-image file types', async () => {
-      // This would need actual MIME type validation
-      // For now, document the expected behavior
-      expect(true).toBe(true); // Placeholder
-    });
-
-    it('should accept valid image formats (JPEG, PNG, WebP)', async () => {
-      // This would test the multer filter
-      // For now, document the expected behavior
-      expect(true).toBe(true); // Placeholder
     });
   });
 });

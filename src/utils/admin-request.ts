@@ -1,4 +1,4 @@
-import type { Request } from 'express';
+import type { Request } from "express";
 
 /**
  * True when the request carries a valid **admin** access token.
@@ -8,11 +8,11 @@ import type { Request } from 'express';
  * `req.user` for a valid token and leaves it unset otherwise — an invalid or missing token simply
  * means "visitor", never an error.
  */
-export const isAdminRequest = (req: Request): boolean => req.user?.role === 'ADMIN';
+export const isAdminRequest = (req: Request): boolean => req.user?.role === "ADMIN";
 
 /**
  * True for an ADMIN **or MODERATOR** token — staff who may *see* inactive items and any customer's order
  * (read access), without the right to change the catalogue or settings (spec 048).
  */
 export const isStaffRequest = (req: Request): boolean =>
-  req.user?.role === 'ADMIN' || req.user?.role === 'MODERATOR';
+  req.user?.role === "ADMIN" || req.user?.role === "MODERATOR";

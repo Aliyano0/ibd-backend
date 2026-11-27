@@ -23,20 +23,20 @@
  * `REJECTED … http=400` for every wallet spelling — which is what §2.7's table records.
  */
 
-import 'dotenv/config';
-import { XPAY_CONFIG } from '../src/config/xpay.js';
-import { XPAY_API_PATHS, XPAY_CURRENCY } from '../src/services/xpay.constants.js';
-import { postSigned } from '../src/services/xpay.client.js';
+import "dotenv/config";
+import { XPAY_CONFIG } from "../src/config/xpay.js";
+import { XPAY_API_PATHS, XPAY_CURRENCY } from "../src/services/xpay.constants.js";
+import { postSigned } from "../src/services/xpay.client.js";
 
 const CANDIDATES = [
-  'card', // known-good control
-  'bank',
-  'token',
-  'wallet',
-  'jazzcash',
-  'jazzcash-wallet',
-  'easypaisa',
-  'easypaisa-wallet',
+  "card", // known-good control
+  "bank",
+  "token",
+  "wallet",
+  "jazzcash",
+  "jazzcash-wallet",
+  "easypaisa",
+  "easypaisa-wallet",
 ];
 
 interface CreateIntentResponse {
@@ -60,9 +60,9 @@ for (const value of CANDIDATES) {
     currency: XPAY_CURRENCY,
     payment_method_types: value,
     customer: {
-      name: 'Probe Customer',
-      email: 'probe@example.com',
-      phone: '+923001234567',
+      name: "Probe Customer",
+      email: "probe@example.com",
+      phone: "+923001234567",
     },
     metadata: { probe: value },
   };
@@ -70,14 +70,14 @@ for (const value of CANDIDATES) {
   try {
     const response = await postSigned<CreateIntentResponse>(XPAY_API_PATHS.CREATE_INTENT, body, {});
     console.log(
-      `ACCEPTED  ${value.padEnd(17)} pi_status=${response.pi_status ?? '?'} id=${response._id ?? '?'}`,
+      `ACCEPTED  ${value.padEnd(17)} pi_status=${response.pi_status ?? "?"} id=${response._id ?? "?"}`,
     );
   } catch (error) {
     const err = error as { code?: string; message?: string; details?: ProviderDetails };
     const details = err.details ?? {};
     console.log(
-      `REJECTED  ${value.padEnd(17)} code=${err.code ?? '?'} http=${details.status ?? '?'} ` +
-        `provider="${(details.xpayMessage ?? err.message ?? '').replace(/\s+/g, ' ').slice(0, 160)}"`,
+      `REJECTED  ${value.padEnd(17)} code=${err.code ?? "?"} http=${details.status ?? "?"} ` +
+        `provider="${(details.xpayMessage ?? err.message ?? "").replace(/\s+/g, " ").slice(0, 160)}"`,
     );
   }
 }

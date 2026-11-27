@@ -38,7 +38,7 @@ import {
   PaymentGatewayUnavailableError,
 } from "@utils/payment-errors.js";
 import { ERROR_CODES } from "@utils/constants.js";
-import { generateDisplayNumber } from '@utils/order-number.js';
+import { generateDisplayNumber } from "@utils/order-number.js";
 import {
   announceSkippedDbSuite,
   dbTestsAvailable,
@@ -126,9 +126,7 @@ const intentResponse = (paymentIntentId: string, piStatus: string) => ({
  */
 const counterValue = async (name: string): Promise<number> => {
   const { body } = await renderMetrics();
-  const match = body.match(
-    new RegExp(`^${name}\\s+([0-9]+(?:\\.[0-9]+)?)$`, "m"),
-  );
+  const match = body.match(new RegExp(`^${name}\\s+([0-9]+(?:\\.[0-9]+)?)$`, "m"));
   return match?.[1] === undefined ? 0 : Number.parseFloat(match[1]);
 };
 
@@ -249,8 +247,7 @@ const createFixture = async (
 
 const readPayment = (paymentId: string) =>
   prisma.payment.findUniqueOrThrow({ where: { id: paymentId } });
-const attemptsOf = (orderId: string) =>
-  prisma.xPayPaymentAttempt.count({ where: { orderId } });
+const attemptsOf = (orderId: string) => prisma.xPayPaymentAttempt.count({ where: { orderId } });
 
 /** The attempt the guards reconcile against — newest first, as `findLatestAttempt` reads it. */
 const latestAttempt = (orderId: string) =>
@@ -330,182 +327,146 @@ afterAll(async () => {
   const leaked = await prisma.order.count({
     where: { orderNumber: { startsWith: ORDER_PREFIX } },
   });
-  if (leaked > 0)
-    throw new Error(`Cleanup left ${leaked} test order(s) behind`);
+  if (leaked > 0) throw new Error(`Cleanup left ${leaked} test order(s) behind`);
 
   await DatabaseClient.disconnect();
 }, 90_000);
 
-describeDb(
-  "B1 — the per-order attempt cap (spec 041 §5.1, carding defence)",
-  () => {
-    it("refuses a new intent at the cap with a 429, and writes nothing", async () => {
-      const fixture = await createFixture({
-        attemptCount: XPAY_CONFIG.maxAttemptsPerOrder,
-      });
-      const attemptsBefore = await attemptsOf(fixture.orderId);
-      const paymentBefore = await readPayment(fixture.paymentId);
+describeDb("B1 — the per-order attempt cap (spec 041 §5.1, carding defence)", () => {
+  it("refuses a new intent at the cap with a 429, and writes nothing", async () => {
+    const fixture = await createFixture({
+      attemptCount: XPAY_CONFIG.maxAttemptsPerOrder,
+    });
+    const attemptsBefore = await attemptsOf(fixture.orderId);
+    const paymentBefore = await readPayment(fixture.paymentId);
 
-      const refusal = await createIntentForOrder(intentInput(fixture)).catch(
-        (error: unknown) => error,
-      );
+    const refusal = await createIntentForOrder(intentInput(fixture)).catch(
+      (error: unknown) => error,
+    );
 
-      expect(refusal).toBeInstanceOf(AttemptLimitReachedError);
-      expect((refusal as AttemptLimitReachedError).statusCode).toBe(429);
-      expect((refusal as AttemptLimitReachedError).code).toBe(
-        ERROR_CODES.ATTEMPT_LIMIT_REACHED,
-      );
-      // The retry hint is what the UI uses to pace the customer rather than letting them
-      // hammer the endpoint.
-      expect((refusal as AttemptLimitReachedError).details).toEqual({
-        retryAfter: 3600,
-      });
-
-      // The refusal is a *pre-flight* decision: no attempt row, no counter change, no PI.
-      expect(await attemptsOf(fixture.orderId)).toBe(attemptsBefore);
-      const paymentAfter = await readPayment(fixture.paymentId);
-      expect(paymentAfter.xpayAttemptCount).toBe(
-        paymentBefore.xpayAttemptCount,
-      );
-      expect(paymentAfter.xpayPaymentIntentId).toBe(
-        paymentBefore.xpayPaymentIntentId,
-      );
+    expect(refusal).toBeInstanceOf(AttemptLimitReachedError);
+    expect((refusal as AttemptLimitReachedError).statusCode).toBe(429);
+    expect((refusal as AttemptLimitReachedError).code).toBe(ERROR_CODES.ATTEMPT_LIMIT_REACHED);
+    // The retry hint is what the UI uses to pace the customer rather than letting them
+    // hammer the endpoint.
+    expect((refusal as AttemptLimitReachedError).details).toEqual({
+      retryAfter: 3600,
     });
 
-    it("answers with a way out instead of a dead end", async () => {
-      const fixture = await createFixture({
-        attemptCount: XPAY_CONFIG.maxAttemptsPerOrder,
-      });
+    // The refusal is a *pre-flight* decision: no attempt row, no counter change, no PI.
+    expect(await attemptsOf(fixture.orderId)).toBe(attemptsBefore);
+    const paymentAfter = await readPayment(fixture.paymentId);
+    expect(paymentAfter.xpayAttemptCount).toBe(paymentBefore.xpayAttemptCount);
+    expect(paymentAfter.xpayPaymentIntentId).toBe(paymentBefore.xpayPaymentIntentId);
+  });
 
-      const refusal = await createIntentForOrder(intentInput(fixture)).catch(
-        (error: unknown) => error,
-      );
-
-      // This is the copy the checkout shows, so it must name the alternatives: a cap that
-      // simply says "no" would lose the sale as well as the card.
-      expect((refusal as Error).message).toMatch(
-        /Cash on Delivery or Bank Transfer/,
-      );
+  it("answers with a way out instead of a dead end", async () => {
+    const fixture = await createFixture({
+      attemptCount: XPAY_CONFIG.maxAttemptsPerOrder,
     });
 
-    it('reports the cap through the status view, so the panel can hide "Try again"', async () => {
-      const fixture = await createFixture({
-        attemptCount: XPAY_CONFIG.maxAttemptsPerOrder,
-        piStatus: "failed",
-      });
+    const refusal = await createIntentForOrder(intentInput(fixture)).catch(
+      (error: unknown) => error,
+    );
 
-      const view = await getOrderPaymentStatus(statusViewInput(fixture));
+    // This is the copy the checkout shows, so it must name the alternatives: a cap that
+    // simply says "no" would lose the sale as well as the card.
+    expect((refusal as Error).message).toMatch(/Cash on Delivery or Bank Transfer/);
+  });
 
-      expect(view.attempts).toBe(XPAY_CONFIG.maxAttemptsPerOrder);
-      expect(view.attemptsRemaining).toBe(0);
-      expect(view.canRetry).toBe(false);
-      expect(view.hasLiveAttempt).toBe(false);
+  it('reports the cap through the status view, so the panel can hide "Try again"', async () => {
+    const fixture = await createFixture({
+      attemptCount: XPAY_CONFIG.maxAttemptsPerOrder,
+      piStatus: "failed",
     });
 
-    it("counts down and still offers a retry while attempts remain", async () => {
-      const fixture = await createFixture({
-        attemptCount: 2,
-        piStatus: "failed",
-      });
+    const view = await getOrderPaymentStatus(statusViewInput(fixture));
 
-      const view = await getOrderPaymentStatus(statusViewInput(fixture));
+    expect(view.attempts).toBe(XPAY_CONFIG.maxAttemptsPerOrder);
+    expect(view.attemptsRemaining).toBe(0);
+    expect(view.canRetry).toBe(false);
+    expect(view.hasLiveAttempt).toBe(false);
+  });
 
-      expect(view.attemptsRemaining).toBe(XPAY_CONFIG.maxAttemptsPerOrder - 2);
-      expect(view.canRetry).toBe(true);
-    });
-  },
-);
-
-describeDb(
-  "B2 — the in-flight lock (spec 041 §5.1, the double-charge window)",
-  () => {
-    it("lets one holder in and refuses the second with a 409", async () => {
-      const fixture = await createFixture();
-
-      await expect(
-        acquireIntentLock(fixture.paymentId),
-      ).resolves.toBeUndefined();
-      expect(
-        (await readPayment(fixture.paymentId)).xpayIntentLockedAt,
-      ).toBeInstanceOf(Date);
-
-      const loser = await acquireIntentLock(fixture.paymentId).catch(
-        (error: unknown) => error,
-      );
-
-      expect(loser).toBeInstanceOf(IntentInProgressError);
-      expect((loser as IntentInProgressError).statusCode).toBe(409);
-      expect((loser as IntentInProgressError).code).toBe(
-        ERROR_CODES.INTENT_IN_PROGRESS,
-      );
+  it("counts down and still offers a retry while attempts remain", async () => {
+    const fixture = await createFixture({
+      attemptCount: 2,
+      piStatus: "failed",
     });
 
-    it("self-heals a hold older than the TTL", async () => {
-      // The lock must expire on its own: a crashed request that never reaches its
-      // `finally` would otherwise block the customer for good.
-      const fixture = await createFixture();
-      await prisma.payment.update({
-        where: { id: fixture.paymentId },
-        data: {
-          xpayIntentLockedAt: new Date(Date.now() - LOCK_TTL_MS - 5_000),
-        },
-      });
+    const view = await getOrderPaymentStatus(statusViewInput(fixture));
 
-      await expect(
-        acquireIntentLock(fixture.paymentId),
-      ).resolves.toBeUndefined();
+    expect(view.attemptsRemaining).toBe(XPAY_CONFIG.maxAttemptsPerOrder - 2);
+    expect(view.canRetry).toBe(true);
+  });
+});
+
+describeDb("B2 — the in-flight lock (spec 041 §5.1, the double-charge window)", () => {
+  it("lets one holder in and refuses the second with a 409", async () => {
+    const fixture = await createFixture();
+
+    await expect(acquireIntentLock(fixture.paymentId)).resolves.toBeUndefined();
+    expect((await readPayment(fixture.paymentId)).xpayIntentLockedAt).toBeInstanceOf(Date);
+
+    const loser = await acquireIntentLock(fixture.paymentId).catch((error: unknown) => error);
+
+    expect(loser).toBeInstanceOf(IntentInProgressError);
+    expect((loser as IntentInProgressError).statusCode).toBe(409);
+    expect((loser as IntentInProgressError).code).toBe(ERROR_CODES.INTENT_IN_PROGRESS);
+  });
+
+  it("self-heals a hold older than the TTL", async () => {
+    // The lock must expire on its own: a crashed request that never reaches its
+    // `finally` would otherwise block the customer for good.
+    const fixture = await createFixture();
+    await prisma.payment.update({
+      where: { id: fixture.paymentId },
+      data: {
+        xpayIntentLockedAt: new Date(Date.now() - LOCK_TTL_MS - 5_000),
+      },
     });
 
-    it("releases the lock so the customer can retry immediately", async () => {
-      const fixture = await createFixture();
+    await expect(acquireIntentLock(fixture.paymentId)).resolves.toBeUndefined();
+  });
 
-      await acquireIntentLock(fixture.paymentId);
-      await releaseIntentLock(fixture.paymentId);
+  it("releases the lock so the customer can retry immediately", async () => {
+    const fixture = await createFixture();
 
-      expect(
-        (await readPayment(fixture.paymentId)).xpayIntentLockedAt,
-      ).toBeNull();
-      await expect(
-        acquireIntentLock(fixture.paymentId),
-      ).resolves.toBeUndefined();
-    });
+    await acquireIntentLock(fixture.paymentId);
+    await releaseIntentLock(fixture.paymentId);
 
-    it("releasing an unlocked row is a no-op, never an error", async () => {
-      // Called on every failure path, including ones that never took the lock.
-      const fixture = await createFixture();
+    expect((await readPayment(fixture.paymentId)).xpayIntentLockedAt).toBeNull();
+    await expect(acquireIntentLock(fixture.paymentId)).resolves.toBeUndefined();
+  });
 
-      await expect(
-        releaseIntentLock(fixture.paymentId),
-      ).resolves.toBeUndefined();
-      await expect(
-        releaseIntentLock(`${RUN}-does-not-exist`),
-      ).resolves.toBeUndefined();
-    });
-  },
-);
+  it("releasing an unlocked row is a no-op, never an error", async () => {
+    // Called on every failure path, including ones that never took the lock.
+    const fixture = await createFixture();
 
-describeDb(
-  "A6 — pre-intent reconciliation short-circuits when nothing is live (§5.1)",
-  () => {
-    it("does not ask the provider when the latest attempt is terminal", async () => {
-      // A failed attempt is not "in flight", so no retrieve call is needed to know that a
-      // new intent is safe — checked here without any network access at all.
-      const fixture = await createFixture({ piStatus: "failed" });
+    await expect(releaseIntentLock(fixture.paymentId)).resolves.toBeUndefined();
+    await expect(releaseIntentLock(`${RUN}-does-not-exist`)).resolves.toBeUndefined();
+  });
+});
 
-      await expect(
-        assertNoConflictingAttempt(fixture.orderId, fixture.paymentId),
-      ).resolves.toBeUndefined();
-    });
+describeDb("A6 — pre-intent reconciliation short-circuits when nothing is live (§5.1)", () => {
+  it("does not ask the provider when the latest attempt is terminal", async () => {
+    // A failed attempt is not "in flight", so no retrieve call is needed to know that a
+    // new intent is safe — checked here without any network access at all.
+    const fixture = await createFixture({ piStatus: "failed" });
 
-    it("resolves when the order has no attempt yet", async () => {
-      const fixture = await createFixture({ attemptCount: 0, piStatus: null });
+    await expect(
+      assertNoConflictingAttempt(fixture.orderId, fixture.paymentId),
+    ).resolves.toBeUndefined();
+  });
 
-      await expect(
-        assertNoConflictingAttempt(fixture.orderId, fixture.paymentId),
-      ).resolves.toBeUndefined();
-    });
-  },
-);
+  it("resolves when the order has no attempt yet", async () => {
+    const fixture = await createFixture({ attemptCount: 0, piStatus: null });
+
+    await expect(
+      assertNoConflictingAttempt(fixture.orderId, fixture.paymentId),
+    ).resolves.toBeUndefined();
+  });
+});
 
 // ── A6/C2 — reconciliation, once the provider can answer ─────────────────────
 
@@ -523,10 +484,7 @@ describeDb("A6/C2 — the provider answer decides, not our guess (§5.1)", () =>
     const asked: string[] = [];
     const created: string[] = [];
     setXPayTransportForTests({
-      getSigned: getSignedReturning(
-        { pi_status: XPAY_PI_STATUS.REQUIRES_ACTION },
-        asked,
-      ),
+      getSigned: getSignedReturning({ pi_status: XPAY_PI_STATUS.REQUIRES_ACTION }, asked),
       postSigned: postSignedReturning(
         intentResponse("xpay_pi_never_used", XPAY_PI_STATUS.REQUIRES_ACTION),
         created,
@@ -539,9 +497,7 @@ describeDb("A6/C2 — the provider answer decides, not our guess (§5.1)", () =>
 
     expect(failure).toBeInstanceOf(IntentInProgressError);
     expect((failure as IntentInProgressError).statusCode).toBe(409);
-    expect((failure as IntentInProgressError).code).toBe(
-      ERROR_CODES.INTENT_IN_PROGRESS,
-    );
+    expect((failure as IntentInProgressError).code).toBe(ERROR_CODES.INTENT_IN_PROGRESS);
 
     // It asked about the attempt we already had…
     expect(asked).toHaveLength(1);
@@ -564,10 +520,7 @@ describeDb("A6/C2 — the provider answer decides, not our guess (§5.1)", () =>
     });
     const created: string[] = [];
     setXPayTransportForTests({
-      getSigned: getSignedReturning(
-        { pi_status: XPAY_PI_STATUS.SUCCEEDED },
-        [],
-      ),
+      getSigned: getSignedReturning({ pi_status: XPAY_PI_STATUS.SUCCEEDED }, []),
       postSigned: postSignedReturning(
         intentResponse("xpay_pi_never_used", XPAY_PI_STATUS.REQUIRES_ACTION),
         created,
@@ -656,10 +609,7 @@ describeDb("A6/C2 — the provider answer decides, not our guess (§5.1)", () =>
     setXPayTransportForTests({
       getSigned: getSignedReturning({ pi_status: "failed" }, asked),
       postSigned: postSignedReturning(
-        intentResponse(
-          "xpay_pi_fresh_after_failure",
-          XPAY_PI_STATUS.REQUIRES_PAYMENT_METHOD,
-        ),
+        intentResponse("xpay_pi_fresh_after_failure", XPAY_PI_STATUS.REQUIRES_PAYMENT_METHOD),
         created,
       ),
     });
@@ -696,10 +646,7 @@ describeDb("C3 — a stale attempt stops blocking a fresh one (§5.1)", () => {
     const created: string[] = [];
     await ageAttempts(fixture.orderId, XPAY_CONFIG.intentStaleMinutes - 1);
     setXPayTransportForTests({
-      getSigned: getSignedReturning(
-        { pi_status: XPAY_PI_STATUS.REQUIRES_CAPTURE },
-        [],
-      ),
+      getSigned: getSignedReturning({ pi_status: XPAY_PI_STATUS.REQUIRES_CAPTURE }, []),
       postSigned: postSignedReturning(
         intentResponse("xpay_pi_never_used", XPAY_PI_STATUS.REQUIRES_CAPTURE),
         created,
@@ -723,15 +670,9 @@ describeDb("C3 — a stale attempt stops blocking a fresh one (§5.1)", () => {
     const created: string[] = [];
     await ageAttempts(fixture.orderId, XPAY_CONFIG.intentStaleMinutes + 1);
     setXPayTransportForTests({
-      getSigned: getSignedReturning(
-        { pi_status: XPAY_PI_STATUS.REQUIRES_CAPTURE },
-        asked,
-      ),
+      getSigned: getSignedReturning({ pi_status: XPAY_PI_STATUS.REQUIRES_CAPTURE }, asked),
       postSigned: postSignedReturning(
-        intentResponse(
-          "xpay_pi_after_stale",
-          XPAY_PI_STATUS.REQUIRES_PAYMENT_METHOD,
-        ),
+        intentResponse("xpay_pi_after_stale", XPAY_PI_STATUS.REQUIRES_PAYMENT_METHOD),
         created,
       ),
     });
@@ -761,10 +702,7 @@ describeDb("C3 — a stale attempt stops blocking a fresh one (§5.1)", () => {
     const created: string[] = [];
     await ageAttempts(fixture.orderId, XPAY_CONFIG.intentStaleMinutes + 60);
     setXPayTransportForTests({
-      getSigned: getSignedReturning(
-        { pi_status: XPAY_PI_STATUS.SUCCEEDED },
-        [],
-      ),
+      getSigned: getSignedReturning({ pi_status: XPAY_PI_STATUS.SUCCEEDED }, []),
       postSigned: postSignedReturning(
         intentResponse("xpay_pi_never_used", XPAY_PI_STATUS.REQUIRES_ACTION),
         created,

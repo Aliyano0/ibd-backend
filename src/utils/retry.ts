@@ -1,4 +1,4 @@
-import logger from './logger.js';
+import logger from "./logger.js";
 
 interface RetryOptions {
   maxAttempts?: number;
@@ -13,7 +13,7 @@ interface RetryOptions {
  */
 export async function retryWithBackoff<T>(
   fn: () => Promise<T>,
-  options: RetryOptions = {}
+  options: RetryOptions = {},
 ): Promise<T> {
   const {
     maxAttempts = 3,
@@ -42,7 +42,7 @@ export async function retryWithBackoff<T>(
       }
 
       // Wait with exponential backoff
-      await new Promise(resolve => setTimeout(resolve, Math.min(currentDelay, maxDelayMs)));
+      await new Promise((resolve) => setTimeout(resolve, Math.min(currentDelay, maxDelayMs)));
       currentDelay *= backoffMultiplier;
     }
   }
@@ -57,20 +57,20 @@ export function isRetryableError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
 
   const retryableMessages = [
-    'connection timeout',
-    'connection refused',
-    'ECONNREFUSED',
-    'ETIMEDOUT',
-    'ENOTFOUND',
-    'connection lost',
-    'server closed',
-    'deadlock',
-    'lock timeout',
-    'serialization failure',
+    "connection timeout",
+    "connection refused",
+    "ECONNREFUSED",
+    "ETIMEDOUT",
+    "ENOTFOUND",
+    "connection lost",
+    "server closed",
+    "deadlock",
+    "lock timeout",
+    "serialization failure",
   ];
 
   const errorMessage = error.message.toLowerCase();
-  return retryableMessages.some(msg => errorMessage.includes(msg));
+  return retryableMessages.some((msg) => errorMessage.includes(msg));
 }
 
 /**
@@ -78,7 +78,7 @@ export function isRetryableError(error: unknown): boolean {
  */
 export async function retryDatabaseQuery<T>(
   queryFn: () => Promise<T>,
-  queryName: string = 'query'
+  queryName: string = "query",
 ): Promise<T> {
   return retryWithBackoff(queryFn, {
     maxAttempts: 3,

@@ -54,7 +54,10 @@ export const initializeJobs = (): void => {
   // eligible 6 h after their last edit, so an hourly poll mostly found nothing while holding the Neon
   // compute awake; 3 h delays an email by at most 3 h. 00/06/12/18 coincide with the XPay idle checks.
   cron.schedule("0 */3 * * *", () => {
-    runDetached("job.abandoned-cart-email", withJobMetrics("abandoned-cart-email", abandonedCartEmailJob));
+    runDetached(
+      "job.abandoned-cart-email",
+      withJobMetrics("abandoned-cart-email", abandonedCartEmailJob),
+    );
   });
 
   // Cleanup (expired drafts + orphan tmp receipts) — daily at 2 AM
@@ -76,24 +79,45 @@ export const initializeJobs = (): void => {
 
   // Lost-webhook safety net: resolve attempts left non-terminal.
   cron.schedule("*/10 * * * *", () => {
-    runDetached("job.xpay.reconcile-intents", withJobMetrics("xpay.reconcile-intents", gateXPaySweep("reconcile-intents", reconcileStrandedIntents)));
+    runDetached(
+      "job.xpay.reconcile-intents",
+      withJobMetrics(
+        "xpay.reconcile-intents",
+        gateXPaySweep("reconcile-intents", reconcileStrandedIntents),
+      ),
+    );
   });
 
   // Replay ledger rows that were accepted but never applied (the ledger is our
   // dead-letter queue).
   cron.schedule("*/15 * * * *", () => {
-    runDetached("job.xpay.replay-notifications", withJobMetrics("xpay.replay-notifications", gateXPaySweep("replay-notifications", replayUnprocessedNotifications)));
+    runDetached(
+      "job.xpay.replay-notifications",
+      withJobMetrics(
+        "xpay.replay-notifications",
+        gateXPaySweep("replay-notifications", replayUnprocessedNotifications),
+      ),
+    );
   });
 
   // Close orders nobody is going to pay, and release their stock.
   cron.schedule("*/15 * * * *", () => {
-    runDetached("job.xpay.sweep-abandoned", withJobMetrics("xpay.sweep-abandoned", gateXPaySweep("sweep-abandoned", sweepAbandonedOrders)));
+    runDetached(
+      "job.xpay.sweep-abandoned",
+      withJobMetrics(
+        "xpay.sweep-abandoned",
+        gateXPaySweep("sweep-abandoned", sweepAbandonedOrders),
+      ),
+    );
   });
 
   // D5 — daily money-reconciliation digest (Spec 041 §12.7). After the 2 AM
   // cleanup so its numbers reflect the night's retention work.
   cron.schedule("0 3 * * *", () => {
-    runDetached("job.xpay.reconcile-report", withJobMetrics("xpay.reconcile-report", sendXPayReconciliationReport));
+    runDetached(
+      "job.xpay.reconcile-report",
+      withJobMetrics("xpay.reconcile-report", sendXPayReconciliationReport),
+    );
   });
 
   // Spec 041 §13 — the daily *monitoring* digest: one email describing what is standing

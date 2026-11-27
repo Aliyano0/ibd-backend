@@ -3,9 +3,9 @@
  * Handles HTTP requests and responses for authentication
  */
 
-import type { Request, Response, NextFunction } from 'express';
-import * as authService from '@services/auth.service.js';
-import { sendSuccess, sendCreated } from '@utils/response.js';
+import type { Request, Response, NextFunction } from "express";
+import * as authService from "@services/auth.service.js";
+import { sendSuccess, sendCreated } from "@utils/response.js";
 
 /**
  * POST /api/v1/auth/register
@@ -27,7 +27,7 @@ export const register = async (req: Request, res: Response, next: NextFunction):
 export const verifyEmail = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const { token } = req.body;
@@ -45,7 +45,7 @@ export const verifyEmail = async (
 export const resendVerificationEmail = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const { email } = req.body;
@@ -63,7 +63,7 @@ export const resendVerificationEmail = async (
 export const login = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const result = await authService.login(req.body);
-    sendSuccess(res, result, 'Login successful');
+    sendSuccess(res, result, "Login successful");
   } catch (error) {
     next(error);
   }
@@ -76,12 +76,12 @@ export const login = async (req: Request, res: Response, next: NextFunction): Pr
 export const refreshToken = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const { refreshToken } = req.body;
     const result = await authService.refreshAccessToken(refreshToken);
-    sendSuccess(res, result, 'Token refreshed successfully');
+    sendSuccess(res, result, "Token refreshed successfully");
   } catch (error) {
     next(error);
   }
@@ -105,11 +105,7 @@ export const logout = async (req: Request, res: Response, next: NextFunction): P
  * POST /api/v1/auth/logout-all
  * Logout from all devices
  */
-export const logoutAll = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
+export const logoutAll = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const userId = req.user!.id;
     const result = await authService.logoutAll(userId);
@@ -126,7 +122,7 @@ export const logoutAll = async (
 export const requestPasswordReset = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const { email } = req.body;
@@ -144,7 +140,7 @@ export const requestPasswordReset = async (
 export const resetPassword = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const { token, password } = req.body;
@@ -162,7 +158,7 @@ export const resetPassword = async (
 export const changePassword = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
@@ -181,12 +177,12 @@ export const changePassword = async (
 export const getCurrentUser = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     // User is already attached by auth middleware
     const user = req.user!;
-    sendSuccess(res, user, 'User info retrieved successfully');
+    sendSuccess(res, user, "User info retrieved successfully");
   } catch (error) {
     next(error);
   }
@@ -199,7 +195,7 @@ export const getCurrentUser = async (
 export const deleteAccount = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const userId = req.user!.id;

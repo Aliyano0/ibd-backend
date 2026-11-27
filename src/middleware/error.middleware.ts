@@ -1,10 +1,17 @@
-import type { Request, Response, NextFunction } from 'express';
-import { ApiError } from '@utils/errors.js';
-import { sendError } from '@utils/response.js';
-import { HTTP_STATUS, ERROR_CODES } from '@utils/constants.js';
-import logger from '@utils/logger.js';
-import { redactForLogs } from '@utils/log-redaction.js';
-import type { PrismaClientKnownRequestError, ZodError, ZodIssue, FormattedZodError } from '../types/common.js';
+import type { Request, Response, NextFunction } from "express";
+import multer from "multer";
+import { toUploadError } from "./upload.middleware.js";
+import { ApiError } from "@utils/errors.js";
+import { sendError } from "@utils/response.js";
+import { HTTP_STATUS, ERROR_CODES } from "@utils/constants.js";
+import logger from "@utils/logger.js";
+import { redactForLogs } from "@utils/log-redaction.js";
+import type {
+  PrismaClientKnownRequestError,
+  ZodError,
+  ZodIssue,
+  FormattedZodError,
+} from "../types/common.js";
 
 /**
  * Global error handling middleware
@@ -25,7 +32,7 @@ export const errorHandler = (
   // `redactForLogs` keeps the shape useful for debugging while masking PII and
   // credential keys. Auth/XSRF headers are never logged by this handler at all,
   // so they cannot leak here.
-  logger.error('Error occurred:', {
+  logger.error("Error occurred:", {
     requestId: req.id,
     error: err.message,
     stack: err.stack,
@@ -47,6 +54,13 @@ export const errorHandler = (
       : {}),
   });
 
+  // A file multer refused (too large, too many, wrong field) is the caller's mistake, not ours.
+  if (err instanceof multer.MulterError) {
+    const uploadError = toUploadError(err);
+    sendError(res, uploadError.statusCode, uploadError.message, uploadError.code);
+    return;
+  }
+
   // Handle known ApiError
   if (err instanceof ApiError) {
     sendError(res, err.statusCode, err.message, err.code, err.details);
@@ -54,46 +68,48 @@ export const errorHandler = (
   }
 
   // Handle Prisma errors with detailed mapping
-  if (err.name === 'PrismaClientKnownRequestError') {
+  if (err.name === "PrismaClientKnownRequestError") {
     const prismaError = err as PrismaClientKnownRequestError;
 
     switch (prismaError.code) {
-      case 'P2002': // Unique constraint violation
-        const field = prismaError.meta?.target?.[0] || 'field';
+      case "P2002": {
+        // Unique constraint violation
+        const field = prismaError.meta?.target?.[0] || "field";
         sendError(
           res,
           HTTP_STATUS.CONFLICT,
           `A record with this ${field} already exists`,
           ERROR_CODES.DUPLICATE_ENTRY,
-          { field, value: prismaError.meta?.target }
+          { field, value: prismaError.meta?.target },
         );
         return;
+      }
 
-      case 'P2025': // Record not found
+      case "P2025": // Record not found
         sendError(
           res,
           HTTP_STATUS.NOT_FOUND,
-          'The requested record was not found',
-          ERROR_CODES.NOT_FOUND
+          "The requested record was not found",
+          ERROR_CODES.NOT_FOUND,
         );
         return;
 
-      case 'P2003': // Foreign key constraint failed
+      case "P2003": // Foreign key constraint failed
         sendError(
           res,
           HTTP_STATUS.BAD_REQUEST,
-          'Related record not found',
+          "Related record not found",
           ERROR_CODES.INVALID_INPUT,
-          { field: prismaError.meta?.field_name }
+          { field: prismaError.meta?.field_name },
         );
         return;
 
-      case 'P2014': // Invalid relation
+      case "P2014": // Invalid relation
         sendError(
           res,
           HTTP_STATUS.BAD_REQUEST,
-          'Invalid relationship between records',
-          ERROR_CODES.INVALID_INPUT
+          "Invalid relationship between records",
+          ERROR_CODES.INVALID_INPUT,
         );
         return;
 
@@ -101,65 +117,58 @@ export const errorHandler = (
         sendError(
           res,
           HTTP_STATUS.BAD_REQUEST,
-          'Database operation failed',
+          "Database operation failed",
           ERROR_CODES.DATABASE_ERROR,
-          process.env.NODE_ENV === 'development' ? { code: prismaError.code } : undefined
+          process.env.NODE_ENV === "development" ? { code: prismaError.code } : undefined,
         );
         return;
     }
   }
 
   // Handle Prisma validation errors
-  if (err.name === 'PrismaClientValidationError') {
-    sendError(
-      res,
-      HTTP_STATUS.BAD_REQUEST,
-      'Invalid data provided',
-      ERROR_CODES.VALIDATION_ERROR
-    );
+  if (err.name === "PrismaClientValidationError") {
+    sendError(res, HTTP_STATUS.BAD_REQUEST, "Invalid data provided", ERROR_CODES.VALIDATION_ERROR);
     return;
   }
 
   // Handle validation errors (from Zod or other validators)
-  if (err.name === 'ZodError') {
+  if (err.name === "ZodError") {
     const zodError = err as ZodError;
     const formattedErrors: FormattedZodError[] = zodError.errors.map((e: ZodIssue) => ({
-      field: e.path.join('.'),
+      field: e.path.join("."),
       message: e.message,
     }));
 
     sendError(
       res,
       HTTP_STATUS.UNPROCESSABLE_ENTITY,
-      'Validation failed',
+      "Validation failed",
       ERROR_CODES.VALIDATION_ERROR,
-      formattedErrors
+      formattedErrors,
     );
     return;
   }
 
   // Handle JWT errors
-  if (err.name === 'JsonWebTokenError') {
-    sendError(res, HTTP_STATUS.UNAUTHORIZED, 'Invalid token', ERROR_CODES.TOKEN_INVALID);
+  if (err.name === "JsonWebTokenError") {
+    sendError(res, HTTP_STATUS.UNAUTHORIZED, "Invalid token", ERROR_CODES.TOKEN_INVALID);
     return;
   }
 
-  if (err.name === 'TokenExpiredError') {
-    sendError(res, HTTP_STATUS.UNAUTHORIZED, 'Token expired', ERROR_CODES.TOKEN_EXPIRED);
+  if (err.name === "TokenExpiredError") {
+    sendError(res, HTTP_STATUS.UNAUTHORIZED, "Token expired", ERROR_CODES.TOKEN_EXPIRED);
     return;
   }
 
   // Handle unknown errors
-  const message = process.env.NODE_ENV === 'production'
-    ? 'Internal server error'
-    : err.message;
+  const message = process.env.NODE_ENV === "production" ? "Internal server error" : err.message;
 
   sendError(
     res,
     HTTP_STATUS.INTERNAL_SERVER_ERROR,
     message,
     ERROR_CODES.INTERNAL_ERROR,
-    process.env.NODE_ENV === 'production' ? undefined : err.stack,
+    process.env.NODE_ENV === "production" ? undefined : err.stack,
   );
 };
 

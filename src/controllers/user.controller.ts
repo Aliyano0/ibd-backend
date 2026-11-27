@@ -1,9 +1,9 @@
-import type { Request, Response, NextFunction } from 'express';
-import * as userService from '@services/user.service.js';
-import * as draftOrderService from '@services/draft-order.service.js';
-import * as wishlistService from '@services/wishlist.service.js';
-import { sendSuccess } from '@utils/response.js';
-import { getStringParam } from '@utils/request.js';
+import type { Request, Response, NextFunction } from "express";
+import * as userService from "@services/user.service.js";
+import * as draftOrderService from "@services/draft-order.service.js";
+import * as wishlistService from "@services/wishlist.service.js";
+import { sendSuccess } from "@utils/response.js";
+import { getStringParam } from "@utils/request.js";
 
 // ============================================
 // USER PROFILE CONTROLLERS
@@ -15,7 +15,7 @@ import { getStringParam } from '@utils/request.js';
 export const getUserProfile = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
@@ -32,12 +32,12 @@ export const getUserProfile = async (
 export const updateUserProfile = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
     const updatedProfile = await userService.updateUserProfile(userId, req.body);
-    sendSuccess(res, updatedProfile, 'Profile updated successfully');
+    sendSuccess(res, updatedProfile, "Profile updated successfully");
   } catch (error) {
     next(error);
   }
@@ -49,7 +49,7 @@ export const updateUserProfile = async (
 export const updatePassword = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
@@ -71,7 +71,7 @@ export const updatePassword = async (
 export const getUserAddresses = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
@@ -88,11 +88,11 @@ export const getUserAddresses = async (
 export const getAddressById = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
-    const addressId = getStringParam(req.params.addressId, 'address ID');
+    const addressId = getStringParam(req.params.addressId, "address ID");
     const address = await userService.getAddressById(addressId, userId);
     sendSuccess(res, address);
   } catch (error) {
@@ -106,12 +106,12 @@ export const getAddressById = async (
 export const createAddress = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
     const address = await userService.createAddress(userId, req.body);
-    sendSuccess(res, address, 'Address created successfully');
+    sendSuccess(res, address, "Address created successfully");
   } catch (error) {
     next(error);
   }
@@ -123,13 +123,13 @@ export const createAddress = async (
 export const updateAddress = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
-    const addressId = getStringParam(req.params.addressId, 'address ID');
+    const addressId = getStringParam(req.params.addressId, "address ID");
     const updatedAddress = await userService.updateAddress(addressId, userId, req.body);
-    sendSuccess(res, updatedAddress, 'Address updated successfully');
+    sendSuccess(res, updatedAddress, "Address updated successfully");
   } catch (error) {
     next(error);
   }
@@ -141,11 +141,11 @@ export const updateAddress = async (
 export const deleteAddress = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
-    const addressId = getStringParam(req.params.addressId, 'address ID');
+    const addressId = getStringParam(req.params.addressId, "address ID");
     const result = await userService.deleteAddress(addressId, userId);
     sendSuccess(res, result);
   } catch (error) {
@@ -165,7 +165,7 @@ export const deleteAddress = async (
 export const getMyDraft = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
@@ -175,7 +175,7 @@ export const getMyDraft = async (
     // INVALID_RESPONSE on an empty body, and the standard envelope keeps the
     // "no draft" case indistinguishable from every other success.
     if (!summary) {
-      sendSuccess(res, null, 'No active draft checkout');
+      sendSuccess(res, null, "No active draft checkout");
       return;
     }
 
@@ -192,12 +192,12 @@ export const getMyDraft = async (
 export const resumeMyDraft = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
     const result = await draftOrderService.rotateDraftResumeToken(userId);
-    sendSuccess(res, result, 'Resume link ready');
+    sendSuccess(res, result, "Resume link ready");
   } catch (error) {
     next(error);
   }
@@ -210,12 +210,12 @@ export const resumeMyDraft = async (
 export const discardMyDraft = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
     const result = await draftOrderService.discardActiveDraft(userId);
-    sendSuccess(res, result, 'Draft discarded');
+    sendSuccess(res, result, "Draft discarded");
   } catch (error) {
     next(error);
   }
@@ -231,7 +231,7 @@ export const discardMyDraft = async (
 export const getWishlist = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
@@ -249,12 +249,12 @@ export const getWishlist = async (
 export const addWishlistItem = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
     const item = await wishlistService.addToWishlist(userId, req.body.productId);
-    sendSuccess(res, item, 'Saved to your wishlist');
+    sendSuccess(res, item, "Saved to your wishlist");
   } catch (error) {
     next(error);
   }
@@ -263,13 +263,13 @@ export const addWishlistItem = async (
 export const removeWishlistItem = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
-    const productId = getStringParam(req.params.productId, 'product ID');
+    const productId = getStringParam(req.params.productId, "product ID");
     await wishlistService.removeFromWishlist(userId, productId);
-    sendSuccess(res, { productId }, 'Removed from your wishlist');
+    sendSuccess(res, { productId }, "Removed from your wishlist");
   } catch (error) {
     next(error);
   }
@@ -282,7 +282,7 @@ export const removeWishlistItem = async (
 export const mergeWishlist = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ): Promise<void> => {
   try {
     const userId = req.user!.id;

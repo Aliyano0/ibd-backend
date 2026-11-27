@@ -1,4 +1,4 @@
-import { HTTP_STATUS, ERROR_CODES } from './constants.js';
+import { HTTP_STATUS, ERROR_CODES } from "./constants.js";
 
 /**
  * Base API Error class
@@ -21,7 +21,7 @@ export class ApiError extends Error {
  * 400 Bad Request
  */
 export class BadRequestError extends ApiError {
-  constructor(message = 'Bad Request', code = ERROR_CODES.INVALID_INPUT, details?: unknown) {
+  constructor(message = "Bad Request", code = ERROR_CODES.INVALID_INPUT, details?: unknown) {
     super(HTTP_STATUS.BAD_REQUEST, code, message, details);
   }
 }
@@ -30,7 +30,11 @@ export class BadRequestError extends ApiError {
  * 401 Unauthorized
  */
 export class UnauthorizedError extends ApiError {
-  constructor(message = 'Unauthorized', code: string = ERROR_CODES.UNAUTHORIZED, details?: unknown) {
+  constructor(
+    message = "Unauthorized",
+    code: string = ERROR_CODES.UNAUTHORIZED,
+    details?: unknown,
+  ) {
     super(HTTP_STATUS.UNAUTHORIZED, code, message, details);
   }
 }
@@ -39,7 +43,7 @@ export class UnauthorizedError extends ApiError {
  * 403 Forbidden
  */
 export class ForbiddenError extends ApiError {
-  constructor(message = 'Forbidden', code = ERROR_CODES.FORBIDDEN, details?: unknown) {
+  constructor(message = "Forbidden", code = ERROR_CODES.FORBIDDEN, details?: unknown) {
     super(HTTP_STATUS.FORBIDDEN, code, message, details);
   }
 }
@@ -48,7 +52,7 @@ export class ForbiddenError extends ApiError {
  * 404 Not Found
  */
 export class NotFoundError extends ApiError {
-  constructor(message = 'Resource not found', code = ERROR_CODES.NOT_FOUND, details?: unknown) {
+  constructor(message = "Resource not found", code = ERROR_CODES.NOT_FOUND, details?: unknown) {
     super(HTTP_STATUS.NOT_FOUND, code, message, details);
   }
 }
@@ -57,7 +61,11 @@ export class NotFoundError extends ApiError {
  * 409 Conflict
  */
 export class ConflictError extends ApiError {
-  constructor(message = 'Resource already exists', code = ERROR_CODES.ALREADY_EXISTS, details?: unknown) {
+  constructor(
+    message = "Resource already exists",
+    code = ERROR_CODES.ALREADY_EXISTS,
+    details?: unknown,
+  ) {
     super(HTTP_STATUS.CONFLICT, code, message, details);
   }
 }
@@ -66,7 +74,7 @@ export class ConflictError extends ApiError {
  * 422 Validation Error
  */
 export class ValidationError extends ApiError {
-  constructor(message = 'Validation failed', details?: unknown) {
+  constructor(message = "Validation failed", details?: unknown) {
     super(HTTP_STATUS.UNPROCESSABLE_ENTITY, ERROR_CODES.VALIDATION_ERROR, message, details);
   }
 }
@@ -75,7 +83,7 @@ export class ValidationError extends ApiError {
  * 429 Too Many Requests
  */
 export class RateLimitError extends ApiError {
-  constructor(message = 'Too many requests', details?: unknown) {
+  constructor(message = "Too many requests", details?: unknown) {
     super(HTTP_STATUS.TOO_MANY_REQUESTS, ERROR_CODES.RATE_LIMIT_EXCEEDED, message, details);
   }
 }
@@ -84,7 +92,11 @@ export class RateLimitError extends ApiError {
  * 500 Internal Server Error
  */
 export class InternalServerError extends ApiError {
-  constructor(message = 'Internal server error', code = ERROR_CODES.INTERNAL_ERROR, details?: unknown) {
+  constructor(
+    message = "Internal server error",
+    code = ERROR_CODES.INTERNAL_ERROR,
+    details?: unknown,
+  ) {
     super(HTTP_STATUS.INTERNAL_SERVER_ERROR, code, message, details, false);
   }
 }

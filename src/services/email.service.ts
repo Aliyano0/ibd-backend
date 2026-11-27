@@ -3,25 +3,26 @@
  * Handles sending emails using Nodemailer or Brevo
  */
 
-import nodemailer from 'nodemailer';
-import type { Transporter } from 'nodemailer';
-import logger from '@utils/logger.js';
-import { sendHtmlEmail as sendViaBrevo } from './brevo.service.js';
-import { prisma } from '@config/database.js';
-import type { EmailType, EmailStatus, Prisma } from '@prisma/client';
-import { getSignedReceiptUrl } from './receipt-url.service.js';
-import { humanOrderNumber } from '@utils/order-number.js';
+import nodemailer from "nodemailer";
+import type { Transporter } from "nodemailer";
+import logger from "@utils/logger.js";
+import { sendHtmlEmail as sendViaBrevo } from "./brevo.service.js";
+import { prisma } from "@config/database.js";
+import type { EmailType, EmailStatus, Prisma } from "@prisma/client";
+import { getSignedReceiptUrl } from "./receipt-url.service.js";
+
+import { humanOrderNumber } from "@utils/order-number.js";
 
 // Email configuration from environment variables
-const EMAIL_SERVICE = process.env.EMAIL_SERVICE || 'nodemailer'; // 'nodemailer' or 'brevo'
-const EMAIL_HOST = process.env.EMAIL_HOST || 'smtp.gmail.com';
-const EMAIL_PORT = parseInt(process.env.EMAIL_PORT || '587');
-const EMAIL_SECURE = process.env.EMAIL_SECURE === 'true'; // true for 465, false for other ports
-const EMAIL_USER = process.env.EMAIL_USER || '';
-const EMAIL_PASSWORD = process.env.EMAIL_PASSWORD || '';
-const EMAIL_FROM = process.env.EMAIL_FROM || 'noreply@iqbalbookdepot.com';
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'iqbalbookdepot06@gmail.com';
-const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
+const EMAIL_SERVICE = process.env.EMAIL_SERVICE || "nodemailer"; // 'nodemailer' or 'brevo'
+const EMAIL_HOST = process.env.EMAIL_HOST || "smtp.gmail.com";
+const EMAIL_PORT = parseInt(process.env.EMAIL_PORT || "587");
+const EMAIL_SECURE = process.env.EMAIL_SECURE === "true"; // true for 465, false for other ports
+const EMAIL_USER = process.env.EMAIL_USER || "";
+const EMAIL_PASSWORD = process.env.EMAIL_PASSWORD || "";
+const EMAIL_FROM = process.env.EMAIL_FROM || "noreply@iqbalbookdepot.com";
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "iqbalbookdepot06@gmail.com";
+const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:3000";
 
 // Create reusable transporter
 let transporter: Transporter | null = null;
@@ -33,7 +34,7 @@ const getTransporter = (): Transporter => {
   if (!transporter) {
     // Check if email is configured
     if (!EMAIL_USER || !EMAIL_PASSWORD) {
-      logger.warn('Email credentials not configured. Emails will be logged instead of sent.');
+      logger.warn("Email credentials not configured. Emails will be logged instead of sent.");
     }
 
     transporter = nodemailer.createTransport({
@@ -58,11 +59,11 @@ const sendEmail = async (
   subject: string,
   html: string,
   emailType: EmailType,
-  userId?: string
+  userId?: string,
 ): Promise<void> => {
   try {
     // Route to appropriate email provider
-    if (EMAIL_SERVICE === 'brevo') {
+    if (EMAIL_SERVICE === "brevo") {
       // Use Brevo for email delivery
       await sendViaBrevo(to, subject, html, emailType, userId);
     } else {
@@ -71,7 +72,7 @@ const sendEmail = async (
     }
   } catch (error) {
     // Log error but don't throw - allow registration/password reset to continue
-    logger.error('Error sending email (continuing anyway):', error);
+    logger.error("Error sending email (continuing anyway):", error);
     logger.warn(`Email to ${to} failed but operation will continue. Subject: ${subject}`);
   }
 };
@@ -84,21 +85,21 @@ const sendViaNodemailer = async (
   subject: string,
   html: string,
   emailType: EmailType,
-  userId?: string
+  userId?: string,
 ): Promise<void> => {
   const transporter = getTransporter();
-  let status: EmailStatus = 'SENT';
+  let status: EmailStatus = "SENT";
   let errorMessage: string | null = null;
 
   // If email is not configured, just log the email
   if (!EMAIL_USER || !EMAIL_PASSWORD) {
-    logger.info('Email would be sent via Nodemailer (not configured):', {
+    logger.info("Email would be sent via Nodemailer (not configured):", {
       to,
       subject,
-      html: html.substring(0, 200) + '...',
+      html: html.substring(0, 200) + "...",
     });
-    status = 'FAILED';
-    errorMessage = 'Email credentials not configured';
+    status = "FAILED";
+    errorMessage = "Email credentials not configured";
   } else {
     try {
       const mailOptions = {
@@ -111,9 +112,9 @@ const sendViaNodemailer = async (
       await transporter.sendMail(mailOptions);
       logger.info(`Email sent successfully via Nodemailer to ${to}: ${subject}`);
     } catch (error) {
-      logger.error('Error sending email via Nodemailer:', error);
-      status = 'FAILED';
-      errorMessage = error instanceof Error ? error.message : 'Unknown error';
+      logger.error("Error sending email via Nodemailer:", error);
+      status = "FAILED";
+      errorMessage = error instanceof Error ? error.message : "Unknown error";
     }
   }
 
@@ -131,14 +132,18 @@ const sendViaNodemailer = async (
     });
   } catch (logError) {
     // Don't fail if logging fails
-    logger.error('Failed to log email to database:', logError);
+    logger.error("Failed to log email to database:", logError);
   }
 };
 
 /**
  * Send verification email
  */
-export const sendVerificationEmail = async (email: string, token: string, userId?: string): Promise<void> => {
+export const sendVerificationEmail = async (
+  email: string,
+  token: string,
+  userId?: string,
+): Promise<void> => {
   const verificationUrl = `${FRONTEND_URL}/verify-email?token=${token}`;
 
   const html = `
@@ -255,13 +260,17 @@ export const sendVerificationEmail = async (email: string, token: string, userId
     </html>
   `;
 
-  await sendEmail(email, 'Verify Your Email - Iqbal Book Depot', html, 'VERIFICATION', userId);
+  await sendEmail(email, "Verify Your Email - Iqbal Book Depot", html, "VERIFICATION", userId);
 };
 
 /**
  * Send password reset email
  */
-export const sendPasswordResetEmail = async (email: string, token: string, userId?: string): Promise<void> => {
+export const sendPasswordResetEmail = async (
+  email: string,
+  token: string,
+  userId?: string,
+): Promise<void> => {
   const resetUrl = `${FRONTEND_URL}/reset-password?token=${token}`;
 
   const html = `
@@ -384,13 +393,17 @@ export const sendPasswordResetEmail = async (email: string, token: string, userI
     </html>
   `;
 
-  await sendEmail(email, 'Reset Your Password - Iqbal Book Depot', html, 'PASSWORD_RESET', userId);
+  await sendEmail(email, "Reset Your Password - Iqbal Book Depot", html, "PASSWORD_RESET", userId);
 };
 
 /**
  * Send welcome email (after email verification)
  */
-export const sendWelcomeEmail = async (email: string, fullName: string, userId?: string): Promise<void> => {
+export const sendWelcomeEmail = async (
+  email: string,
+  fullName: string,
+  userId?: string,
+): Promise<void> => {
   const shopUrl = `${FRONTEND_URL}/products`;
 
   const html = `
@@ -503,7 +516,7 @@ export const sendWelcomeEmail = async (email: string, fullName: string, userId?:
     </html>
   `;
 
-  await sendEmail(email, 'Welcome to Iqbal Book Depot! 🎉', html, 'WELCOME', userId);
+  await sendEmail(email, "Welcome to Iqbal Book Depot! 🎉", html, "WELCOME", userId);
 };
 
 /** Gift wrap on one order line (spec 047) */
@@ -515,14 +528,14 @@ export interface GiftWrapLine {
 /** "Gift wrap +Rs. 200" and the printed message under an item — what the packer and the customer both see. */
 export const giftWrapLineHtml = (wrap?: GiftWrapLine | null): string =>
   wrap
-    ? `<div style="margin-top: 6px; font-size: 13px; color: #92400e; background-color: #fef3c7; padding: 4px 8px; border-radius: 4px; display: inline-block;">🎁 Gift wrap (+Rs. ${wrap.fee.toLocaleString('en-PK')})${wrap.message ? ` — message: &ldquo;${escapeHtml(wrap.message)}&rdquo;` : ''}</div>`
-    : '';
+    ? `<div style="margin-top: 6px; font-size: 13px; color: #92400e; background-color: #fef3c7; padding: 4px 8px; border-radius: 4px; display: inline-block;">🎁 Gift wrap (+Rs. ${wrap.fee.toLocaleString("en-PK")})${wrap.message ? ` — message: &ldquo;${escapeHtml(wrap.message)}&rdquo;` : ""}</div>`
+    : "";
 
 /** Extra totals row for the gift-wrap amount (nothing when there is none). */
-const giftWrapTotalRowHtml = (amount: number | undefined, styled: 'bold' | 'plain'): string =>
+const giftWrapTotalRowHtml = (amount: number | undefined, styled: "bold" | "plain"): string =>
   amount && amount > 0
-    ? `<tr><td>${styled === 'bold' ? '<strong>Gift wrap:</strong>' : 'Gift wrap:'}</td><td style="text-align: right;">${styled === 'bold' ? `<strong>${formatCurrency(amount)}</strong>` : formatCurrency(amount)}</td></tr>`
-    : '';
+    ? `<tr><td>${styled === "bold" ? "<strong>Gift wrap:</strong>" : "Gift wrap:"}</td><td style="text-align: right;">${styled === "bold" ? `<strong>${formatCurrency(amount)}</strong>` : formatCurrency(amount)}</td></tr>`
+    : "";
 
 /**
  * Order Receipt Data Interface
@@ -577,7 +590,7 @@ export interface OrderReceiptData {
 /**
  * Format address for email display
  */
-const formatAddress = (address: OrderReceiptData['shippingAddress']): string => {
+const formatAddress = (address: OrderReceiptData["shippingAddress"]): string => {
   const parts = [
     address.fullName,
     address.phoneNumber,
@@ -586,14 +599,14 @@ const formatAddress = (address: OrderReceiptData['shippingAddress']): string => 
     `${address.city}, ${address.postalCode}`,
     address.country,
   ];
-  return parts.filter(Boolean).join('<br>');
+  return parts.filter(Boolean).join("<br>");
 };
 
 /**
  * Format currency (PKR)
  */
 const formatCurrency = (amount: number): string => {
-  return `Rs. ${amount.toLocaleString('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `Rs. ${amount.toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 };
 
 /**
@@ -617,7 +630,7 @@ export const sendXPayReconcileReportEmail = async (
   subject: string,
   html: string,
 ): Promise<void> => {
-  await sendEmail(recipient, subject, html, 'PAYMENT_PENDING_VERIFICATION');
+  await sendEmail(recipient, subject, html, "PAYMENT_PENDING_VERIFICATION");
 };
 
 /**
@@ -632,34 +645,33 @@ export const sendXPayReconcileReportEmail = async (
  */
 export const sendOpsAlertEmail = sendXPayReconcileReportEmail;
 
-export const sendAdminOrderNotification = async (
-  orderData: OrderReceiptData
-): Promise<void> => {
+export const sendAdminOrderNotification = async (orderData: OrderReceiptData): Promise<void> => {
   const adminOrderUrl = `${FRONTEND_URL}/admin/orders/${orderData.orderId}`;
   const totalItems = orderData.items.reduce((sum, item) => sum + item.quantity, 0);
-  const customerType = orderData.userId ? 'Registered Customer' : 'Guest Order';
+  const customerType = orderData.userId ? "Registered Customer" : "Guest Order";
 
   // Generate items HTML for admin
   const itemsHtml = orderData.items
-    .map(
-      (item) => {
-        const variantInfo = item.variantName
-          ? `<div style="margin-top: 4px; font-size: 13px; color: #666; font-weight: 500;">
+    .map((item) => {
+      const variantInfo = item.variantName
+        ? `<div style="margin-top: 4px; font-size: 13px; color: #666; font-weight: 500;">
               ${item.variantName}
             </div>`
-          : '';
+        : "";
 
-        const variantChips = item.variantAttributes && Object.keys(item.variantAttributes).length > 0
+      const variantChips =
+        item.variantAttributes && Object.keys(item.variantAttributes).length > 0
           ? `<div style="margin-top: 6px;">
               ${Object.entries(item.variantAttributes)
-                .map(([key, value]) =>
-                  `<span style="display: inline-block; font-size: 11px; color: #555; background-color: #f3f4f6; padding: 2px 8px; border-radius: 4px; margin-right: 4px; margin-top: 2px;">${key}: ${value}</span>`
+                .map(
+                  ([key, value]) =>
+                    `<span style="display: inline-block; font-size: 11px; color: #555; background-color: #f3f4f6; padding: 2px 8px; border-radius: 4px; margin-right: 4px; margin-top: 2px;">${key}: ${value}</span>`,
                 )
-                .join('')}
+                .join("")}
             </div>`
-          : '';
+          : "";
 
-        return `
+      return `
     <tr>
       <td style="padding: 12px; border-bottom: 1px solid #eee;">
         <strong>${item.name}</strong>
@@ -679,9 +691,8 @@ export const sendAdminOrderNotification = async (
       </td>
     </tr>
   `;
-      }
-    )
-    .join('');
+    })
+    .join("");
 
   const html = `
     <!DOCTYPE html>
@@ -920,8 +931,8 @@ export const sendAdminOrderNotification = async (
           <!-- Customer Information -->
           <div class="info-section">
             <div class="info-label">👤 Customer Information</div>
-            <span class="customer-type-badge ${orderData.userId ? 'badge-registered' : 'badge-guest'}">
-              ${orderData.userId ? '✓ Registered Customer' : '👤 Guest Order'}
+            <span class="customer-type-badge ${orderData.userId ? "badge-registered" : "badge-guest"}">
+              ${orderData.userId ? "✓ Registered Customer" : "👤 Guest Order"}
             </span>
             <div class="customer-section" style="margin-top: 15px;">
               <div class="customer-box">
@@ -935,9 +946,13 @@ export const sendAdminOrderNotification = async (
               <strong>📱 Phone (Call for confirmation):</strong><br>
               <a href="tel:${orderData.shippingAddress.phoneNumber}" style="color: #1a365d; font-size: 18px; font-weight: bold;">${orderData.shippingAddress.phoneNumber}</a>
             </div>
-            ${orderData.userId ? `<div class="customer-box" style="margin-top: 10px; background-color: #d4edda;">
+            ${
+              orderData.userId
+                ? `<div class="customer-box" style="margin-top: 10px; background-color: #d4edda;">
               <strong>Customer ID:</strong><br>${orderData.userId}
-            </div>` : ''}
+            </div>`
+                : ""
+            }
           </div>
 
           <!-- Payment Information -->
@@ -945,8 +960,8 @@ export const sendAdminOrderNotification = async (
             <div class="info-label">💳 Payment Details</div>
             <div class="info-value">
               <strong>Payment Method:</strong> ${orderData.paymentMethod}<br>
-              <strong>Payment Status:</strong> <span style="color: ${orderData.paymentMethod === 'Cash on Delivery' ? '#ffc107' : '#28a745'}; font-weight: bold;">
-                ${orderData.paymentMethod === 'Cash on Delivery' ? '💰 COLLECT ON DELIVERY' : '✓ CONFIRMED'}
+              <strong>Payment Status:</strong> <span style="color: ${orderData.paymentMethod === "Cash on Delivery" ? "#ffc107" : "#28a745"}; font-weight: bold;">
+                ${orderData.paymentMethod === "Cash on Delivery" ? "💰 COLLECT ON DELIVERY" : "✓ CONFIRMED"}
               </span>
             </div>
           </div>
@@ -992,13 +1007,13 @@ export const sendAdminOrderNotification = async (
                   // value is the stored one. Absent -> print nothing rather than invent
                   // a zero, which would be a claim we cannot support.
                   orderData.shippingCost === undefined
-                    ? ''
+                    ? ""
                     : orderData.shippingCost > 0
                       ? formatCurrency(orderData.shippingCost)
-                      : 'FREE'
+                      : "FREE"
                 }</strong></td>
               </tr>
-              ${giftWrapTotalRowHtml(orderData.giftWrapTotal, 'bold')}
+              ${giftWrapTotalRowHtml(orderData.giftWrapTotal, "bold")}
               <tr class="total-row">
                 <td>TOTAL TO COLLECT:</td>
                 <td style="text-align: right;">${formatCurrency(orderData.total)}</td>
@@ -1046,8 +1061,8 @@ export const sendAdminOrderNotification = async (
     ADMIN_EMAIL,
     `🚨 NEW ORDER ${humanOrderNumber(orderData)} - Action Required`,
     html,
-    'ORDER_CONFIRMATION',
-    undefined // No userId for admin notifications
+    "ORDER_CONFIRMATION",
+    undefined, // No userId for admin notifications
   );
 };
 
@@ -1056,7 +1071,7 @@ export const sendAdminOrderNotification = async (
  */
 export const sendOrderReceiptEmail = async (
   email: string,
-  orderData: OrderReceiptData
+  orderData: OrderReceiptData,
 ): Promise<void> => {
   // Guest orders go to track-order page, authenticated orders go to their order history
   const orderUrl = orderData.userId
@@ -1065,25 +1080,26 @@ export const sendOrderReceiptEmail = async (
 
   // Generate items HTML
   const itemsHtml = orderData.items
-    .map(
-      (item) => {
-        const variantInfo = item.variantName
-          ? `<div style="margin-top: 4px; font-size: 13px; color: #666; font-weight: 500;">
+    .map((item) => {
+      const variantInfo = item.variantName
+        ? `<div style="margin-top: 4px; font-size: 13px; color: #666; font-weight: 500;">
               ${item.variantName}
             </div>`
-          : '';
+        : "";
 
-        const variantChips = item.variantAttributes && Object.keys(item.variantAttributes).length > 0
+      const variantChips =
+        item.variantAttributes && Object.keys(item.variantAttributes).length > 0
           ? `<div style="margin-top: 6px;">
               ${Object.entries(item.variantAttributes)
-                .map(([key, value]) =>
-                  `<span style="display: inline-block; font-size: 11px; color: #555; background-color: #f3f4f6; padding: 2px 8px; border-radius: 4px; margin-right: 4px; margin-top: 2px;">${key}: ${value}</span>`
+                .map(
+                  ([key, value]) =>
+                    `<span style="display: inline-block; font-size: 11px; color: #555; background-color: #f3f4f6; padding: 2px 8px; border-radius: 4px; margin-right: 4px; margin-top: 2px;">${key}: ${value}</span>`,
                 )
-                .join('')}
+                .join("")}
             </div>`
-          : '';
+          : "";
 
-        return `
+      return `
     <tr>
       <td style="padding: 12px; border-bottom: 1px solid #eee;">
         <strong>${item.name}</strong>
@@ -1103,9 +1119,8 @@ export const sendOrderReceiptEmail = async (
       </td>
     </tr>
   `;
-      }
-    )
-    .join('');
+    })
+    .join("");
 
   const html = `
     <!DOCTYPE html>
@@ -1289,13 +1304,13 @@ export const sendOrderReceiptEmail = async (
                 // that includes delivery. The admin is the one who has to see the real
                 // figure, so this cannot stay a literal.
                 orderData.shippingCost === undefined
-                  ? ''
+                  ? ""
                   : orderData.shippingCost > 0
                     ? formatCurrency(orderData.shippingCost)
-                    : 'FREE'
+                    : "FREE"
               }</td>
             </tr>
-            ${giftWrapTotalRowHtml(orderData.giftWrapTotal, 'plain')}
+            ${giftWrapTotalRowHtml(orderData.giftWrapTotal, "plain")}
             <tr class="total-row">
               <td>Total:</td>
               <td style="text-align: right;">${formatCurrency(orderData.total)}</td>
@@ -1333,8 +1348,8 @@ export const sendOrderReceiptEmail = async (
     email,
     `Order Confirmation ${humanOrderNumber(orderData)} - Iqbal Book Depot`,
     html,
-    'ORDER_CONFIRMATION',
-    orderData.userId
+    "ORDER_CONFIRMATION",
+    orderData.userId,
   );
 };
 
@@ -1364,7 +1379,7 @@ interface BankTransferEmailOrder {
 }
 
 /** Shared responsive table markup for order items (works down to 320px) */
-const itemsTableHtml = (items: NonNullable<BankTransferEmailOrder['items']>): string => `
+const itemsTableHtml = (items: NonNullable<BankTransferEmailOrder["items"]>): string => `
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse; margin: 15px 0; font-size: 14px;">
     <thead>
       <tr style="text-align: left; color: #666; font-size: 12px;">
@@ -1380,19 +1395,19 @@ const itemsTableHtml = (items: NonNullable<BankTransferEmailOrder['items']>): st
         <tr>
           <td style="padding: 10px 4px; border-bottom: 1px solid #eee;">
             <strong>${item.productName}</strong>
-            ${item.variantName ? `<div style="font-size: 12px; color: #666;">${item.variantName}</div>` : ''}
+            ${item.variantName ? `<div style="font-size: 12px; color: #666;">${item.variantName}</div>` : ""}
             ${giftWrapLineHtml(item.giftWrap)}
           </td>
           <td style="padding: 10px 4px; border-bottom: 1px solid #eee; text-align: center;">${item.quantity}</td>
-          <td style="padding: 10px 4px; border-bottom: 1px solid #eee; text-align: right; white-space: nowrap;">Rs. ${item.totalPrice.toLocaleString('en-PK')}</td>
+          <td style="padding: 10px 4px; border-bottom: 1px solid #eee; text-align: right; white-space: nowrap;">Rs. ${item.totalPrice.toLocaleString("en-PK")}</td>
         </tr>`,
         )
-        .join('')}
+        .join("")}
     </tbody>
   </table>`;
 
 /** Shared responsive button — full width on small screens, inline on desktop */
-const buttonHtml = (url: string, label: string, bg = '#1a3a5c'): string => `
+const buttonHtml = (url: string, label: string, bg = "#1a3a5c"): string => `
   <div style="text-align: center; margin: 28px 10px;">
     <a href="${url}" target="_blank" style="display: inline-block; background-color: ${bg}; color: #ffffff; padding: 14px 28px; text-decoration: none; border-radius: 4px; font-weight: bold; font-size: 15px; max-width: 100%;">${label}</a>
   </div>`;
@@ -1400,14 +1415,14 @@ const buttonHtml = (url: string, label: string, bg = '#1a3a5c'): string => `
 /** Shared responsive footer */
 const footerHtml = (unsubscribe = false): string => `
   <div style="margin-top: 30px; padding-top: 15px; border-top: 1px solid #eee; color: #999; font-size: 12px;">
-    © ${new Date().getFullYear()} Iqbal Book Depot. ${unsubscribe ? 'If you no longer wish to receive these emails, <a href="' + FRONTEND_URL + '" style="color: #999;">unsubscribe</a>.' : 'This is an automated email — please do not reply.'}
+    © ${new Date().getFullYear()} Iqbal Book Depot. ${unsubscribe ? 'If you no longer wish to receive these emails, <a href="' + FRONTEND_URL + '" style="color: #999;">unsubscribe</a>.' : "This is an automated email — please do not reply."}
   </div>`;
 
 const ACCOUNT_LABELS: Record<string, string> = {
-  bank: 'Bank Transfer',
-  easypaisa: 'Easypaisa',
-  jazzcash: 'JazzCash',
-  nayapay: 'Nayapay',
+  bank: "Bank Transfer",
+  easypaisa: "Easypaisa",
+  jazzcash: "JazzCash",
+  nayapay: "Nayapay",
 };
 
 /**
@@ -1418,7 +1433,7 @@ export const sendOrderPendingVerificationEmail = async (
   _payment: { accountUsed: string | null } | null,
   ctx: { customerEmail: string; customerName: string; accountUsed: string | null },
 ): Promise<void> => {
-  const accountLabel = ACCOUNT_LABELS[ctx.accountUsed ?? ''] ?? 'Bank Transfer';
+  const accountLabel = ACCOUNT_LABELS[ctx.accountUsed ?? ""] ?? "Bank Transfer";
   // Registered users track in their profile; guests use the public tracking page
   const trackUrl = order.userId
     ? `${FRONTEND_URL}/user/orders`
@@ -1450,7 +1465,7 @@ export const sendOrderPendingVerificationEmail = async (
               <p>Hi ${ctx.customerName},</p>
               <p>Thank you for your order <strong>${humanOrderNumber(order)}</strong>! Here's what you ordered:</p>
               ${itemsHtml}
-              <p style="text-align: right; font-size: 16px;"><strong>Order Total: Rs. ${Number(order.total).toLocaleString('en-PK')}</strong></p>
+              <p style="text-align: right; font-size: 16px;"><strong>Order Total: Rs. ${Number(order.total).toLocaleString("en-PK")}</strong></p>
               <p>We've received your ${accountLabel} payment receipt. Our team will verify your payment within 24 hours.</p>
               <p><strong>What happens next?</strong></p>
               <ul>
@@ -1458,7 +1473,7 @@ export const sendOrderPendingVerificationEmail = async (
                 <li>You'll receive an order confirmation email once verified</li>
                 <li>Track your order status anytime using the link below</li>
               </ul>
-              ${buttonHtml(trackUrl, 'View Order Status')}
+              ${buttonHtml(trackUrl, "View Order Status")}
               <p style="color: #666; font-size: 13px;">Need help? Contact us at ${ADMIN_EMAIL}</p>
               ${footerHtml()}
             </td>
@@ -1473,7 +1488,7 @@ export const sendOrderPendingVerificationEmail = async (
     ctx.customerEmail,
     `Order ${humanOrderNumber(order)} Received — Payment Verification Pending`,
     html,
-    'PAYMENT_PENDING_VERIFICATION',
+    "PAYMENT_PENDING_VERIFICATION",
     order.userId ?? undefined,
   );
 };
@@ -1488,19 +1503,19 @@ export const sendAdminPaymentReceiptEmail = async (
   ctx: { customerName: string; customerEmail: string; accountUsed: string | null },
 ): Promise<void> => {
   if (!payment?.receiptPublicId) {
-    logger.warn('Admin receipt email skipped — no receipt on payment', { orderId: order.id });
+    logger.warn("Admin receipt email skipped — no receipt on payment", { orderId: order.id });
     return;
   }
 
   // PDFs are delivered as raw downloads; images render inline
-  const isPdf = payment.receiptPublicId.toLowerCase().endsWith('.pdf');
+  const isPdf = payment.receiptPublicId.toLowerCase().endsWith(".pdf");
   const receiptUrl = getSignedReceiptUrl(
     payment.receiptPublicId,
-    isPdf ? 'raw' : 'image',
+    isPdf ? "raw" : "image",
     24 * 60 * 60,
   );
   const verifyUrl = `${FRONTEND_URL}/admin/payment-verification`;
-  const accountLabel = ACCOUNT_LABELS[ctx.accountUsed ?? ''] ?? 'Bank Transfer';
+  const accountLabel = ACCOUNT_LABELS[ctx.accountUsed ?? ""] ?? "Bank Transfer";
 
   const receiptPreview = isPdf
     ? `<p style="word-break: break-all;"><a href="${receiptUrl}">Download payment receipt (PDF)</a></p>`
@@ -1521,12 +1536,12 @@ export const sendAdminPaymentReceiptEmail = async (
             <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
               <h2 style="margin-top: 0; font-size: 19px;">New Payment Receipt — Order ${humanOrderNumber(order)}</h2>
               <p style="word-break: break-word;"><strong>Customer:</strong> ${ctx.customerName} (${ctx.customerEmail})</p>
-              <p><strong>Order Total:</strong> Rs. ${Number(order.total).toLocaleString('en-PK')}</p>
+              <p><strong>Order Total:</strong> Rs. ${Number(order.total).toLocaleString("en-PK")}</p>
               <p><strong>Payment Account:</strong> ${accountLabel}</p>
               <p>A payment receipt has been uploaded and requires verification.</p>
               ${receiptPreview}
               <p style="color: #999; font-size: 12px;">This receipt link expires in 24 hours.</p>
-              ${buttonHtml(verifyUrl, 'Verify Payment Now', '#16a34a')}
+              ${buttonHtml(verifyUrl, "Verify Payment Now", "#16a34a")}
             </td>
           </tr>
         </table>
@@ -1537,9 +1552,9 @@ export const sendAdminPaymentReceiptEmail = async (
 
   await sendEmail(
     ADMIN_EMAIL,
-    `Payment Receipt — Order ${humanOrderNumber(order)} (Rs. ${Number(order.total).toLocaleString('en-PK')})`,
+    `Payment Receipt — Order ${humanOrderNumber(order)} (Rs. ${Number(order.total).toLocaleString("en-PK")})`,
     html,
-    'PAYMENT_PENDING_VERIFICATION',
+    "PAYMENT_PENDING_VERIFICATION",
   );
 };
 
@@ -1556,7 +1571,16 @@ export const sendPaymentApprovedEmail = async (
   order: BankTransferEmailOrder & {
     subtotal?: number;
     shippingCost?: number;
-    shippingAddress?: { fullName?: string; addressLine1?: string; addressLine2?: string | null; city?: string; postalCode?: string } | string | null;
+    shippingAddress?:
+      | {
+          fullName?: string;
+          addressLine1?: string;
+          addressLine2?: string | null;
+          city?: string;
+          postalCode?: string;
+        }
+      | string
+      | null;
   },
   ctx: { customerEmail: string; customerName: string },
 ): Promise<void> => {
@@ -1564,19 +1588,29 @@ export const sendPaymentApprovedEmail = async (
     ? `${FRONTEND_URL}/user/orders`
     : `${FRONTEND_URL}/track-order?orderNumber=${encodeURIComponent(humanOrderNumber(order))}`;
 
-  const itemsHtml = order.items?.length
-    ? itemsTableHtml(order.items)
-    : '';
+  const itemsHtml = order.items?.length ? itemsTableHtml(order.items) : "";
 
   // Shipping address (JSON string from Prisma or already parsed)
-  let addressHtml = '';
+  let addressHtml = "";
   if (order.shippingAddress) {
-    const addr = typeof order.shippingAddress === 'string'
-      ? (JSON.parse(order.shippingAddress) as { fullName?: string; addressLine1?: string; addressLine2?: string | null; city?: string; postalCode?: string })
-      : order.shippingAddress;
-    const lines = [addr.fullName, addr.addressLine1, addr.addressLine2, `${addr.city ?? ''} ${addr.postalCode ?? ''}`.trim()]
+    const addr =
+      typeof order.shippingAddress === "string"
+        ? (JSON.parse(order.shippingAddress) as {
+            fullName?: string;
+            addressLine1?: string;
+            addressLine2?: string | null;
+            city?: string;
+            postalCode?: string;
+          })
+        : order.shippingAddress;
+    const lines = [
+      addr.fullName,
+      addr.addressLine1,
+      addr.addressLine2,
+      `${addr.city ?? ""} ${addr.postalCode ?? ""}`.trim(),
+    ]
       .filter(Boolean)
-      .join('<br>');
+      .join("<br>");
     if (lines) {
       addressHtml = `
         <h3 style="font-size: 15px; margin-bottom: 6px;">Delivery Address</h3>
@@ -1586,10 +1620,10 @@ export const sendPaymentApprovedEmail = async (
 
   const totalsHtml = `
     <table role="presentation" width="100%" style="margin-top: 10px; font-size: 14px; border-collapse: collapse;">
-      ${order.subtotal !== undefined ? `<tr><td style="padding: 4px 0; color: #555;">Subtotal</td><td style="padding: 4px 0; text-align: right;">Rs. ${order.subtotal.toLocaleString('en-PK')}</td></tr>` : ''}
-      ${order.shippingCost !== undefined ? `<tr><td style="padding: 4px 0; color: #555;">Shipping</td><td style="padding: 4px 0; text-align: right;">${order.shippingCost > 0 ? `Rs. ${order.shippingCost.toLocaleString('en-PK')}` : 'Free'}</td></tr>` : ''}
-      ${Number(order.giftWrapTotal) > 0 ? `<tr><td style="padding: 4px 0; color: #555;">Gift wrap</td><td style="padding: 4px 0; text-align: right;">Rs. ${Number(order.giftWrapTotal).toLocaleString('en-PK')}</td></tr>` : ''}
-      <tr><td style="padding: 6px 0;"><strong>Total Paid</strong></td><td style="padding: 6px 0; text-align: right;"><strong>Rs. ${Number(order.total).toLocaleString('en-PK')}</strong></td></tr>
+      ${order.subtotal !== undefined ? `<tr><td style="padding: 4px 0; color: #555;">Subtotal</td><td style="padding: 4px 0; text-align: right;">Rs. ${order.subtotal.toLocaleString("en-PK")}</td></tr>` : ""}
+      ${order.shippingCost !== undefined ? `<tr><td style="padding: 4px 0; color: #555;">Shipping</td><td style="padding: 4px 0; text-align: right;">${order.shippingCost > 0 ? `Rs. ${order.shippingCost.toLocaleString("en-PK")}` : "Free"}</td></tr>` : ""}
+      ${Number(order.giftWrapTotal) > 0 ? `<tr><td style="padding: 4px 0; color: #555;">Gift wrap</td><td style="padding: 4px 0; text-align: right;">Rs. ${Number(order.giftWrapTotal).toLocaleString("en-PK")}</td></tr>` : ""}
+      <tr><td style="padding: 6px 0;"><strong>Total Paid</strong></td><td style="padding: 6px 0; text-align: right;"><strong>Rs. ${Number(order.total).toLocaleString("en-PK")}</strong></td></tr>
     </table>`;
 
   const html = `
@@ -1622,7 +1656,7 @@ export const sendPaymentApprovedEmail = async (
                 <li>You'll receive a shipping notification with tracking details</li>
                 <li>Track your order anytime using the link below</li>
               </ul>
-              ${buttonHtml(trackUrl, 'Track Your Order', '#15803d')}
+              ${buttonHtml(trackUrl, "Track Your Order", "#15803d")}
               <p>Thank you for shopping with Iqbal Book Depot!</p>
               ${footerHtml()}
             </td>
@@ -1637,7 +1671,7 @@ export const sendPaymentApprovedEmail = async (
     ctx.customerEmail,
     `Order Confirmed — ${humanOrderNumber(order)} (Payment Verified)`,
     html,
-    'PAYMENT_APPROVED',
+    "PAYMENT_APPROVED",
     order.userId ?? undefined,
   );
 };
@@ -1651,7 +1685,7 @@ export const sendPaymentRejectedEmail = async (
   payment: { rejectedReason: string | null } | null,
   ctx: { customerEmail: string; customerName: string },
 ): Promise<void> => {
-  const reason = payment?.rejectedReason || 'The receipt could not be verified.';
+  const reason = payment?.rejectedReason || "The receipt could not be verified.";
   const reuploadUrl = order.userId
     ? `${FRONTEND_URL}/user/orders`
     : `${FRONTEND_URL}/track-order?orderNumber=${encodeURIComponent(humanOrderNumber(order))}`;
@@ -1679,7 +1713,7 @@ export const sendPaymentRejectedEmail = async (
                 <li>Upload a new, clearer receipt from your order status page</li>
                 <li>Or contact our support team for assistance</li>
               </ul>
-              ${buttonHtml(reuploadUrl, 'View Order & Upload New Receipt', '#b91c1c')}
+              ${buttonHtml(reuploadUrl, "View Order & Upload New Receipt", "#b91c1c")}
               <p style="color: #666; font-size: 13px;">Need help? Email us at ${ADMIN_EMAIL} or reply to this email.</p>
               ${footerHtml()}
             </td>
@@ -1694,7 +1728,7 @@ export const sendPaymentRejectedEmail = async (
     ctx.customerEmail,
     `Action Required — Payment for Order ${humanOrderNumber(order)} Could Not Be Verified`,
     html,
-    'PAYMENT_REJECTED',
+    "PAYMENT_REJECTED",
     order.userId ?? undefined,
   );
 };
@@ -1706,7 +1740,13 @@ export const sendPaymentRejectedEmail = async (
 export const sendOrderDeliveredEmail = async (
   order: BankTransferEmailOrder & {
     shippingAddress?:
-      | { fullName?: string; addressLine1?: string; addressLine2?: string | null; city?: string; postalCode?: string }
+      | {
+          fullName?: string;
+          addressLine1?: string;
+          addressLine2?: string | null;
+          city?: string;
+          postalCode?: string;
+        }
       | string
       | null;
     trackingNumber?: string | null;
@@ -1717,17 +1757,29 @@ export const sendOrderDeliveredEmail = async (
     ? `${FRONTEND_URL}/user/orders`
     : `${FRONTEND_URL}/track-order?orderNumber=${encodeURIComponent(humanOrderNumber(order))}`;
 
-  const itemsHtml = order.items?.length ? itemsTableHtml(order.items) : '';
+  const itemsHtml = order.items?.length ? itemsTableHtml(order.items) : "";
 
   // Shipping address (JSON string from Prisma or already parsed)
-  let addressHtml = '';
+  let addressHtml = "";
   if (order.shippingAddress) {
-    const addr = typeof order.shippingAddress === 'string'
-      ? (JSON.parse(order.shippingAddress) as { fullName?: string; addressLine1?: string; addressLine2?: string | null; city?: string; postalCode?: string })
-      : order.shippingAddress;
-    const lines = [addr.fullName, addr.addressLine1, addr.addressLine2, `${addr.city ?? ''} ${addr.postalCode ?? ''}`.trim()]
+    const addr =
+      typeof order.shippingAddress === "string"
+        ? (JSON.parse(order.shippingAddress) as {
+            fullName?: string;
+            addressLine1?: string;
+            addressLine2?: string | null;
+            city?: string;
+            postalCode?: string;
+          })
+        : order.shippingAddress;
+    const lines = [
+      addr.fullName,
+      addr.addressLine1,
+      addr.addressLine2,
+      `${addr.city ?? ""} ${addr.postalCode ?? ""}`.trim(),
+    ]
       .filter(Boolean)
-      .join('<br>');
+      .join("<br>");
     if (lines) {
       addressHtml = `
         <h3 style="font-size: 15px; margin-bottom: 6px;">Delivery Address</h3>
@@ -1737,7 +1789,7 @@ export const sendOrderDeliveredEmail = async (
 
   const trackingHtml = order.trackingNumber
     ? `<p style="margin-top: 10px; color: #555; font-size: 14px;">Tracking number: <strong>${order.trackingNumber}</strong></p>`
-    : '';
+    : "";
 
   const html = `
     <!DOCTYPE html>
@@ -1764,7 +1816,7 @@ export const sendOrderDeliveredEmail = async (
               ${trackingHtml}
               ${addressHtml}
               <p>If anything is wrong with your order — a missing or damaged item — just reply to this email or reach out through the link below and we'll make it right.</p>
-              ${buttonHtml(trackUrl, 'View Order', '#15803d')}
+              ${buttonHtml(trackUrl, "View Order", "#15803d")}
               <p>Thank you for shopping with Iqbal Book Depot!</p>
               ${footerHtml()}
             </td>
@@ -1779,7 +1831,7 @@ export const sendOrderDeliveredEmail = async (
     ctx.customerEmail,
     `Order Delivered — ${humanOrderNumber(order)}`,
     html,
-    'ORDER_DELIVERED',
+    "ORDER_DELIVERED",
     order.userId ?? undefined,
   );
 };
@@ -1790,7 +1842,12 @@ export const sendOrderDeliveredEmail = async (
  */
 export const sendAbandonedCartEmail = async (
   to: string,
-  ctx: { customerName: string; resumeToken: string; items: Array<{ name: string; quantity: number; price: number }>; total: number },
+  ctx: {
+    customerName: string;
+    resumeToken: string;
+    items: Array<{ name: string; quantity: number; price: number }>;
+    total: number;
+  },
 ): Promise<void> => {
   const resumeUrl = `${FRONTEND_URL}/checkout?resume=${encodeURIComponent(ctx.resumeToken)}`;
 
@@ -1826,9 +1883,9 @@ export const sendAbandonedCartEmail = async (
               <p>Hi ${ctx.customerName},</p>
               <p>You're almost there! We noticed you left some items in your cart:</p>
               ${itemsHtml}
-              <p style="text-align: right; font-size: 16px;"><strong>Cart Total: Rs. ${ctx.total.toLocaleString('en-PK')}</strong></p>
+              <p style="text-align: right; font-size: 16px;"><strong>Cart Total: Rs. ${ctx.total.toLocaleString("en-PK")}</strong></p>
               <p>Don't miss out! Your items are waiting for you.</p>
-              ${buttonHtml(resumeUrl, 'Complete Your Order Now')}
+              ${buttonHtml(resumeUrl, "Complete Your Order Now")}
               <p style="color: #666; font-size: 13px;">This link takes you back to checkout with all your details saved. It expires in 72 hours.</p>
               <p style="color: #999; font-size: 12px;">Questions? Reply to this email anytime.</p>
               ${footerHtml(true)}
@@ -1840,7 +1897,7 @@ export const sendAbandonedCartEmail = async (
     </html>
   `;
 
-  await sendEmail(to, 'Complete Your Order — Items Still in Your Cart!', html, 'ABANDONED_CART');
+  await sendEmail(to, "Complete Your Order — Items Still in Your Cart!", html, "ABANDONED_CART");
 };
 
 // ═══════════════════════════════════════════════════════════════
@@ -1910,7 +1967,7 @@ export const sendXPayPaymentFailedEmail = async (
               <p>Hi ${ctx.customerName},</p>
               <p>We couldn't complete the online payment for order <strong>${humanOrderNumber(order)}</strong>, so it has not been confirmed.</p>
               <p><strong>Your order is still saved.</strong> You can try again with the same card, or choose another method — cash on delivery and bank transfer are both available.</p>
-              ${buttonHtml(retryUrl, 'Try Payment Again', '#1a3a5c')}
+              ${buttonHtml(retryUrl, "Try Payment Again", "#1a3a5c")}
               <p style="color: #666; font-size: 13px;">If your bank shows a pending charge, it is normally released on its own within a few days; nothing further is needed from you.</p>
               <p>Need help? Email us at ${ADMIN_EMAIL} or reply to this email.</p>
               ${footerHtml()}
@@ -1926,7 +1983,7 @@ export const sendXPayPaymentFailedEmail = async (
     ctx.customerEmail,
     `Payment could not be completed — Order ${humanOrderNumber(order)}`,
     html,
-    'PAYMENT_FAILED',
+    "PAYMENT_FAILED",
     order.userId ?? undefined,
   );
 };
@@ -1970,7 +2027,7 @@ export const sendXPayPaymentExpiredEmail = async (
               <p>Hi ${ctx.customerName},</p>
               <p>The online payment for order <strong>${humanOrderNumber(order)}</strong> was never completed, so we have cancelled it and returned the items to stock.</p>
               <p>Nothing was charged for this order. If you still want these items, you can order them again in a couple of minutes:</p>
-              ${buttonHtml(shopUrl, 'Browse the Store', '#1a3a5c')}
+              ${buttonHtml(shopUrl, "Browse the Store", "#1a3a5c")}
               <p style="color: #666; font-size: 13px;">Stock moves quickly, so an item may sell out before you return — we're sorry for the inconvenience.</p>
               <p>Need help? Email us at ${ADMIN_EMAIL} or reply to this email.</p>
               ${footerHtml()}
@@ -1986,7 +2043,7 @@ export const sendXPayPaymentExpiredEmail = async (
     ctx.customerEmail,
     `Your order ${humanOrderNumber(order)} was cancelled — payment not completed`,
     html,
-    'PAYMENT_EXPIRED',
+    "PAYMENT_EXPIRED",
     order.userId ?? undefined,
   );
 };
@@ -2041,13 +2098,13 @@ export const sendXPayAmountMismatchAlertEmail = async (details: {
               <h2 style="margin-top: 0; font-size: 19px; color: #b91c1c;">Amount mismatch — order held for review</h2>
               <p>A verified XPay success arrived for order <strong>${humanOrderNumber(details)}</strong>, but the amount does not match what we sent. The money has moved and the order has <strong>not</strong> been fulfilled or restocked. This needs a human decision (refund, or fulfil after checking the amount).</p>
               <table role="presentation" cellpadding="0" cellspacing="0" style="font-size: 14px; margin: 12px 0 4px;">
-                ${row('Order', humanOrderNumber(details))}
-                ${row('Gateway reported', `${String(details.reportedAmount ?? 'unknown')} ${details.currency ?? ''}`.trim())}
-                ${row('We sent', String(details.expectedAmount ?? 'unknown'))}
-                ${row('PaymentIntent', details.paymentIntentId ?? 'unknown')}
-                ${row('Reference', details.reference)}
+                ${row("Order", humanOrderNumber(details))}
+                ${row("Gateway reported", `${String(details.reportedAmount ?? "unknown")} ${details.currency ?? ""}`.trim())}
+                ${row("We sent", String(details.expectedAmount ?? "unknown"))}
+                ${row("PaymentIntent", details.paymentIntentId ?? "unknown")}
+                ${row("Reference", details.reference)}
               </table>
-              ${buttonHtml(adminOrderUrl, 'Open the Order in Admin', '#b91c1c')}
+              ${buttonHtml(adminOrderUrl, "Open the Order in Admin", "#b91c1c")}
               <p style="color: #666; font-size: 13px;">The same reference appears on the customer's failure screen, so a support conversation and this alert line up on one identifier.</p>
               ${footerHtml()}
             </td>
@@ -2062,10 +2119,9 @@ export const sendXPayAmountMismatchAlertEmail = async (details: {
     ADMIN_EMAIL,
     `⚠️ Amount mismatch — order ${humanOrderNumber(details)} held for review (ref ${details.reference})`,
     html,
-    'PAYMENT_PENDING_VERIFICATION',
+    "PAYMENT_PENDING_VERIFICATION",
   );
 };
-
 
 // ============================================
 // INQUIRIES (spec 045)
@@ -2074,15 +2130,15 @@ export const sendXPayAmountMismatchAlertEmail = async (details: {
 /** Escape customer-supplied text before it goes into an HTML email. */
 const escapeHtml = (value: string): string =>
   value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 
 export interface InquiryNotificationData {
   id: string;
-  type: 'BULK_ORDER' | 'SCHOOL_LIST';
+  type: "BULK_ORDER" | "SCHOOL_LIST";
   name: string;
   phone: string;
   email?: string | null;
@@ -2097,14 +2153,16 @@ export interface InquiryNotificationData {
  * The phone number is stored as international digits, so it doubles as a WhatsApp deep link.
  * Never throws: `sendEmail` logs and swallows delivery errors, and the inquiry is already saved.
  */
-export const sendAdminInquiryNotification = async (inquiry: InquiryNotificationData): Promise<void> => {
-  const label = inquiry.type === 'BULK_ORDER' ? 'Bulk order' : 'School list';
+export const sendAdminInquiryNotification = async (
+  inquiry: InquiryNotificationData,
+): Promise<void> => {
+  const label = inquiry.type === "BULK_ORDER" ? "Bulk order" : "School list";
   // A name with a line break could otherwise inject extra mail headers into the subject.
-  const subjectName = inquiry.name.replace(/[\r\n]+/g, ' ').slice(0, 60);
+  const subjectName = inquiry.name.replace(/[\r\n]+/g, " ").slice(0, 60);
   const row = (title: string, value: string | null | undefined, raw = false): string =>
     value
       ? `<tr><td style="padding:8px 12px;color:#666;vertical-align:top;white-space:nowrap;">${title}</td><td style="padding:8px 12px;">${raw ? value : escapeHtml(value)}</td></tr>`
-      : '';
+      : "";
 
   const whatsapp = `https://wa.me/${encodeURIComponent(inquiry.phone)}`;
   const html = `
@@ -2112,18 +2170,23 @@ export const sendAdminInquiryNotification = async (inquiry: InquiryNotificationD
       <h2 style="color:#2d3473;margin-bottom:4px;">New ${label.toLowerCase()} request</h2>
       <p style="color:#666;margin-top:0;">Submitted from the website form.</p>
       <table style="width:100%;border-collapse:collapse;background:#f9f8f5;border-radius:8px;">
-        ${row('Type', label)}
-        ${row('Name', inquiry.name)}
-        ${row('Phone', `<a href="${whatsapp}">+${escapeHtml(inquiry.phone)}</a> (tap to open WhatsApp)`, true)}
-        ${row('Email', inquiry.email ? `<a href="mailto:${escapeHtml(inquiry.email)}">${escapeHtml(inquiry.email)}</a>` : null, true)}
-        ${row('Quantity', inquiry.quantity)}
-        ${row('Delivery area', inquiry.deliveryArea)}
-        ${row('Message', escapeHtml(inquiry.message).replace(/\n/g, '<br>'), true)}
-        ${row('Source', inquiry.source)}
-        ${row('Reference', inquiry.id)}
+        ${row("Type", label)}
+        ${row("Name", inquiry.name)}
+        ${row("Phone", `<a href="${whatsapp}">+${escapeHtml(inquiry.phone)}</a> (tap to open WhatsApp)`, true)}
+        ${row("Email", inquiry.email ? `<a href="mailto:${escapeHtml(inquiry.email)}">${escapeHtml(inquiry.email)}</a>` : null, true)}
+        ${row("Quantity", inquiry.quantity)}
+        ${row("Delivery area", inquiry.deliveryArea)}
+        ${row("Message", escapeHtml(inquiry.message).replace(/\n/g, "<br>"), true)}
+        ${row("Source", inquiry.source)}
+        ${row("Reference", inquiry.id)}
       </table>
       <p style="color:#888;font-size:12px;">Reply on WhatsApp or by email. This message was sent to ${escapeHtml(ADMIN_EMAIL)}.</p>
     </div>`;
 
-  await sendEmail(ADMIN_EMAIL, `New ${label.toLowerCase()} request from ${subjectName}`, html, 'INQUIRY_NOTIFICATION');
+  await sendEmail(
+    ADMIN_EMAIL,
+    `New ${label.toLowerCase()} request from ${subjectName}`,
+    html,
+    "INQUIRY_NOTIFICATION",
+  );
 };

@@ -1,7 +1,7 @@
-import { prisma } from '@config/database.js';
-import { NotFoundError, BadRequestError, ForbiddenError } from '@utils/errors.js';
-import type { Prisma } from '@prisma/client';
-import bcrypt from 'bcryptjs';
+import { prisma } from "@config/database.js";
+import { NotFoundError, BadRequestError, ForbiddenError } from "@utils/errors.js";
+import type { Prisma } from "@prisma/client";
+import bcrypt from "bcryptjs";
 
 // ============================================
 // USER PROFILE SERVICE
@@ -33,7 +33,7 @@ export const getUserProfile = async (userId: string) => {
   });
 
   if (!user) {
-    throw new NotFoundError('User not found');
+    throw new NotFoundError("User not found");
   }
 
   return user;
@@ -47,18 +47,18 @@ export const updateUserProfile = async (
   data: {
     fullName?: string;
     phoneNumber?: string;
-  }
+  },
 ) => {
   const user = await prisma.user.findUnique({
     where: { id: userId },
   });
 
   if (!user) {
-    throw new NotFoundError('User not found');
+    throw new NotFoundError("User not found");
   }
 
   if (!user.isActive) {
-    throw new ForbiddenError('Account is deactivated');
+    throw new ForbiddenError("Account is deactivated");
   }
 
   // Only include fields that are actually being updated
@@ -94,37 +94,37 @@ export const updateUserProfile = async (
 export const updatePassword = async (
   userId: string,
   currentPassword: string,
-  newPassword: string
+  newPassword: string,
 ) => {
   const user = await prisma.user.findUnique({
     where: { id: userId },
   });
 
   if (!user) {
-    throw new NotFoundError('User not found');
+    throw new NotFoundError("User not found");
   }
 
   if (!user.isActive) {
-    throw new ForbiddenError('Account is deactivated');
+    throw new ForbiddenError("Account is deactivated");
   }
 
   // Check if user registered via OAuth (no password)
   if (!user.password) {
     throw new BadRequestError(
-      'Cannot change password for OAuth accounts. Your account was created using Google Sign-In.'
+      "Cannot change password for OAuth accounts. Your account was created using Google Sign-In.",
     );
   }
 
   // Verify current password
   const isPasswordValid = await bcrypt.compare(currentPassword, user.password);
   if (!isPasswordValid) {
-    throw new BadRequestError('Current password is incorrect');
+    throw new BadRequestError("Current password is incorrect");
   }
 
   // Check if new password is same as current
   const isSamePassword = await bcrypt.compare(newPassword, user.password);
   if (isSamePassword) {
-    throw new BadRequestError('New password must be different from current password');
+    throw new BadRequestError("New password must be different from current password");
   }
 
   // Hash new password
@@ -137,7 +137,7 @@ export const updatePassword = async (
     },
   });
 
-  return { message: 'Password updated successfully' };
+  return { message: "Password updated successfully" };
 };
 
 // ============================================
@@ -150,7 +150,7 @@ export const updatePassword = async (
 export const getUserAddresses = async (userId: string) => {
   const addresses = await prisma.address.findMany({
     where: { userId },
-    orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
+    orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }],
   });
 
   return addresses;
@@ -168,7 +168,7 @@ export const getAddressById = async (addressId: string, userId: string) => {
   });
 
   if (!address) {
-    throw new NotFoundError('Address not found');
+    throw new NotFoundError("Address not found");
   }
 
   return address;
@@ -189,7 +189,7 @@ export const createAddress = async (
     postalCode: string;
     country: string;
     isDefault?: boolean;
-  }
+  },
 ) => {
   // If this is set as default, unset other default addresses
   if (data.isDefault) {
@@ -240,7 +240,7 @@ export const updateAddress = async (
     postalCode?: string;
     country?: string;
     isDefault?: boolean;
-  }
+  },
 ) => {
   // Verify address belongs to user
   const existingAddress = await prisma.address.findFirst({
@@ -251,7 +251,7 @@ export const updateAddress = async (
   });
 
   if (!existingAddress) {
-    throw new NotFoundError('Address not found');
+    throw new NotFoundError("Address not found");
   }
 
   // If this is set as default, unset other default addresses
@@ -303,12 +303,12 @@ export const deleteAddress = async (addressId: string, userId: string) => {
   });
 
   if (!address) {
-    throw new NotFoundError('Address not found');
+    throw new NotFoundError("Address not found");
   }
 
   await prisma.address.delete({
     where: { id: addressId },
   });
 
-  return { message: 'Address deleted successfully' };
+  return { message: "Address deleted successfully" };
 };

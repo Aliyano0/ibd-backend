@@ -1,8 +1,8 @@
-import { prisma } from '@config/database.js';
-import logger from '@utils/logger.js';
-import { describeError } from '@utils/describe-error.js';
-import { sendAbandonedCartEmail } from '@services/email.service.js';
-import { markAbandonedEmailSent } from '@services/draft-order.service.js';
+import { prisma } from "@config/database.js";
+import logger from "@utils/logger.js";
+import { describeError } from "@utils/describe-error.js";
+import { sendAbandonedCartEmail } from "@services/email.service.js";
+import { markAbandonedEmailSent } from "@services/draft-order.service.js";
 
 /**
  * Abandoned cart recovery job (Spec 023)
@@ -14,7 +14,7 @@ import { markAbandonedEmailSent } from '@services/draft-order.service.js';
  * both per-draft (lastAbandonedEmailAt) and across drafts (in-job check).
  */
 
-const DELAY_HOURS = parseInt(process.env.ABANDONED_CART_EMAIL_DELAY_HOURS || '6', 10);
+const DELAY_HOURS = parseInt(process.env.ABANDONED_CART_EMAIL_DELAY_HOURS || "6", 10);
 const ANTI_SPAM_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 interface DraftItemSnapshot {
@@ -48,7 +48,7 @@ export const abandonedCartEmailJob = async (): Promise<void> => {
     });
 
     if (drafts.length === 0) {
-      logger.info('[AbandonedCartJob] No drafts to email', { durationMs: Date.now() - startedAt });
+      logger.info("[AbandonedCartJob] No drafts to email", { durationMs: Date.now() - startedAt });
       return;
     }
 
@@ -58,7 +58,7 @@ export const abandonedCartEmailJob = async (): Promise<void> => {
     for (const draft of drafts) {
       // Resolve recipient: registered user email or guest email
       let recipientEmail: string | null = draft.guestEmail;
-      let customerName = 'Customer';
+      let customerName = "Customer";
 
       if (draft.userId) {
         const user = await prisma.user.findUnique({
@@ -117,7 +117,8 @@ export const abandonedCartEmailJob = async (): Promise<void> => {
       try {
         // The resume token is reconstructable only if we kept it — but we store only
         // hashes. Instead we re-issue a fresh token for the still-valid draft.
-        const { generateResumeToken, hashToken } = await import('@services/receipt-token.service.js');
+        const { generateResumeToken, hashToken } =
+          await import("@services/receipt-token.service.js");
         const freshToken = generateResumeToken();
         await prisma.draftOrder.update({
           where: { id: draft.id },
@@ -133,20 +134,20 @@ export const abandonedCartEmailJob = async (): Promise<void> => {
         await markAbandonedEmailSent(draft.id);
         sent++;
       } catch (emailError) {
-        logger.error('[AbandonedCartJob] Failed to email draft', {
+        logger.error("[AbandonedCartJob] Failed to email draft", {
           draftId: draft.id,
           error: describeError(emailError),
         });
       }
     }
 
-    logger.info('[AbandonedCartJob] Complete', {
+    logger.info("[AbandonedCartJob] Complete", {
       considered: drafts.length,
       sent,
       skipped,
       durationMs: Date.now() - startedAt,
     });
   } catch (error) {
-    logger.error('[AbandonedCartJob] Job failed', { error: describeError(error) });
+    logger.error("[AbandonedCartJob] Job failed", { error: describeError(error) });
   }
 };

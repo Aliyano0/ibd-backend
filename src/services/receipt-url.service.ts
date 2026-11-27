@@ -1,5 +1,5 @@
-import { v2 as cloudinary } from 'cloudinary';
-import logger from '@utils/logger.js';
+import { v2 as cloudinary } from "cloudinary";
+import logger from "@utils/logger.js";
 
 /**
  * Signed Cloudinary delivery URLs for payment receipts (Spec 023).
@@ -13,11 +13,11 @@ import logger from '@utils/logger.js';
 /** Signed delivery URL for an authenticated receipt asset. */
 export const getSignedReceiptUrl = (
   publicId: string,
-  resourceType: 'image' | 'raw',
+  resourceType: "image" | "raw",
   ttlSeconds: number = 3600,
 ): string => {
   const url = cloudinary.url(publicId, {
-    type: 'authenticated',
+    type: "authenticated",
     resource_type: resourceType,
     sign_url: true,
     secure: true,
@@ -25,7 +25,7 @@ export const getSignedReceiptUrl = (
   });
 
   if (!url) {
-    logger.error('Failed to generate signed receipt URL', { publicId });
+    logger.error("Failed to generate signed receipt URL", { publicId });
   }
 
   return url;
@@ -34,11 +34,11 @@ export const getSignedReceiptUrl = (
 /** Signed download URL (attachment disposition) — used to attach receipts to emails. */
 export const getSignedReceiptDownloadUrl = (
   publicId: string,
-  resourceType: 'image' | 'raw',
+  resourceType: "image" | "raw",
   ttlSeconds: number = 3600,
 ): string =>
   cloudinary.url(publicId, {
-    type: 'authenticated',
+    type: "authenticated",
     resource_type: resourceType,
     sign_url: true,
     secure: true,
@@ -47,12 +47,12 @@ export const getSignedReceiptDownloadUrl = (
   });
 
 /** Determine Cloudinary resource type from the file's extension/mime. */
-export const getResourceType = (mimetype: string): 'image' | 'raw' => {
+export const getResourceType = (mimetype: string): "image" | "raw" => {
   // Cloudinary treats PDFs (and other non-media documents) as 'image' resources
   // when uploaded with resource_type: 'auto' and image-derived handling; anything
   // we cannot classify falls back to 'raw' to force a download disposition.
-  if (mimetype.startsWith('image/')) {
-    return 'image';
+  if (mimetype.startsWith("image/")) {
+    return "image";
   }
-  return 'raw';
+  return "raw";
 };

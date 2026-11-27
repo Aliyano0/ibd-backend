@@ -24,9 +24,7 @@ import DatabaseClient from "../src/config/database.js";
 import { sendXPayReconciliationReport } from "../src/jobs/xpay-reconcile-report.job.js";
 import logger from "../src/utils/logger.js";
 
-logger.info(
-  "[XPayReport] Manual run requested (scripts/send-xpay-reconcile-report.ts)",
-);
+logger.info("[XPayReport] Manual run requested (scripts/send-xpay-reconcile-report.ts)");
 
 await DatabaseClient.connect();
 

@@ -19,16 +19,16 @@
  *    transitions the webhook uses, so a replay cannot apply anything twice.
  */
 
-import { prisma } from '@config/database.js';
-import { XPAY_CONFIG } from '@config/xpay.js';
-import { restockOrderItems } from '@services/order-stock.service.js';
-import { invalidatePublicCache } from '@utils/public-cache.js';
-import { xpayBreaker } from '@services/xpay.client.js';
+import { prisma } from "@config/database.js";
+import { XPAY_CONFIG } from "@config/xpay.js";
+import { restockOrderItems } from "@services/order-stock.service.js";
+import { invalidatePublicCache } from "@utils/public-cache.js";
+import { xpayBreaker } from "@services/xpay.client.js";
 import {
   XPAY_NON_TERMINAL_PI_STATUSES,
   isNonTerminalPiStatus,
   isSucceededPiStatus,
-} from '@services/xpay.constants.js';
+} from "@services/xpay.constants.js";
 import {
   applySucceededIntent,
   correlateXPayEvent,
@@ -38,16 +38,16 @@ import {
   repairStrandedSuccess,
   syntheticPayloadFromRetrieve,
   type XPayWebhookPayload,
-} from '@services/xpay.service.js';
-import { notifyOrderAbandoned } from '@services/xpay-notifications.service.js';
-import { alertOps } from '@services/ops-alert.service.js';
-import { describeError } from '@utils/describe-error.js';
-import { runDetached } from '@utils/detached.js';
-import { xpayMetrics } from '@utils/metrics.js';
-import { markXPayWork } from '@utils/xpay-work.js';
-import logger from '@utils/logger.js';
+} from "@services/xpay.service.js";
+import { notifyOrderAbandoned } from "@services/xpay-notifications.service.js";
+import { alertOps } from "@services/ops-alert.service.js";
+import { describeError } from "@utils/describe-error.js";
+import { runDetached } from "@utils/detached.js";
+import { xpayMetrics } from "@utils/metrics.js";
+import { markXPayWork } from "@utils/xpay-work.js";
+import logger from "@utils/logger.js";
 
-const breakerIsOpen = (): boolean => xpayBreaker.snapshot().state === 'OPEN';
+const breakerIsOpen = (): boolean => xpayBreaker.snapshot().state === "OPEN";
 
 /**
  * A sweep is background work, so it may cost one **cycle** — never the process.
@@ -94,7 +94,7 @@ const containSweepFailure =
  */
 const reconcileStrandedIntentsImpl = async (): Promise<void> => {
   if (breakerIsOpen()) {
-    logger.info('[XPayReconcile] Breaker OPEN — skipping this cycle');
+    logger.info("[XPayReconcile] Breaker OPEN — skipping this cycle");
     return;
   }
 
@@ -105,7 +105,7 @@ const reconcileStrandedIntentsImpl = async (): Promise<void> => {
       piStatus: { in: [...XPAY_NON_TERMINAL_PI_STATUSES] },
       createdAt: { lt: cutoff },
     },
-    orderBy: { createdAt: 'asc' },
+    orderBy: { createdAt: "asc" },
     take: XPAY_CONFIG.reconcileBatchSize,
     select: {
       id: true,
@@ -137,7 +137,7 @@ const reconcileStrandedIntentsImpl = async (): Promise<void> => {
         transactionDetails,
       );
 
-      if (outcome === 'succeeded') {
+      if (outcome === "succeeded") {
         const correlation = await correlateXPayEvent({
           payment_intent_id: attempt.xpayPaymentIntentId,
         });
@@ -148,7 +148,7 @@ const reconcileStrandedIntentsImpl = async (): Promise<void> => {
         continue;
       }
 
-      if (outcome === 'failed') {
+      if (outcome === "failed") {
         const correlation = await correlateXPayEvent({
           payment_intent_id: attempt.xpayPaymentIntentId,
         });
@@ -168,7 +168,7 @@ const reconcileStrandedIntentsImpl = async (): Promise<void> => {
       });
     } catch (error) {
       // One bad attempt must not abort the batch — the next one may be fine.
-      logger.warn('[XPayReconcile] Attempt reconciliation failed', {
+      logger.warn("[XPayReconcile] Attempt reconciliation failed", {
         attemptId: attempt.id,
         paymentIntentId: attempt.xpayPaymentIntentId,
         error: describeError(error),
@@ -181,7 +181,7 @@ const reconcileStrandedIntentsImpl = async (): Promise<void> => {
     }
   }
 
-  logger.info('[XPayReconcile] Stranded-intent pass complete', {
+  logger.info("[XPayReconcile] Stranded-intent pass complete", {
     scanned: attempts.length,
     fulfilled,
     failed,
@@ -210,7 +210,7 @@ const replayUnprocessedNotificationsImpl = async (): Promise<void> => {
       receivedAt: { lt: cutoff },
       attempts: { lt: XPAY_CONFIG.webhookMaxAttempts },
     },
-    orderBy: { receivedAt: 'asc' },
+    orderBy: { receivedAt: "asc" },
     take: XPAY_CONFIG.reconcileBatchSize,
     select: { id: true, eventKey: true, payload: true },
   });
@@ -228,7 +228,7 @@ const replayUnprocessedNotificationsImpl = async (): Promise<void> => {
       // Nothing to replay. Mark it processed so it stops being selected forever.
       await prisma.processedWebhookEvent.update({
         where: { id: row.id },
-        data: { processedAt: new Date(), lastError: 'Payload missing; marked processed' },
+        data: { processedAt: new Date(), lastError: "Payload missing; marked processed" },
       });
       continue;
     }
@@ -280,10 +280,10 @@ const replayUnprocessedNotificationsImpl = async (): Promise<void> => {
       if (afterUpdate.attempts >= XPAY_CONFIG.webhookMaxAttempts) {
         // Dead-lettered: stop retrying and make it impossible to miss. This is the
         // one signal that a genuinely paid order may be sitting unfulfilled.
-        logger.error('[XPayReconcile] Webhook event dead-lettered — manual review required', {
+        logger.error("[XPayReconcile] Webhook event dead-lettered — manual review required", {
           eventKey: row.eventKey,
           attempts: afterUpdate.attempts,
-          metric: 'xpay.webhook.dead_letter',
+          metric: "xpay.webhook.dead_letter",
         });
         xpayMetrics.deadLetter.inc();
 
@@ -293,19 +293,19 @@ const replayUnprocessedNotificationsImpl = async (): Promise<void> => {
         // response to protect), deduped per metric so a provider outage cannot send
         // one email per unapplied event.
         await alertOps({
-          metric: 'xpay.webhook.dead_letter',
-          title: 'XPay webhook dead-lettered — an order may be paid but unfulfilled',
+          metric: "xpay.webhook.dead_letter",
+          title: "XPay webhook dead-lettered — an order may be paid but unfulfilled",
           details: [
             `eventKey: ${row.eventKey}`,
             `attempts: ${afterUpdate.attempts}`,
-            'next: inspect ProcessedWebhookEvent, apply the event by hand if it is a paid order',
+            "next: inspect ProcessedWebhookEvent, apply the event by hand if it is a paid order",
           ],
         });
       }
     }
   }
 
-  logger.info('[XPayReconcile] Unprocessed-notification replay complete', {
+  logger.info("[XPayReconcile] Unprocessed-notification replay complete", {
     scanned: rows.length,
     applied,
     stillFailing,
@@ -338,17 +338,17 @@ const sweepAbandonedOrdersImpl = async (): Promise<void> => {
 
   const candidates = await prisma.order.findMany({
     where: {
-      paymentMethod: 'XPAY_ONLINE',
-      paymentStatus: 'PENDING',
-      status: 'PENDING',
+      paymentMethod: "XPAY_ONLINE",
+      paymentStatus: "PENDING",
+      status: "PENDING",
       createdAt: { lt: cutoff },
     },
     take: XPAY_CONFIG.reconcileBatchSize,
-    orderBy: { createdAt: 'asc' },
+    orderBy: { createdAt: "asc" },
     include: {
       payment: { select: { id: true, paymentStatus: true } },
       items: { select: { productId: true, variantId: true, quantity: true } },
-      xpayAttempts: { orderBy: { createdAt: 'desc' }, take: 1 },
+      xpayAttempts: { orderBy: { createdAt: "desc" }, take: 1 },
     },
   });
 
@@ -383,11 +383,11 @@ const sweepAbandonedOrdersImpl = async (): Promise<void> => {
     //    of cancelling an order the customer has paid for.
     if (latestAttempt && isSucceededPiStatus(latestAttempt.piStatus)) {
       try {
-        if (await repairStrandedSuccess(latestAttempt, 'sweep')) fulfilledInstead += 1;
+        if (await repairStrandedSuccess(latestAttempt, "sweep")) fulfilledInstead += 1;
       } catch (error) {
         // One bad repair must not abort the batch — and the order is left for the next cycle,
         // never cancelled: a failed fulfilment attempt is not evidence that no money moved.
-        logger.error('[XPayReconcile] Stranded-success repair failed — order left untouched', {
+        logger.error("[XPayReconcile] Stranded-success repair failed — order left untouched", {
           orderId: order.id,
           paymentIntentId: latestAttempt.xpayPaymentIntentId,
           error: describeError(error),
@@ -418,7 +418,7 @@ const sweepAbandonedOrdersImpl = async (): Promise<void> => {
           orderId: order.id,
         });
 
-        if (outcome === 'succeeded') {
+        if (outcome === "succeeded") {
           const correlation = await correlateXPayEvent({
             payment_intent_id: latestAttempt.xpayPaymentIntentId,
           });
@@ -440,7 +440,7 @@ const sweepAbandonedOrdersImpl = async (): Promise<void> => {
       } catch (error) {
         // Could not verify the outcome → touch nothing this cycle. Releasing stock
         // on an unverified outcome is how a paid order loses its inventory.
-        logger.warn('[XPayReconcile] Pre-sweep verification failed — order left untouched', {
+        logger.warn("[XPayReconcile] Pre-sweep verification failed — order left untouched", {
           orderId: order.id,
           error: describeError(error),
         });
@@ -456,10 +456,10 @@ const sweepAbandonedOrdersImpl = async (): Promise<void> => {
     try {
       const didCancel = await prisma.$transaction(async (tx) => {
         const transitioned = await tx.payment.updateMany({
-          where: { id: order.payment!.id, paymentStatus: 'PENDING' },
+          where: { id: order.payment!.id, paymentStatus: "PENDING" },
           data: {
-            paymentStatus: 'FAILED',
-            xpayFailureCode: 'ABANDONED',
+            paymentStatus: "FAILED",
+            xpayFailureCode: "ABANDONED",
             xpayFailureMessage: `No payment progress within ${XPAY_CONFIG.orderAbandonHours}h`,
             xpayIntentLockedAt: null,
           },
@@ -470,12 +470,12 @@ const sweepAbandonedOrdersImpl = async (): Promise<void> => {
         if (transitioned.count === 0) return false;
 
         await tx.order.updateMany({
-          where: { id: order.id, status: 'PENDING' },
+          where: { id: order.id, status: "PENDING" },
           data: {
-            status: 'CANCELLED',
-            paymentStatus: 'FAILED',
+            status: "CANCELLED",
+            paymentStatus: "FAILED",
             cancelledAt: new Date(),
-            cancelReason: 'Payment not completed',
+            cancelReason: "Payment not completed",
           },
         });
 
@@ -488,14 +488,14 @@ const sweepAbandonedOrdersImpl = async (): Promise<void> => {
 
         // Spec 050: stock went back on sale. This runs outside any HTTP request, so the write hook
         // cannot see it; clear the public catalogue cache here, after the commit, instead.
-        invalidatePublicCache('xpay.sweep-abandoned restock');
+        invalidatePublicCache("xpay.sweep-abandoned restock");
 
         // §10 — the customer is told their hold was released. Detached for the same
         // reason as the webhook path: a sweep must never fail because mail did.
-        runDetached('xpay.order-abandoned', () => notifyOrderAbandoned({ orderId: order.id }));
+        runDetached("xpay.order-abandoned", () => notifyOrderAbandoned({ orderId: order.id }));
       }
     } catch (error) {
-      logger.error('[XPayReconcile] Abandoned-order sweep failed for one order', {
+      logger.error("[XPayReconcile] Abandoned-order sweep failed for one order", {
         orderId: order.id,
         error: describeError(error),
       });
@@ -506,7 +506,7 @@ const sweepAbandonedOrdersImpl = async (): Promise<void> => {
     }
   }
 
-  logger.info('[XPayReconcile] Abandoned-order sweep complete', {
+  logger.info("[XPayReconcile] Abandoned-order sweep complete", {
     scanned: candidates.length,
     cancelled,
     skippedLive,
@@ -526,18 +526,18 @@ const sweepAbandonedOrdersImpl = async (): Promise<void> => {
 
 /** Lost-webhook safety net: resolve attempts left non-terminal (§8.3). */
 export const reconcileStrandedIntents = containSweepFailure(
-  'Stranded-intent pass',
+  "Stranded-intent pass",
   reconcileStrandedIntentsImpl,
 );
 
 /** Replay ledger rows that were accepted but never applied (§4.4). */
 export const replayUnprocessedNotifications = containSweepFailure(
-  'Notification replay',
+  "Notification replay",
   replayUnprocessedNotificationsImpl,
 );
 
 /** Close orders nobody is going to pay, and release their stock (§9.2). */
 export const sweepAbandonedOrders = containSweepFailure(
-  'Abandoned-order sweep',
+  "Abandoned-order sweep",
   sweepAbandonedOrdersImpl,
 );

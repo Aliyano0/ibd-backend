@@ -74,9 +74,7 @@ jest.mock("cloudinary", () => ({
       api_secret: "test",
     })),
     api: { resource: mockCloudinaryResource },
-    url: jest.fn(
-      (publicId: string) => `https://res.cloudinary.test/${publicId}`,
-    ),
+    url: jest.fn((publicId: string) => `https://res.cloudinary.test/${publicId}`),
     uploader: {
       upload: jest.fn(),
       destroy: jest.fn(),
@@ -134,8 +132,7 @@ const orderPayload = (
 });
 
 const readStock = async (): Promise<number> =>
-  (await prisma.product.findUniqueOrThrow({ where: { id: productId } }))
-    .stockQuantity;
+  (await prisma.product.findUniqueOrThrow({ where: { id: productId } })).stockQuantity;
 
 const ordersFor = (guestEmail: string): Promise<number> =>
   prisma.order.count({ where: { guestEmail } });
@@ -189,10 +186,7 @@ afterAll(async () => {
   // which contains RUN. Nothing outside this run is matched.
   await prisma.emailLog.deleteMany({
     where: {
-      OR: [
-        { email: { startsWith: EMAIL_PREFIX } },
-        { subject: { contains: RUN } },
-      ],
+      OR: [{ email: { startsWith: EMAIL_PREFIX } }, { subject: { contains: RUN } }],
     },
   });
   await prisma.product.deleteMany({ where: { slug: PRODUCT_SLUG } });
@@ -200,8 +194,7 @@ afterAll(async () => {
   const leaked = await prisma.order.count({
     where: { guestEmail: { startsWith: EMAIL_PREFIX } },
   });
-  if (leaked > 0)
-    throw new Error(`Cleanup left ${leaked} test order(s) behind`);
+  if (leaked > 0) throw new Error(`Cleanup left ${leaked} test order(s) behind`);
 
   await DatabaseClient.disconnect();
 }, 90_000);
@@ -240,9 +233,7 @@ describeDb("XPAY_ONLINE and COD order placement (spec 041 §14.2)", () => {
     expect(payment.xpayPaymentIntentId).toBeNull();
     expect(payment.xpayPiStatus).toBeNull();
     expect(payment.xpayAttemptCount).toBe(0);
-    expect(
-      await prisma.xPayPaymentAttempt.count({ where: { orderId: order.id } }),
-    ).toBe(0);
+    expect(await prisma.xPayPaymentAttempt.count({ where: { orderId: order.id } })).toBe(0);
 
     // **Stock decremented exactly once**, in the same transaction as the order.
     expect(await readStock()).toBe(stockBefore - 1);
@@ -271,9 +262,7 @@ describeDb("XPAY_ONLINE and COD order placement (spec 041 §14.2)", () => {
 
     // COD is confirmed at placement — the contrast that makes the assertions above meaningful.
     expect(order.status).toBe("CONFIRMED");
-    expect(await prisma.payment.count({ where: { orderId: order.id } })).toBe(
-      0,
-    );
+    expect(await prisma.payment.count({ where: { orderId: order.id } })).toBe(0);
     expect(await readStock()).toBe(stockBefore - 1);
 
     // …and it is the method that *does* get a checkout-time confirmation (§10 / G-2), which is the
@@ -287,12 +276,10 @@ describeDb("Bank Transfer order placement (spec 041 §14.2)", () => {
     mockCloudinaryResource.mockClear();
     mockCloudinaryRename.mockClear();
     // Restore the successful default, in case a previous test left a rejection queued.
-    mockCloudinaryRename.mockImplementation(
-      async (from: string, to: string) => ({
-        public_id: to,
-        from_public_id: from,
-      }),
-    );
+    mockCloudinaryRename.mockImplementation(async (from: string, to: string) => ({
+      public_id: to,
+      from_public_id: from,
+    }));
   });
 
   it("records the receipt and asks for verification — but never confirms the order", async () => {
@@ -330,11 +317,10 @@ describeDb("Bank Transfer order placement (spec 041 §14.2)", () => {
 
     // Moved by the first rename attempt, so the retry never fired.
     expect(mockCloudinaryRename).toHaveBeenCalledTimes(1);
-    expect(mockCloudinaryRename).toHaveBeenCalledWith(
-      receiptPublicId,
-      finalPublicId,
-      { type: "authenticated", invalidate: true },
-    );
+    expect(mockCloudinaryRename).toHaveBeenCalledWith(receiptPublicId, finalPublicId, {
+      type: "authenticated",
+      invalidate: true,
+    });
 
     // The asset check is the reason a token alone is not enough — it ran, against the public ID the
     // token decoded to rather than the raw token.
@@ -352,16 +338,13 @@ describeDb("Bank Transfer order placement (spec 041 §14.2)", () => {
     // **Pending verification, and only that** — no `ORDER_CONFIRMATION` may be sent at placement
     // (§10 / G-2). The confirmation is the admin approval flow's job (`verifyPayment`), because
     // until then nobody has established that the money arrived.
-    expect(await emailTypesFor(guestEmail)).toEqual([
-      "PAYMENT_PENDING_VERIFICATION",
-    ]);
+    expect(await emailTypesFor(guestEmail)).toEqual(["PAYMENT_PENDING_VERIFICATION"]);
   });
 
   it("retries the receipt move when the first attempt fails", async () => {
     const guestEmail = nextEmail();
     const receiptPublicId = `${RUN}/retry.png`;
-    const finalPublicId = (orderId: string) =>
-      `payment-receipts/${orderId}/receipt`;
+    const finalPublicId = (orderId: string) => `payment-receipts/${orderId}/receipt`;
 
     // First attempt fails; the queued rejection is consumed and the default succeeds after it.
     mockCloudinaryRename.mockRejectedValueOnce(new Error("Rate limited"));
@@ -380,9 +363,7 @@ describeDb("Bank Transfer order placement (spec 041 §14.2)", () => {
     expect(payment.receiptPublicId).toBe(finalPublicId(order.id));
 
     // The retry is invisible to the customer: same verification request as the happy path.
-    expect(await emailTypesFor(guestEmail)).toEqual([
-      "PAYMENT_PENDING_VERIFICATION",
-    ]);
+    expect(await emailTypesFor(guestEmail)).toEqual(["PAYMENT_PENDING_VERIFICATION"]);
   });
 
   it("keeps the order and notifies anyway when the receipt cannot be moved", async () => {
@@ -391,9 +372,7 @@ describeDb("Bank Transfer order placement (spec 041 §14.2)", () => {
 
     // Both attempts fail — the receipt stays in `tmp/`, which the cleanup job tolerates because it
     // cross-checks `Payment` before deleting anything.
-    mockCloudinaryRename.mockRejectedValue(
-      new Error("Cloudinary uploader unavailable"),
-    );
+    mockCloudinaryRename.mockRejectedValue(new Error("Cloudinary uploader unavailable"));
 
     const order = await createOrder(
       orderPayload("BANK_TRANSFER", guestEmail, {
@@ -412,9 +391,7 @@ describeDb("Bank Transfer order placement (spec 041 §14.2)", () => {
     // Best-effort, never blocking: the order stands and the customer is still asked to wait for
     // verification, rather than the placement failing on a storage hiccup.
     expect(order.status).toBe("PENDING");
-    expect(await emailTypesFor(guestEmail)).toEqual([
-      "PAYMENT_PENDING_VERIFICATION",
-    ]);
+    expect(await emailTypesFor(guestEmail)).toEqual(["PAYMENT_PENDING_VERIFICATION"]);
   });
 
   it("refuses a forged receipt token with nothing written", async () => {
@@ -443,9 +420,7 @@ describeDb("Bank Transfer order placement (spec 041 §14.2)", () => {
 
     // A correctly signed token is not a promise that the asset still exists — uploads are cleaned
     // up. The service turns that into the same re-upload error rather than "asset not found".
-    mockCloudinaryResource.mockRejectedValueOnce(
-      new Error("Resource not found"),
-    );
+    mockCloudinaryResource.mockRejectedValueOnce(new Error("Resource not found"));
 
     await expect(
       createOrder(
@@ -485,9 +460,7 @@ describe("bank transfer receipt gate (request schema)", () => {
     expect(result.success).toBe(false);
     const issues = result.success
       ? []
-      : result.error.issues.map(
-          (issue) => `${issue.path.join(".")}: ${issue.message}`,
-        );
+      : result.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
     expect(issues).toEqual([
       "paymentAccountSelected: Bank transfer requires selecting an account (bank, easypaisa, jazzcash, nayapay)",
       "receiptToken: Bank transfer requires an uploaded payment receipt",
@@ -501,9 +474,9 @@ describe("bank transfer receipt gate (request schema)", () => {
     });
 
     expect(result.success).toBe(false);
-    expect(
-      result.success ? [] : result.error.issues.map((i) => i.path.join(".")),
-    ).toEqual(["paymentAccountSelected"]);
+    expect(result.success ? [] : result.error.issues.map((i) => i.path.join("."))).toEqual([
+      "paymentAccountSelected",
+    ]);
   });
 
   it("accepts it once both are supplied", () => {
@@ -518,10 +491,9 @@ describe("bank transfer receipt gate (request schema)", () => {
 
   it("leaves the other payment methods free of both fields", () => {
     // COD and XPAY_ONLINE must not be collateral damage of the bank-transfer gate.
-    expect(
-      createOrderSchema.safeParse({ ...gatePayload, paymentMethod: "COD" })
-        .success,
-    ).toBe(true);
+    expect(createOrderSchema.safeParse({ ...gatePayload, paymentMethod: "COD" }).success).toBe(
+      true,
+    );
     expect(
       createOrderSchema.safeParse({
         ...gatePayload,

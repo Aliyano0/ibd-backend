@@ -27,9 +27,9 @@
  *    is down, and stays countable when a metrics backend arrives.
  */
 
-import { sendOpsAlertEmail } from './email.service.js';
-import { describeError } from '@utils/describe-error.js';
-import logger from '@utils/logger.js';
+import { sendOpsAlertEmail } from "./email.service.js";
+import { describeError } from "@utils/describe-error.js";
+import logger from "@utils/logger.js";
 
 /** How long one metric stays quiet after it has been emailed. */
 const DEFAULT_DEDUPE_MINUTES = 30;
@@ -80,7 +80,7 @@ const alertHtml = (alert: OpsAlert): string => `
   <body style="margin:0;padding:16px;background-color:#f4f5f7;font-family:Arial,Helvetica,sans-serif;color:#333;">
     <div style="max-width:600px;margin:0 auto;background:#fff;border-radius:8px;padding:24px 20px;">
       <h2 style="margin-top:0;font-size:19px;color:#b91c1c;">${alert.title}</h2>
-      ${alert.details?.length ? `<ul>${alert.details.map((line) => `<li>${line}</li>`).join('')}</ul>` : ''}
+      ${alert.details?.length ? `<ul>${alert.details.map((line) => `<li>${line}</li>`).join("")}</ul>` : ""}
       <p style="font-size:13px;color:#666;">
         Metric: <code>${alert.metric}</code> — see spec 041 §13. This alert repeats at most once per
         quiet period; the underlying event is also in the application log.
@@ -99,7 +99,7 @@ export const alertOps = async (alert: OpsAlert): Promise<void> => {
   const dedupeMinutes = alert.dedupeMinutes ?? DEFAULT_DEDUPE_MINUTES;
 
   if (!shouldSendAlert(alert.metric, Date.now(), dedupeMinutes)) {
-    logger.info('Ops alert suppressed — inside its quiet period', {
+    logger.info("Ops alert suppressed — inside its quiet period", {
       metric: alert.metric,
       dedupeMinutes,
     });
@@ -113,10 +113,10 @@ export const alertOps = async (alert: OpsAlert): Promise<void> => {
     details: alert.details,
   });
 
-  const recipient = process.env.ADMIN_EMAIL ?? '';
+  const recipient = process.env.ADMIN_EMAIL ?? "";
 
   if (!recipient) {
-    logger.error('Ops alert not emailed — ADMIN_EMAIL is not configured', {
+    logger.error("Ops alert not emailed — ADMIN_EMAIL is not configured", {
       metric: alert.metric,
     });
     return;
@@ -125,7 +125,7 @@ export const alertOps = async (alert: OpsAlert): Promise<void> => {
   try {
     await sendOpsAlertEmail(recipient, `[IBD ops] ${alert.title}`, alertHtml(alert));
   } catch (error) {
-    logger.error('Ops alert email could not be sent', {
+    logger.error("Ops alert email could not be sent", {
       metric: alert.metric,
       error: describeError(error),
     });

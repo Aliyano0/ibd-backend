@@ -25,39 +25,39 @@
  * **No job body is modified** — `withJobMetrics` wraps the callback in `jobs/index.ts`.
  */
 
-import { Gauge, Counter } from '@prometheus-io/client';
-import { metricsRegistry } from '@utils/metrics.js';
+import { Gauge, Counter } from "@prometheus-io/client";
+import { metricsRegistry } from "@utils/metrics.js";
 
 const jobRuns = new Counter({
-  name: 'ibd_job_runs_total',
-  help: 'Scheduled job runs by outcome (success | error | skipped)',
-  labelNames: ['task', 'result'],
+  name: "ibd_job_runs_total",
+  help: "Scheduled job runs by outcome (success | error | skipped)",
+  labelNames: ["task", "result"],
   registers: [metricsRegistry],
 });
 
 const jobLastSuccess = new Gauge({
-  name: 'ibd_job_last_success_timestamp_seconds',
-  help: 'Unix time of the last successful run — 0 if this process has never seen one succeed',
-  labelNames: ['task'],
+  name: "ibd_job_last_success_timestamp_seconds",
+  help: "Unix time of the last successful run — 0 if this process has never seen one succeed",
+  labelNames: ["task"],
   registers: [metricsRegistry],
 });
 
 /** Every job `jobs/index.ts` registers. Used to pre-create the label-less gauge child. */
 export const KNOWN_JOBS = [
-  'abandoned-cart-email',
-  'cleanup',
-  'xpay.reconcile-intents',
-  'xpay.replay-notifications',
-  'xpay.sweep-abandoned',
-  'xpay.reconcile-report',
-  'ops-digest',
+  "abandoned-cart-email",
+  "cleanup",
+  "xpay.reconcile-intents",
+  "xpay.replay-notifications",
+  "xpay.sweep-abandoned",
+  "xpay.reconcile-report",
+  "ops-digest",
 ] as const;
 
 export type JobName = (typeof KNOWN_JOBS)[number];
 
 /** Narrowing for a `result` that came from a caller rather than a literal union. */
-const isKnownResult = (value: string): value is 'success' | 'error' | 'skipped' =>
-  value === 'success' || value === 'error' || value === 'skipped';
+const isKnownResult = (value: string): value is "success" | "error" | "skipped" =>
+  value === "success" || value === "error" || value === "skipped";
 
 /**
  * Wrap a job callback so every run records an outcome, and so a *successful* run refreshes the
@@ -73,11 +73,11 @@ export const withJobMetrics =
   async (): Promise<T> => {
     try {
       const result = await run();
-      jobRuns.inc({ task: job, result: 'success' });
+      jobRuns.inc({ task: job, result: "success" });
       jobLastSuccess.set({ task: job }, Date.now() / 1000);
       return result;
     } catch (error) {
-      jobRuns.inc({ task: job, result: 'error' });
+      jobRuns.inc({ task: job, result: "error" });
       throw error;
     }
   };
@@ -90,7 +90,7 @@ export const withJobMetrics =
  * skips forever, the absence alert must still fire. That asymmetry is the point.
  */
 export const recordJobSkipped = (job: JobName): void => {
-  jobRuns.inc({ task: job, result: 'skipped' });
+  jobRuns.inc({ task: job, result: "skipped" });
 };
 
 /** Exposed for the synthetic-checkout test path and for tests. */

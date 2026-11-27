@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
 
@@ -12,16 +12,16 @@ async function checkDatabase() {
       },
     });
 
-    console.log('\n=== EXISTING CATEGORIES ===');
+    console.log("\n=== EXISTING CATEGORIES ===");
     console.log(`Total categories: ${categories.length}\n`);
-    
-    const parentCategories = categories.filter(c => !c.parentId);
-    console.log('Parent Categories:');
-    parentCategories.forEach(cat => {
+
+    const parentCategories = categories.filter((c) => !c.parentId);
+    console.log("Parent Categories:");
+    parentCategories.forEach((cat) => {
       console.log(`- ${cat.name} (${cat.slug})`);
-      const children = categories.filter(c => c.parentId === cat.id);
+      const children = categories.filter((c) => c.parentId === cat.id);
       if (children.length > 0) {
-        children.forEach(child => {
+        children.forEach((child) => {
           console.log(`  └─ ${child.name} (${child.slug})`);
         });
       }
@@ -39,13 +39,13 @@ async function checkDatabase() {
       take: 20,
     });
 
-    console.log('\n=== EXISTING PRODUCTS ===');
+    console.log("\n=== EXISTING PRODUCTS ===");
     console.log(`Total products: ${products.length}\n`);
-    
-    products.forEach(product => {
+
+    products.forEach((product) => {
       console.log(`- ${product.name}`);
       if (product.categories.length > 0) {
-        console.log(`  Categories: ${product.categories.map(pc => pc.category.name).join(', ')}`);
+        console.log(`  Categories: ${product.categories.map((pc) => pc.category.name).join(", ")}`);
       }
     });
 
@@ -59,17 +59,16 @@ async function checkDatabase() {
       },
     });
 
-    console.log('\n=== PRODUCTS WITH VARIANTS ===');
+    console.log("\n=== PRODUCTS WITH VARIANTS ===");
     console.log(`Total: ${productsWithVariants.length}\n`);
-    productsWithVariants.forEach(product => {
+    productsWithVariants.forEach((product) => {
       console.log(`- ${product.name}`);
-      product.variants.forEach(v => {
+      product.variants.forEach((v) => {
         console.log(`  └─ ${v.name} (${v.sku}) - ${v.attributes}`);
       });
     });
-
   } catch (error) {
-    console.error('Error:', error);
+    console.error("Error:", error);
   } finally {
     await prisma.$disconnect();
   }

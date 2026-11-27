@@ -3,13 +3,13 @@
  * All routes related to user authentication
  */
 
-import { Router } from 'express';
-import * as authController from '@controllers/auth.controller.js';
-import * as googleAuthController from '@controllers/google-auth.controller.js';
-import { validateBody } from '@middleware/validate.middleware.js';
-import { authenticate } from '@middleware/auth.middleware.js';
-import { registerRateLimiter, authRateLimiter } from '@middleware/rateLimit.middleware.js';
-import { trackRegistration } from '@middleware/registrationTracking.middleware.js';
+import { Router } from "express";
+import * as authController from "@controllers/auth.controller.js";
+import * as googleAuthController from "@controllers/google-auth.controller.js";
+import { validateBody } from "@middleware/validate.middleware.js";
+import { authenticate } from "@middleware/auth.middleware.js";
+import { registerRateLimiter, authRateLimiter } from "@middleware/rateLimit.middleware.js";
+import { trackRegistration } from "@middleware/registrationTracking.middleware.js";
 import {
   registerSchema,
   loginSchema,
@@ -18,7 +18,7 @@ import {
   resetPasswordSchema,
   refreshTokenSchema,
   changePasswordSchema,
-} from '@validators/auth.validator.js';
+} from "@validators/auth.validator.js";
 
 const router = Router();
 
@@ -27,70 +27,76 @@ const router = Router();
  */
 
 // Google OAuth routes
-router.get('/google/login', googleAuthController.initiateGoogleLogin);
-router.get('/google/callback', googleAuthController.handleGoogleCallback);
+router.get("/google/login", googleAuthController.initiateGoogleLogin);
+router.get("/google/callback", googleAuthController.handleGoogleCallback);
 
 // Register new user - PROTECTED WITH PATTERN TRACKING AND STRICT RATE LIMITING
-router.post('/register', trackRegistration, registerRateLimiter, validateBody(registerSchema), authController.register);
+router.post(
+  "/register",
+  trackRegistration,
+  registerRateLimiter,
+  validateBody(registerSchema),
+  authController.register,
+);
 
 // Verify email
-router.post('/verify-email', validateBody(verifyEmailSchema), authController.verifyEmail);
+router.post("/verify-email", validateBody(verifyEmailSchema), authController.verifyEmail);
 
 // Resend verification email
 router.post(
-  '/resend-verification',
+  "/resend-verification",
   authRateLimiter,
   validateBody(requestPasswordResetSchema),
-  authController.resendVerificationEmail
+  authController.resendVerificationEmail,
 );
 
 // Login
-router.post('/login', authRateLimiter, validateBody(loginSchema), authController.login);
+router.post("/login", authRateLimiter, validateBody(loginSchema), authController.login);
 
 // Refresh access token
-router.post('/refresh', validateBody(refreshTokenSchema), authController.refreshToken);
+router.post("/refresh", validateBody(refreshTokenSchema), authController.refreshToken);
 
 // Request password reset
 router.post(
-  '/request-password-reset',
+  "/request-password-reset",
   authRateLimiter,
   validateBody(requestPasswordResetSchema),
-  authController.requestPasswordReset
+  authController.requestPasswordReset,
 );
 
 // Alias for forgot-password (more intuitive name)
 router.post(
-  '/forgot-password',
+  "/forgot-password",
   authRateLimiter,
   validateBody(requestPasswordResetSchema),
-  authController.requestPasswordReset
+  authController.requestPasswordReset,
 );
 
 // Reset password
-router.post('/reset-password', validateBody(resetPasswordSchema), authController.resetPassword);
+router.post("/reset-password", validateBody(resetPasswordSchema), authController.resetPassword);
 
 // Logout (doesn't require authentication, just refresh token)
-router.post('/logout', validateBody(refreshTokenSchema), authController.logout);
+router.post("/logout", validateBody(refreshTokenSchema), authController.logout);
 
 /**
  * Protected routes (authentication required)
  */
 
 // Get current user info
-router.get('/me', authenticate, authController.getCurrentUser);
+router.get("/me", authenticate, authController.getCurrentUser);
 
 // Change password
 router.post(
-  '/change-password',
+  "/change-password",
   authenticate,
   validateBody(changePasswordSchema),
-  authController.changePassword
+  authController.changePassword,
 );
 
 // Logout from all devices
-router.post('/logout-all', authenticate, authController.logoutAll);
+router.post("/logout-all", authenticate, authController.logoutAll);
 
 // Delete account (soft delete)
-router.delete('/account', authenticate, authController.deleteAccount);
+router.delete("/account", authenticate, authController.deleteAccount);
 
 export default router;

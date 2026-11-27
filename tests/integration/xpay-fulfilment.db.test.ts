@@ -25,9 +25,9 @@
  * a shared dev database.
  */
 
-import { jest } from '@jest/globals';
-import DatabaseClient, { prisma } from '@config/database.js';
-import { XPAY_CONFIG } from '@config/xpay.js';
+import { jest } from "@jest/globals";
+import DatabaseClient, { prisma } from "@config/database.js";
+import { XPAY_CONFIG } from "@config/xpay.js";
 import {
   applySucceededIntent,
   assertNoConflictingAttempt,
@@ -37,9 +37,13 @@ import {
   markIntentFailed,
   syntheticPayloadFromRetrieve,
   type XPayWebhookPayload,
-} from '@services/xpay.service.js';
-import { announceSkippedDbSuite, dbTestsAvailable, describeDb } from '../helpers/db-availability.js';
-import { generateDisplayNumber } from '@utils/order-number.js';
+} from "@services/xpay.service.js";
+import {
+  announceSkippedDbSuite,
+  dbTestsAvailable,
+  describeDb,
+} from "../helpers/db-availability.js";
+import { generateDisplayNumber } from "@utils/order-number.js";
 
 // Spec 041 §10 (gaps G-1 + G-2): the paid and amount-mismatch transitions now also
 // send notifications, detached so they cannot delay the webhook response.
@@ -53,24 +57,24 @@ import { generateDisplayNumber } from '@utils/order-number.js';
 // FAILED — no network call, and no detached write racing the fixture teardown.
 
 jest.setTimeout(90_000);
-announceSkippedDbSuite('xpay-fulfilment.db');
+announceSkippedDbSuite("xpay-fulfilment.db");
 
 /** Unique per run, so fixtures never collide with anything already in the DB. */
 const RUN = `xpaydb${Date.now()}`;
 const PRODUCT_SLUG = `${RUN}-widget`;
 const ORDER_PREFIX = `${RUN}-`;
 
-let productId = '';
+let productId = "";
 let attemptCounter = 0;
 
 const address = {
-  fullName: 'DB Test Buyer',
-  phoneNumber: '+923001112223',
-  addressLine1: '1 Test Road',
-  city: 'Lahore',
-  state: 'Punjab',
-  postalCode: '54000',
-  country: 'Pakistan',
+  fullName: "DB Test Buyer",
+  phoneNumber: "+923001112223",
+  addressLine1: "1 Test Road",
+  city: "Lahore",
+  state: "Punjab",
+  postalCode: "54000",
+  country: "Pakistan",
 };
 
 interface OrderFixture {
@@ -86,19 +90,19 @@ interface OrderFixture {
  * Phase 1–3 paths would, so the guards run against realistic rows.
  */
 const createXPayOrder = async (options: {
-  orderStatus?: 'PENDING' | 'CANCELLED' | 'CONFIRMED';
-  paymentStatus?: 'PENDING' | 'FAILED' | 'PAID';
+  orderStatus?: "PENDING" | "CANCELLED" | "CONFIRMED";
+  paymentStatus?: "PENDING" | "FAILED" | "PAID";
   orderTotal?: string;
   amountSent?: number;
   piStatus?: string;
   quantity?: number;
 }): Promise<OrderFixture> => {
   const {
-    orderStatus = 'PENDING',
-    paymentStatus = 'PENDING',
-    orderTotal = '1649.00',
+    orderStatus = "PENDING",
+    paymentStatus = "PENDING",
+    orderTotal = "1649.00",
     amountSent = 1649,
-    piStatus = 'requires_payment_method',
+    piStatus = "requires_payment_method",
     quantity = 1,
   } = options;
 
@@ -111,20 +115,20 @@ const createXPayOrder = async (options: {
       orderNumber: `${ORDER_PREFIX}${attemptCounter}`,
       status: orderStatus,
       paymentStatus,
-      paymentMethod: 'XPAY_ONLINE',
+      paymentMethod: "XPAY_ONLINE",
       subtotal: orderTotal,
-      shippingCost: '0',
-      taxAmount: '0',
+      shippingCost: "0",
+      taxAmount: "0",
       total: orderTotal,
       billingAddress: address,
       shippingAddress: address,
       guestEmail: `${RUN}@example.test`,
-      guestPhone: '+923001112223',
+      guestPhone: "+923001112223",
       items: {
         create: [
           {
             productId,
-            productName: 'XPay DB Test Widget',
+            productName: "XPay DB Test Widget",
             sku: `${RUN}-SKU`,
             quantity,
             unitPrice: orderTotal,
@@ -138,12 +142,12 @@ const createXPayOrder = async (options: {
   const payment = await prisma.payment.create({
     data: {
       orderId: order.id,
-      paymentMethod: 'XPAY_ONLINE',
+      paymentMethod: "XPAY_ONLINE",
       paymentStatus,
       amount: orderTotal,
       xpayPaymentIntentId: paymentIntentId,
       xpayPiStatus: piStatus,
-      xpayPaymentMethod: 'card',
+      xpayPaymentMethod: "card",
       xpayAmountSent: amountSent,
       xpayAttemptCount: 1,
     },
@@ -154,7 +158,7 @@ const createXPayOrder = async (options: {
       orderId: order.id,
       paymentId: payment.id,
       xpayPaymentIntentId: paymentIntentId,
-      paymentMethod: 'card',
+      paymentMethod: "card",
       amountSent,
       currency: XPAY_CONFIG.currency,
       piStatus,
@@ -173,26 +177,26 @@ const createXPayOrder = async (options: {
 /** A success notification as XPay would send it. */
 const successPayload = (fixture: OrderFixture, overrides: Partial<XPayWebhookPayload> = {}) =>
   ({
-    type: 'PAYMENT_INTENT_NOTIFICATION',
+    type: "PAYMENT_INTENT_NOTIFICATION",
     payment_intent_id: fixture.paymentIntentId,
-    status: 'succeeded',
+    status: "succeeded",
     amount: 1649,
     currency: XPAY_CONFIG.currency,
-    mode: 'test',
-    transaction_details: { _id: 'txn_db_test', status: 'CAPTURED' },
-    customer: { id: 'cust_db_test' },
+    mode: "test",
+    transaction_details: { _id: "txn_db_test", status: "CAPTURED" },
+    customer: { id: "cust_db_test" },
     ...overrides,
   }) as XPayWebhookPayload;
 
 const failurePayload = (fixture: OrderFixture, overrides: Partial<XPayWebhookPayload> = {}) =>
   ({
-    type: 'PAYMENT_INTENT_NOTIFICATION',
+    type: "PAYMENT_INTENT_NOTIFICATION",
     payment_intent_id: fixture.paymentIntentId,
-    status: 'requires_payment_method',
+    status: "requires_payment_method",
     amount: 1649,
     currency: XPAY_CONFIG.currency,
-    mode: 'test',
-    transaction_details: { _id: 'txn_db_test', status: 'DECLINED' },
+    mode: "test",
+    transaction_details: { _id: "txn_db_test", status: "DECLINED" },
     ...overrides,
   }) as XPayWebhookPayload;
 
@@ -201,7 +205,7 @@ const correlate = async (fixture: OrderFixture) => {
   const correlation = await correlateXPayEvent({
     payment_intent_id: fixture.paymentIntentId,
   });
-  if (!correlation) throw new Error('Fixture did not correlate — the test setup is wrong');
+  if (!correlation) throw new Error("Fixture did not correlate — the test setup is wrong");
   return correlation;
 };
 
@@ -219,12 +223,12 @@ beforeAll(async () => {
 
   const product = await prisma.product.create({
     data: {
-      name: 'XPay DB Test Widget',
+      name: "XPay DB Test Widget",
       slug: PRODUCT_SLUG,
       sku: `${RUN}-SKU`,
-      price: '1649.00',
+      price: "1649.00",
       stockQuantity: 100,
-      description: 'Fixture for the DB-backed XPay fulfilment suite',
+      description: "Fixture for the DB-backed XPay fulfilment suite",
       isActive: true,
     },
   });
@@ -259,8 +263,8 @@ afterAll(async () => {
   await DatabaseClient.disconnect();
 }, 90_000);
 
-describeDb('applySucceededIntent on real rows (spec 041 §6.3)', () => {
-  it('fulfils a verified success: payment PAID, order CONFIRMED, txn recorded', async () => {
+describeDb("applySucceededIntent on real rows (spec 041 §6.3)", () => {
+  it("fulfils a verified success: payment PAID, order CONFIRMED, txn recorded", async () => {
     const fixture = await createXPayOrder({});
     const stockBefore = await stockOf();
 
@@ -271,31 +275,31 @@ describeDb('applySucceededIntent on real rows (spec 041 §6.3)', () => {
     expect(result.reason).toBeUndefined();
 
     const payment = await readPayment(fixture.paymentId);
-    expect(payment.paymentStatus).toBe('PAID');
+    expect(payment.paymentStatus).toBe("PAID");
     expect(payment.paidAt).not.toBeNull();
-    expect(payment.xpayPiStatus).toBe('succeeded');
+    expect(payment.xpayPiStatus).toBe("succeeded");
     expect(payment.xpayReviewFlag).toBeNull();
-    expect(payment.xpayTransactionId).toBe('txn_db_test');
-    expect(payment.xpayTransactionStatus).toBe('CAPTURED');
-    expect(payment.xpayCustomerId).toBe('cust_db_test');
+    expect(payment.xpayTransactionId).toBe("txn_db_test");
+    expect(payment.xpayTransactionStatus).toBe("CAPTURED");
+    expect(payment.xpayCustomerId).toBe("cust_db_test");
     // Nothing was wrong, so no failure residue may be left behind.
     expect(payment.xpayFailureCode).toBeNull();
     expect(payment.xpayFailureMessage).toBeNull();
 
     const order = await readOrder(fixture.orderId);
-    expect(order.status).toBe('CONFIRMED');
-    expect(order.paymentStatus).toBe('PAID');
+    expect(order.status).toBe("CONFIRMED");
+    expect(order.paymentStatus).toBe("PAID");
 
     const attempt = await readAttempt(fixture.attemptId);
-    expect(attempt.piStatus).toBe('succeeded');
-    expect(attempt.transactionId).toBe('txn_db_test');
+    expect(attempt.piStatus).toBe("succeeded");
+    expect(attempt.transactionId).toBe("txn_db_test");
     expect(attempt.lastWebhookAt).not.toBeNull();
 
     // Fulfilling must not release stock — that is the abandoned sweep's job (§9.2).
     expect(await stockOf()).toBe(stockBefore);
   });
 
-  it('treats a duplicate notification as a no-op (A1) and does not re-fulfil', async () => {
+  it("treats a duplicate notification as a no-op (A1) and does not re-fulfil", async () => {
     const fixture = await createXPayOrder({});
     const payload = successPayload(fixture);
 
@@ -307,15 +311,15 @@ describeDb('applySucceededIntent on real rows (spec 041 §6.3)', () => {
     const second = await applySucceededIntent(await correlate(fixture), payload);
 
     expect(second.applied).toBe(false);
-    expect(second.reason).toBe('already_paid');
+    expect(second.reason).toBe("already_paid");
 
     const afterSecond = await readPayment(fixture.paymentId);
-    expect(afterSecond.paymentStatus).toBe('PAID');
+    expect(afterSecond.paymentStatus).toBe("PAID");
     expect(afterSecond.paidAt?.toISOString()).toBe(afterFirst.paidAt?.toISOString());
-    expect((await readOrder(fixture.orderId)).status).toBe('CONFIRMED');
+    expect((await readOrder(fixture.orderId)).status).toBe("CONFIRMED");
   });
 
-  it('holds an amount mismatch for review and does NOT fulfil (X2)', async () => {
+  it("holds an amount mismatch for review and does NOT fulfil (X2)", async () => {
     const fixture = await createXPayOrder({});
     const stockBefore = await stockOf();
 
@@ -326,96 +330,96 @@ describeDb('applySucceededIntent on real rows (spec 041 §6.3)', () => {
     );
 
     expect(result.applied).toBe(false);
-    expect(result.reason).toBe('amount_mismatch');
+    expect(result.reason).toBe("amount_mismatch");
 
     const payment = await readPayment(fixture.paymentId);
-    expect(payment.paymentStatus).toBe('FAILED');
-    expect(payment.xpayReviewFlag).toBe('AMOUNT_MISMATCH');
-    expect(payment.xpayFailureCode).toBe('AMOUNT_MISMATCH');
-    expect(payment.xpayFailureMessage).toContain('1650');
+    expect(payment.paymentStatus).toBe("FAILED");
+    expect(payment.xpayReviewFlag).toBe("AMOUNT_MISMATCH");
+    expect(payment.xpayFailureCode).toBe("AMOUNT_MISMATCH");
+    expect(payment.xpayFailureMessage).toContain("1650");
 
     // Not fulfilled: a human must refund or re-decide.
     const order = await readOrder(fixture.orderId);
-    expect(order.status).toBe('PENDING');
-    expect(order.paymentStatus).toBe('PENDING');
+    expect(order.status).toBe("PENDING");
+    expect(order.paymentStatus).toBe("PENDING");
 
     // A2 — money moved, so stock must NOT be released: we would oversell a unit we
     // no longer hold *and* still owe the refund.
     expect(await stockOf()).toBe(stockBefore);
 
     // The raw event is still recorded for support.
-    expect((await readAttempt(fixture.attemptId)).failureCode).toBe('AMOUNT_MISMATCH');
+    expect((await readAttempt(fixture.attemptId)).failureCode).toBe("AMOUNT_MISMATCH");
   });
 
-  it('records money paid to a cancelled order but never fulfils it (A7)', async () => {
-    const fixture = await createXPayOrder({ orderStatus: 'CANCELLED', quantity: 2 });
+  it("records money paid to a cancelled order but never fulfils it (A7)", async () => {
+    const fixture = await createXPayOrder({ orderStatus: "CANCELLED", quantity: 2 });
     const stockBefore = await stockOf();
 
     const result = await applySucceededIntent(await correlate(fixture), successPayload(fixture));
 
     expect(result.applied).toBe(false);
-    expect(result.reason).toBe('paid_after_cancel');
+    expect(result.reason).toBe("paid_after_cancel");
 
     // The money is real, so it stays visible on the payment…
     const payment = await readPayment(fixture.paymentId);
-    expect(payment.paymentStatus).toBe('PAID');
+    expect(payment.paymentStatus).toBe("PAID");
     expect(payment.paidAt).not.toBeNull();
-    expect(payment.xpayReviewFlag).toBe('PAID_AFTER_CANCEL');
+    expect(payment.xpayReviewFlag).toBe("PAID_AFTER_CANCEL");
 
     // …while the order stays cancelled and unfulfilled, awaiting a human decision.
     const order = await readOrder(fixture.orderId);
-    expect(order.status).toBe('CANCELLED');
-    expect(order.paymentStatus).toBe('PENDING');
+    expect(order.status).toBe("CANCELLED");
+    expect(order.paymentStatus).toBe("PENDING");
 
     // The cancellation already released this stock, so it must not be released twice.
     expect(await stockOf()).toBe(stockBefore);
   });
 
-  it('still fulfils when the order total changed, but flags it for review (C4)', async () => {
+  it("still fulfils when the order total changed, but flags it for review (C4)", async () => {
     // We sent 1649; the order now totals 2000.
-    const fixture = await createXPayOrder({ orderTotal: '2000.00', amountSent: 1649 });
+    const fixture = await createXPayOrder({ orderTotal: "2000.00", amountSent: 1649 });
 
     const result = await applySucceededIntent(await correlate(fixture), successPayload(fixture));
 
     expect(result.applied).toBe(true);
-    expect(result.reason).toBe('flagged_total_changed');
+    expect(result.reason).toBe("flagged_total_changed");
 
     const payment = await readPayment(fixture.paymentId);
-    expect(payment.paymentStatus).toBe('PAID');
-    expect(payment.xpayReviewFlag).toBe('ORDER_TOTAL_CHANGED');
+    expect(payment.paymentStatus).toBe("PAID");
+    expect(payment.xpayReviewFlag).toBe("ORDER_TOTAL_CHANGED");
 
     // Still fulfilled: the customer paid what they agreed to at the time, but nobody
     // should ship it before a human looks at the difference.
-    expect((await readOrder(fixture.orderId)).status).toBe('CONFIRMED');
+    expect((await readOrder(fixture.orderId)).status).toBe("CONFIRMED");
   });
 
-  it('recovers a success that arrives for an attempt we recorded as failed (FAILED → PAID)', async () => {
+  it("recovers a success that arrives for an attempt we recorded as failed (FAILED → PAID)", async () => {
     // XPay guarantees no ordering, so `failed` then `succeeded` for the same
     // PaymentIntent is expected. The state machine permits FAILED → PAID precisely so
     // this money is not left unaccounted for — a predicate hardcoded to PENDING meant
     // the update matched no rows and the payment stayed failed.
-    const fixture = await createXPayOrder({ paymentStatus: 'FAILED', piStatus: 'failed' });
+    const fixture = await createXPayOrder({ paymentStatus: "FAILED", piStatus: "failed" });
 
     const result = await applySucceededIntent(await correlate(fixture), successPayload(fixture));
 
     expect(result.applied).toBe(true);
-    expect(result.reason).toBe('recovered_after_failure');
+    expect(result.reason).toBe("recovered_after_failure");
     expect(result.recoveredFromFailure).toBe(true);
 
     const payment = await readPayment(fixture.paymentId);
-    expect(payment.paymentStatus).toBe('PAID');
+    expect(payment.paymentStatus).toBe("PAID");
     expect(payment.paidAt).not.toBeNull();
-    expect(payment.xpayPiStatus).toBe('succeeded');
+    expect(payment.xpayPiStatus).toBe("succeeded");
     // A stale failure must not linger on a paid payment.
     expect(payment.xpayFailureCode).toBeNull();
     expect(payment.xpayFailureMessage).toBeNull();
 
-    expect((await readOrder(fixture.orderId)).status).toBe('CONFIRMED');
+    expect((await readOrder(fixture.orderId)).status).toBe("CONFIRMED");
   });
 });
 
-describe('the retry path that used to charge without fulfilling (spec 041 §9.1)', () => {
-  it('fulfils when a retry succeeds after an earlier decline', async () => {
+describeDb("the retry path that used to charge without fulfilling (spec 041 §9.1)", () => {
+  it("fulfils when a retry succeeds after an earlier decline", async () => {
     // The real-world sequence, and the highest-value regression test here:
     //   1. attempt 1 is declined  → payment FAILED, order stays PENDING (§9.1)
     //   2. the customer retries   → new attempt and PaymentIntent, and note that
@@ -427,18 +431,18 @@ describe('the retry path that used to charge without fulfilling (spec 041 §9.1)
 
     const declined = await markIntentFailed(await correlate(fixture), failurePayload(fixture));
     expect(declined.applied).toBe(true);
-    expect((await readPayment(fixture.paymentId)).paymentStatus).toBe('FAILED');
+    expect((await readPayment(fixture.paymentId)).paymentStatus).toBe("FAILED");
 
     const retried = await applySucceededIntent(await correlate(fixture), successPayload(fixture));
 
     expect(retried.applied).toBe(true);
     expect(retried.recoveredFromFailure).toBe(true);
-    expect((await readPayment(fixture.paymentId)).paymentStatus).toBe('PAID');
-    expect((await readOrder(fixture.orderId)).status).toBe('CONFIRMED');
+    expect((await readPayment(fixture.paymentId)).paymentStatus).toBe("PAID");
+    expect((await readOrder(fixture.orderId)).status).toBe("CONFIRMED");
   });
 
-  it('still fulfils only once when the recovered success is delivered twice', async () => {
-    const fixture = await createXPayOrder({ paymentStatus: 'FAILED', piStatus: 'failed' });
+  it("still fulfils only once when the recovered success is delivered twice", async () => {
+    const fixture = await createXPayOrder({ paymentStatus: "FAILED", piStatus: "failed" });
     const payload = successPayload(fixture);
 
     const first = await applySucceededIntent(await correlate(fixture), payload);
@@ -447,28 +451,28 @@ describe('the retry path that used to charge without fulfilling (spec 041 §9.1)
     // The payment is PAID now, so the second delivery is caught by the A1 guard.
     const second = await applySucceededIntent(await correlate(fixture), payload);
     expect(second.applied).toBe(false);
-    expect(second.reason).toBe('already_paid');
-    expect((await readOrder(fixture.orderId)).status).toBe('CONFIRMED');
+    expect(second.reason).toBe("already_paid");
+    expect((await readOrder(fixture.orderId)).status).toBe("CONFIRMED");
   });
 
-  it('keeps a recovered order paid when a late failure follows (A1)', async () => {
-    const fixture = await createXPayOrder({ paymentStatus: 'FAILED', piStatus: 'failed' });
+  it("keeps a recovered order paid when a late failure follows (A1)", async () => {
+    const fixture = await createXPayOrder({ paymentStatus: "FAILED", piStatus: "failed" });
     await applySucceededIntent(await correlate(fixture), successPayload(fixture));
 
     const late = await markIntentFailed(await correlate(fixture), failurePayload(fixture));
 
     expect(late.applied).toBe(false);
-    expect(late.reason).toBe('already_paid');
-    expect((await readPayment(fixture.paymentId)).paymentStatus).toBe('PAID');
-    expect((await readOrder(fixture.orderId)).status).toBe('CONFIRMED');
+    expect(late.reason).toBe("already_paid");
+    expect((await readPayment(fixture.paymentId)).paymentStatus).toBe("PAID");
+    expect((await readOrder(fixture.orderId)).status).toBe("CONFIRMED");
   });
 });
 
-describe('review flags survive a previously-failed payment (the flag-drop fix)', () => {
-  it('records AMOUNT_MISMATCH for a failed attempt too, so the refund stays owed', async () => {
+describeDb("review flags survive a previously-failed payment (the flag-drop fix)", () => {
+  it("records AMOUNT_MISMATCH for a failed attempt too, so the refund stays owed", async () => {
     // Money moved and nothing was fulfilled, so the flag IS the record that we owe a
     // refund. Gated on 'PENDING', it was silently dropped for an already-FAILED row.
-    const fixture = await createXPayOrder({ paymentStatus: 'FAILED', piStatus: 'failed' });
+    const fixture = await createXPayOrder({ paymentStatus: "FAILED", piStatus: "failed" });
 
     const result = await applySucceededIntent(
       await correlate(fixture),
@@ -476,35 +480,35 @@ describe('review flags survive a previously-failed payment (the flag-drop fix)',
     );
 
     expect(result.applied).toBe(false);
-    expect(result.reason).toBe('amount_mismatch');
+    expect(result.reason).toBe("amount_mismatch");
 
     const payment = await readPayment(fixture.paymentId);
-    expect(payment.xpayReviewFlag).toBe('AMOUNT_MISMATCH');
-    expect(payment.xpayFailureCode).toBe('AMOUNT_MISMATCH');
+    expect(payment.xpayReviewFlag).toBe("AMOUNT_MISMATCH");
+    expect(payment.xpayFailureCode).toBe("AMOUNT_MISMATCH");
   });
 
-  it('records PAID_AFTER_CANCEL for a failed attempt too, so the money stays visible', async () => {
+  it("records PAID_AFTER_CANCEL for a failed attempt too, so the money stays visible", async () => {
     const fixture = await createXPayOrder({
-      orderStatus: 'CANCELLED',
-      paymentStatus: 'FAILED',
-      piStatus: 'failed',
+      orderStatus: "CANCELLED",
+      paymentStatus: "FAILED",
+      piStatus: "failed",
     });
 
     const result = await applySucceededIntent(await correlate(fixture), successPayload(fixture));
 
     expect(result.applied).toBe(false);
-    expect(result.reason).toBe('paid_after_cancel');
+    expect(result.reason).toBe("paid_after_cancel");
 
     const payment = await readPayment(fixture.paymentId);
-    expect(payment.paymentStatus).toBe('PAID');
-    expect(payment.xpayReviewFlag).toBe('PAID_AFTER_CANCEL');
-    expect((await readOrder(fixture.orderId)).status).toBe('CANCELLED');
+    expect(payment.paymentStatus).toBe("PAID");
+    expect(payment.xpayReviewFlag).toBe("PAID_AFTER_CANCEL");
+    expect((await readOrder(fixture.orderId)).status).toBe("CANCELLED");
   });
 });
 
-describeDb('markIntentFailed on real rows (spec 041 §9.1, §9.3)', () => {
-  it('fails the attempt, leaves the order PENDING for retry, and never restocks', async () => {
-    const fixture = await createXPayOrder({ piStatus: 'requires_action', quantity: 2 });
+describeDb("markIntentFailed on real rows (spec 041 §9.1, §9.3)", () => {
+  it("fails the attempt, leaves the order PENDING for retry, and never restocks", async () => {
+    const fixture = await createXPayOrder({ piStatus: "requires_action", quantity: 2 });
     const stockBefore = await stockOf();
 
     const result = await markIntentFailed(await correlate(fixture), failurePayload(fixture));
@@ -512,12 +516,12 @@ describeDb('markIntentFailed on real rows (spec 041 §9.1, §9.3)', () => {
     expect(result.applied).toBe(true);
 
     const payment = await readPayment(fixture.paymentId);
-    expect(payment.paymentStatus).toBe('FAILED');
-    expect(payment.xpayPiStatus).toBe('requires_payment_method');
+    expect(payment.paymentStatus).toBe("FAILED");
+    expect(payment.xpayPiStatus).toBe("requires_payment_method");
     // §6.15 — the reason is classified now, not mirrored. `requires_payment_method` is
     // the PI status XPay leaves behind after any failed attempt; it names nothing a
     // customer can act on, so the code the panel is handed is the decline behind it.
-    expect(payment.xpayFailureCode).toBe('DECLINED');
+    expect(payment.xpayFailureCode).toBe("DECLINED");
     // The failure ends the in-flight window, so the customer's retry is not blocked
     // by a stale B2 lock.
     expect(payment.xpayIntentLockedAt).toBeNull();
@@ -525,13 +529,13 @@ describeDb('markIntentFailed on real rows (spec 041 §9.1, §9.3)', () => {
     // A failed *attempt* is not a failed order (§9.1): the customer can retry, often
     // with a different card or method, so the order stays resumable.
     const order = await readOrder(fixture.orderId);
-    expect(order.status).toBe('PENDING');
-    expect(order.paymentStatus).toBe('PENDING');
+    expect(order.status).toBe("PENDING");
+    expect(order.paymentStatus).toBe("PENDING");
 
     const attempt = await readAttempt(fixture.attemptId);
-    expect(attempt.piStatus).toBe('requires_payment_method');
-    expect(attempt.failureCode).toBe('DECLINED');
-    expect(attempt.transactionId).toBe('txn_db_test');
+    expect(attempt.piStatus).toBe("requires_payment_method");
+    expect(attempt.failureCode).toBe("DECLINED");
+    expect(attempt.transactionId).toBe("txn_db_test");
     expect(attempt.lastWebhookAt).not.toBeNull();
 
     // §9.2/§9.3 — restocking here would release stock while the customer is still on
@@ -539,7 +543,7 @@ describeDb('markIntentFailed on real rows (spec 041 §9.1, §9.3)', () => {
     expect(await stockOf()).toBe(stockBefore);
   });
 
-  it('refuses to un-pay a fulfilled order (A1 terminal guard runs first)', async () => {
+  it("refuses to un-pay a fulfilled order (A1 terminal guard runs first)", async () => {
     const fixture = await createXPayOrder({});
     // Fulfil it properly first…
     const fulfilled = await applySucceededIntent(await correlate(fixture), successPayload(fixture));
@@ -551,19 +555,19 @@ describeDb('markIntentFailed on real rows (spec 041 §9.1, §9.3)', () => {
     const result = await markIntentFailed(await correlate(fixture), failurePayload(fixture));
 
     expect(result.applied).toBe(false);
-    expect(result.reason).toBe('already_paid');
+    expect(result.reason).toBe("already_paid");
 
     const payment = await readPayment(fixture.paymentId);
-    expect(payment.paymentStatus).toBe('PAID');
+    expect(payment.paymentStatus).toBe("PAID");
     expect(payment.paidAt?.toISOString()).toBe(paidAt?.toISOString());
     expect(payment.xpayFailureCode).toBeNull();
-    expect((await readOrder(fixture.orderId)).status).toBe('CONFIRMED');
+    expect((await readOrder(fixture.orderId)).status).toBe("CONFIRMED");
 
     // The raw event is still recorded on the attempt for audit — so the attempt's own
     // status now reads "failed" while the payment is PAID. The payment is the
     // authority; the attempt is the log.
     const attempt = await readAttempt(fixture.attemptId);
-    expect(attempt.piStatus).toBe('requires_payment_method');
+    expect(attempt.piStatus).toBe("requires_payment_method");
     expect(attempt.lastWebhookAt).not.toBeNull();
   });
 });
@@ -580,21 +584,21 @@ describeDb('markIntentFailed on real rows (spec 041 §9.1, §9.3)', () => {
  */
 const liveJazzCashFailurePayload = (fixture: OrderFixture): XPayWebhookPayload =>
   ({
-    type: 'PAYMENT_INTENT_NOTIFICATION',
+    type: "PAYMENT_INTENT_NOTIFICATION",
     payment_intent_id: fixture.paymentIntentId,
-    status: 'requires_payment_method',
+    status: "requires_payment_method",
     amount: 1649,
     currency: XPAY_CONFIG.currency,
-    mode: 'test',
-    payment_method_types: 'wallet',
+    mode: "test",
+    payment_method_types: "wallet",
     transaction_details: {
-      _id: 'txn_jazzcash_live',
-      status: 'FAILED',
-      status_message_from_bank: 'FAILED',
-      gateway: 'jazzcash-wallet',
-      status_code_from_bank: '156',
+      _id: "txn_jazzcash_live",
+      status: "FAILED",
+      status_message_from_bank: "FAILED",
+      gateway: "jazzcash-wallet",
+      status_code_from_bank: "156",
       response_from_bank:
-        'Transaction failed. The CNIC and mobile number you provided do not match or the provided mobile number does not have a JazzCash Wallet. Please verify your details and try again.',
+        "Transaction failed. The CNIC and mobile number you provided do not match or the provided mobile number does not have a JazzCash Wallet. Please verify your details and try again.",
     },
   }) as XPayWebhookPayload;
 
@@ -606,12 +610,12 @@ const statusViewOf = async (fixture: OrderFixture) => {
     orderId: fixture.orderId,
     guestEmail: `${RUN}@example.test`,
     orderNumber: order.orderNumber,
-    guestProof: 'email_and_order_number',
+    guestProof: "email_and_order_number",
   });
 };
 
-describeDb('the transaction verdict on real rows (spec 041 §6.15)', () => {
-  it('fails a payment the PI status calls live, with a reason the customer can act on', async () => {
+describeDb("the transaction verdict on real rows (spec 041 §6.15)", () => {
+  it("fails a payment the PI status calls live, with a reason the customer can act on", async () => {
     const fixture = await createXPayOrder({});
     const stockBefore = await stockOf();
 
@@ -625,13 +629,13 @@ describeDb('the transaction verdict on real rows (spec 041 §6.15)', () => {
     expect(result.applied).toBe(true);
 
     const payment = await readPayment(fixture.paymentId);
-    expect(payment.paymentStatus).toBe('FAILED');
+    expect(payment.paymentStatus).toBe("FAILED");
     // The provider's string is still mirrored verbatim — it is what we diagnose on…
-    expect(payment.xpayPiStatus).toBe('requires_payment_method');
+    expect(payment.xpayPiStatus).toBe("requires_payment_method");
     // …while the reason the panel shows is ours, and names the thing that went wrong.
-    expect(payment.xpayFailureCode).toBe('JAZZCASH_DETAILS_MISMATCH');
+    expect(payment.xpayFailureCode).toBe("JAZZCASH_DETAILS_MISMATCH");
     expect(payment.xpayFailureMessage).toBe(
-      'pi=requires_payment_method txn=FAILED gateway=jazzcash-wallet bank=156',
+      "pi=requires_payment_method txn=FAILED gateway=jazzcash-wallet bank=156",
     );
     // §8.3b rule 1: the acquirer's own sentence is never stored on a row an endpoint
     // serves — it names internal causes and is not written for customers. (`gateway=`
@@ -640,15 +644,15 @@ describeDb('the transaction verdict on real rows (spec 041 §6.15)', () => {
     expect(payment.xpayFailureMessage).not.toMatch(/do not match|try again|verify/i);
 
     const attempt = await readAttempt(fixture.attemptId);
-    expect(attempt.piStatus).toBe('requires_payment_method');
-    expect(attempt.failureCode).toBe('JAZZCASH_DETAILS_MISMATCH');
-    expect(attempt.transactionStatus).toBe('FAILED');
-    expect(attempt.transactionId).toBe('txn_jazzcash_live');
+    expect(attempt.piStatus).toBe("requires_payment_method");
+    expect(attempt.failureCode).toBe("JAZZCASH_DETAILS_MISMATCH");
+    expect(attempt.transactionStatus).toBe("FAILED");
+    expect(attempt.transactionId).toBe("txn_jazzcash_live");
 
     // §9.1 — a failed *attempt* is not a failed order, and no stock moves.
     const order = await readOrder(fixture.orderId);
-    expect(order.status).toBe('PENDING');
-    expect(order.paymentStatus).toBe('PENDING');
+    expect(order.status).toBe("PENDING");
+    expect(order.paymentStatus).toBe("PENDING");
     expect(await stockOf()).toBe(stockBefore);
   });
 
@@ -660,14 +664,14 @@ describeDb('the transaction verdict on real rows (spec 041 §6.15)', () => {
 
     // The provider's status still reads live; our own terminal row is the tie-breaker,
     // so the panel gets a failure to settle on rather than an endless spinner.
-    expect(view.piStatus).toBe('requires_payment_method');
-    expect(view.failureCode).toBe('JAZZCASH_DETAILS_MISMATCH');
+    expect(view.piStatus).toBe("requires_payment_method");
+    expect(view.failureCode).toBe("JAZZCASH_DETAILS_MISMATCH");
     expect(view.hasLiveAttempt).toBe(false);
     expect(view.canRetry).toBe(true);
     expect(view.attemptsRemaining).toBeGreaterThan(0);
   });
 
-  it('lets the customer retry without re-asking the gateway about the failed attempt', async () => {
+  it("lets the customer retry without re-asking the gateway about the failed attempt", async () => {
     const fixture = await createXPayOrder({});
     await dispatchXPayEvent(liveJazzCashFailurePayload(fixture), await correlate(fixture));
 
@@ -679,7 +683,7 @@ describeDb('the transaction verdict on real rows (spec 041 §6.15)', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('still reports a live attempt as live when the notification carries no verdict', async () => {
+  it("still reports a live attempt as live when the notification carries no verdict", async () => {
     const fixture = await createXPayOrder({});
 
     // Same rail, same PI status, no `transaction_details` verdict — a genuine "waiting
@@ -688,13 +692,13 @@ describeDb('the transaction verdict on real rows (spec 041 §6.15)', () => {
     const result = await dispatchXPayEvent(
       {
         ...liveJazzCashFailurePayload(fixture),
-        transaction_details: { _id: 'txn_jazzcash_live' },
+        transaction_details: { _id: "txn_jazzcash_live" },
       } as XPayWebhookPayload,
       await correlate(fixture),
     );
 
     expect(result.applied).toBe(false);
-    expect((await readPayment(fixture.paymentId)).paymentStatus).toBe('PENDING');
+    expect((await readPayment(fixture.paymentId)).paymentStatus).toBe("PENDING");
 
     const view = await statusViewOf(fixture);
     expect(view.hasLiveAttempt).toBe(true);
@@ -702,7 +706,7 @@ describeDb('the transaction verdict on real rows (spec 041 §6.15)', () => {
     expect(view.failureCode).toBeNull();
   });
 
-  it('records a failure the retrieve path discovered with the same reason', async () => {
+  it("records a failure the retrieve path discovered with the same reason", async () => {
     const fixture = await createXPayOrder({});
 
     // The `?refresh=1` branch and the sweeps build their payload with
@@ -712,16 +716,16 @@ describeDb('the transaction verdict on real rows (spec 041 §6.15)', () => {
     // transport; what matters for the row is this write.)
     const payload = syntheticPayloadFromRetrieve(
       fixture.paymentIntentId,
-      'requires_payment_method',
+      "requires_payment_method",
       1649,
       XPAY_CONFIG.currency,
       {
-        _id: 'txn_retrieve_live',
-        status: 'FAILED',
-        gateway: 'jazzcash-wallet',
-        status_code_from_bank: '156',
+        _id: "txn_retrieve_live",
+        status: "FAILED",
+        gateway: "jazzcash-wallet",
+        status_code_from_bank: "156",
         response_from_bank:
-          'The CNIC and mobile number you provided do not match or the provided mobile number does not have a JazzCash Wallet.',
+          "The CNIC and mobile number you provided do not match or the provided mobile number does not have a JazzCash Wallet.",
       },
     );
 
@@ -730,14 +734,14 @@ describeDb('the transaction verdict on real rows (spec 041 §6.15)', () => {
     expect(result.applied).toBe(true);
 
     const payment = await readPayment(fixture.paymentId);
-    expect(payment.paymentStatus).toBe('FAILED');
-    expect(payment.xpayFailureCode).toBe('JAZZCASH_DETAILS_MISMATCH');
+    expect(payment.paymentStatus).toBe("FAILED");
+    expect(payment.xpayFailureCode).toBe("JAZZCASH_DETAILS_MISMATCH");
     expect(payment.xpayFailureMessage).toBe(
-      'pi=requires_payment_method txn=FAILED gateway=jazzcash-wallet bank=156',
+      "pi=requires_payment_method txn=FAILED gateway=jazzcash-wallet bank=156",
     );
 
     const attempt = await readAttempt(fixture.attemptId);
-    expect(attempt.transactionId).toBe('txn_retrieve_live');
-    expect(attempt.transactionStatus).toBe('FAILED');
+    expect(attempt.transactionId).toBe("txn_retrieve_live");
+    expect(attempt.transactionStatus).toBe("FAILED");
   });
 });

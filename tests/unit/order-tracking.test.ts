@@ -7,89 +7,104 @@
  *  4. the response carries both numbers (short for display, long for follow-up calls).
  */
 
-import { jest, describe, it, expect, beforeEach } from '@jest/globals';
+import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 
 const findFirst = jest.fn<(args: any) => Promise<any>>();
 const log = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
 
-jest.unstable_mockModule('@config/database.js', () => ({ prisma: { order: { findFirst: (a: any) => findFirst(a) } } }));
-jest.unstable_mockModule('@config/cloudinary.js', () => ({ cloudinary: {} }));
-jest.unstable_mockModule('@utils/logger.js', () => ({ default: log }));
-jest.unstable_mockModule('@services/email.service.js', () => ({
+jest.unstable_mockModule("@config/database.js", () => ({
+  prisma: { order: { findFirst: (a: any) => findFirst(a) } },
+}));
+jest.unstable_mockModule("@config/cloudinary.js", () => ({ cloudinary: {} }));
+jest.unstable_mockModule("@utils/logger.js", () => ({ default: log }));
+jest.unstable_mockModule("@services/email.service.js", () => ({
   sendOrderReceiptEmail: jest.fn(),
   sendAdminOrderNotification: jest.fn(),
   sendOrderDeliveredEmail: jest.fn(),
   sendOrderPendingVerificationEmail: jest.fn(),
   sendAdminPaymentReceiptEmail: jest.fn(),
 }));
-jest.unstable_mockModule('@services/order-stock.service.js', () => ({ restockOrderItems: jest.fn() }));
-jest.unstable_mockModule('@services/promoCode.service.js', () => ({ validatePromoCode: jest.fn() }));
-jest.unstable_mockModule('@services/order-email.service.js', () => ({ buildOrderReceiptData: jest.fn() }));
-jest.unstable_mockModule('@services/receipt-token.service.js', () => ({ verifyReceiptToken: jest.fn() }));
+jest.unstable_mockModule("@services/order-stock.service.js", () => ({
+  restockOrderItems: jest.fn(),
+}));
+jest.unstable_mockModule("@services/promoCode.service.js", () => ({
+  validatePromoCode: jest.fn(),
+}));
+jest.unstable_mockModule("@services/order-email.service.js", () => ({
+  buildOrderReceiptData: jest.fn(),
+}));
+jest.unstable_mockModule("@services/receipt-token.service.js", () => ({
+  verifyReceiptToken: jest.fn(),
+}));
 
-const { trackGuestOrder } = await import('@services/order.service.js');
+const { trackGuestOrder } = await import("@services/order.service.js");
 
 const row = {
-  id: 'ord_1',
-  orderNumber: 'cmuoxklji0002p6zpqjka76ee',
-  displayNumber: 'IBD-QK418',
-  status: 'CONFIRMED',
-  paymentMethod: 'COD',
+  id: "ord_1",
+  orderNumber: "cmuoxklji0002p6zpqjka76ee",
+  displayNumber: "IBD-QK418",
+  status: "CONFIRMED",
+  paymentMethod: "COD",
   items: [],
-  shippingAddress: JSON.stringify({ fullName: 'Sara' }),
+  shippingAddress: JSON.stringify({ fullName: "Sara" }),
   subtotal: 100,
   total: 100,
   trackingNumber: null,
   estimatedDelivery: null,
   deliveredAt: null,
-  createdAt: new Date('2026-10-11'),
+  createdAt: new Date("2026-10-11"),
 };
 
-describe('trackGuestOrder', () => {
+describe("trackGuestOrder", () => {
   beforeEach(() => {
     findFirst.mockReset();
     findFirst.mockResolvedValue(row);
   });
 
-  it.each(['IBD-QK418', 'ibd-qk418', '#qk418', ' QK 418 '])('looks up the short number typed as %j', async (typed) => {
-    await trackGuestOrder('sara@example.com', typed);
-    const where = findFirst.mock.calls[0]![0].where;
-    expect(where.displayNumber).toBe('IBD-QK418');
-    expect(where.orderNumber).toBeUndefined();
-  });
+  it.each(["IBD-QK418", "ibd-qk418", "#qk418", " QK 418 "])(
+    "looks up the short number typed as %j",
+    async (typed) => {
+      await trackGuestOrder("sara@example.com", typed);
+      const where = findFirst.mock.calls[0]![0].where;
+      expect(where.displayNumber).toBe("IBD-QK418");
+      expect(where.orderNumber).toBeUndefined();
+    },
+  );
 
-  it('still accepts the long reference of an older order', async () => {
-    await trackGuestOrder('sara@example.com', 'cmuoxklji0002p6zpqjka76ee');
+  it("still accepts the long reference of an older order", async () => {
+    await trackGuestOrder("sara@example.com", "cmuoxklji0002p6zpqjka76ee");
     const where = findFirst.mock.calls[0]![0].where;
-    expect(where.orderNumber).toBe('cmuoxklji0002p6zpqjka76ee');
+    expect(where.orderNumber).toBe("cmuoxklji0002p6zpqjka76ee");
     expect(where.displayNumber).toBeUndefined();
   });
 
-  it('always requires the email, matched case-insensitively (guest or account email)', async () => {
-    await trackGuestOrder('  Sara@Example.com ', 'IBD-QK418');
+  it("always requires the email, matched case-insensitively (guest or account email)", async () => {
+    await trackGuestOrder("  Sara@Example.com ", "IBD-QK418");
     const { OR } = findFirst.mock.calls[0]![0].where;
     expect(OR).toEqual([
-      { guestEmail: { equals: 'Sara@Example.com', mode: 'insensitive' } },
-      { user: { email: { equals: 'Sara@Example.com', mode: 'insensitive' } } },
+      { guestEmail: { equals: "Sara@Example.com", mode: "insensitive" } },
+      { user: { email: { equals: "Sara@Example.com", mode: "insensitive" } } },
     ]);
   });
 
-  it('answers a miss with one generic error, whatever was wrong', async () => {
+  it("answers a miss with one generic error, whatever was wrong", async () => {
     findFirst.mockResolvedValue(null);
     const messages: string[] = [];
-    for (const typed of ['IBD-QK418', 'garbage', 'cmuoxklji0002p6zpqjka76ee']) {
-      await trackGuestOrder('wrong@example.com', typed).catch((e: Error) => messages.push(e.message));
+    for (const typed of ["IBD-QK418", "garbage", "cmuoxklji0002p6zpqjka76ee"]) {
+      await trackGuestOrder("wrong@example.com", typed).catch((e: Error) =>
+        messages.push(e.message),
+      );
     }
     expect(messages).toHaveLength(3);
     expect(new Set(messages).size).toBe(1);
-    expect(messages[0]).toBe('Order not found or email does not match');
+    expect(messages[0]).toBe("Order not found or email does not match");
   });
 
-  it('returns both numbers and no internal fields', async () => {
-    const result: any = await trackGuestOrder('sara@example.com', 'IBD-QK418');
-    expect(result.displayNumber).toBe('IBD-QK418');
-    expect(result.orderNumber).toBe('cmuoxklji0002p6zpqjka76ee');
-    expect(result).not.toHaveProperty('adminNotes');
-    expect(result).not.toHaveProperty('payment');
+  it("returns both numbers and no internal fields", async () => {
+    const result: any = await trackGuestOrder("sara@example.com", "IBD-QK418");
+    expect(result.displayNumber).toBe("IBD-QK418");
+    expect(result.orderNumber).toBe("cmuoxklji0002p6zpqjka76ee");
+    expect(result).not.toHaveProperty("adminNotes");
+    expect(result).not.toHaveProperty("payment");
   });
 });

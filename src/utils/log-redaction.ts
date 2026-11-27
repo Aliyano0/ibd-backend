@@ -21,7 +21,7 @@
  */
 
 /** Replacement marker; exported so tests and call sites share one constant. */
-export const REDACTED = '[REDACTED]';
+export const REDACTED = "[REDACTED]";
 
 /**
  * Keys whose *values* must never be logged.
@@ -32,37 +32,37 @@ export const REDACTED = '[REDACTED]';
  */
 const REDACT_KEYS: ReadonlySet<string> = new Set([
   // Credentials, tokens and signatures
-  'password',
-  'currentpassword',
-  'newpassword',
-  'confirmpassword',
-  'token',
-  'accesstoken',
-  'refreshtoken',
-  'csrftoken',
-  'receipttoken',
-  'xapikey',
-  'xapisecret',
-  'authorization',
-  'cookie',
-  'signature',
-  'csrfsignature',
-  'secret',
-  'clientsecret',
-  'hmacsecret',
-  'encryptionkey',
+  "password",
+  "currentpassword",
+  "newpassword",
+  "confirmpassword",
+  "token",
+  "accesstoken",
+  "refreshtoken",
+  "csrftoken",
+  "receipttoken",
+  "xapikey",
+  "xapisecret",
+  "authorization",
+  "cookie",
+  "signature",
+  "csrfsignature",
+  "secret",
+  "clientsecret",
+  "hmacsecret",
+  "encryptionkey",
   // Customer PII (§7.7)
-  'email',
-  'guestemail',
-  'phone',
-  'guestphone',
+  "email",
+  "guestemail",
+  "phone",
+  "guestphone",
   // Card data — we should never receive it, but never log it if we somehow do
-  'cardnumber',
-  'cvv',
-  'cvc',
-  'expirymonth',
-  'expiryyear',
-  'securitycode',
+  "cardnumber",
+  "cvv",
+  "cvc",
+  "expirymonth",
+  "expiryyear",
+  "securitycode",
 ]);
 
 /**
@@ -98,7 +98,7 @@ const MAX_STRING_LENGTH = 300;
 
 /** `csrf_token` / `csrfToken` / `CSRF-TOKEN` → `csrftoken` */
 export const normalizeLogKey = (key: string): string =>
-  key.replace(/[^a-z0-9]/gi, '').toLowerCase();
+  key.replace(/[^a-z0-9]/gi, "").toLowerCase();
 
 /** True when the key's value must be replaced before logging (exact list or pattern). */
 export const isSensitiveLogKey = (key: string): boolean => {
@@ -117,15 +117,11 @@ const truncate = (value: string): string =>
  * a payload can be logged wholesale without a call site having to remember which
  * fields are dangerous.
  */
-export const redactForLogs = (
-  value: unknown,
-  depth = 0,
-  seen = new WeakSet<object>(),
-): unknown => {
-  if (depth > MAX_DEPTH) return '[Truncated]';
+export const redactForLogs = (value: unknown, depth = 0, seen = new WeakSet<object>()): unknown => {
+  if (depth > MAX_DEPTH) return "[Truncated]";
   if (value === null || value === undefined) return value;
-  if (typeof value === 'string') return truncate(value);
-  if (typeof value !== 'object') return value;
+  if (typeof value === "string") return truncate(value);
+  if (typeof value !== "object") return value;
 
   // Buffers (raw bodies, uploaded receipts) must never be serialised wholesale.
   if (Buffer.isBuffer(value)) return `[Buffer ${value.length} bytes]`;
@@ -134,7 +130,7 @@ export const redactForLogs = (
     return { name: value.name, message: truncate(value.message) };
   }
 
-  if (seen.has(value)) return '[Circular]';
+  if (seen.has(value)) return "[Circular]";
   seen.add(value);
 
   if (Array.isArray(value)) {

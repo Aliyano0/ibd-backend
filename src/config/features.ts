@@ -29,16 +29,16 @@ export interface FeatureDefinition {
 
 export const FEATURES = {
   giftWrap: {
-    id: 'giftWrap',
-    key: 'feature.gift_wrap',
-    label: 'Gift wrap',
+    id: "giftWrap",
+    key: "feature.gift_wrap",
+    label: "Gift wrap",
     description:
-      'Lets customers add gift wrap (and a short printed message) to a product on the product page. One fee per product line. A wrapped item cannot be returned.',
+      "Lets customers add gift wrap (and a short printed message) to a product on the product page. One fee per product line. A wrapped item cannot be returned.",
     defaultEnabled: false,
     setting: {
-      key: 'gift_wrap.fee',
-      label: 'Gift wrap fee per product line',
-      unit: 'Rs.',
+      key: "gift_wrap.fee",
+      label: "Gift wrap fee per product line",
+      unit: "Rs.",
       defaultValue: 200,
       min: 0,
       max: 5000,

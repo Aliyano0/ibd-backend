@@ -43,19 +43,12 @@ import {
   type InternalPaymentStatus,
 } from "@services/payment.state-machine.js";
 import { sendPaidOrderEmails } from "@services/order-email.service.js";
-import {
-  notifyAmountMismatch,
-  notifyPaymentFailed,
-} from "@services/xpay-notifications.service.js";
+import { notifyAmountMismatch, notifyPaymentFailed } from "@services/xpay-notifications.service.js";
 import { alertOps } from "@services/ops-alert.service.js";
 import { ERROR_CODES, HTTP_STATUS } from "@utils/constants.js";
 import { describeError } from "@utils/describe-error.js";
 import { runDetached } from "@utils/detached.js";
-import {
-  ForbiddenError,
-  InternalServerError,
-  NotFoundError,
-} from "@utils/errors.js";
+import { ForbiddenError, InternalServerError, NotFoundError } from "@utils/errors.js";
 import { xpayMetrics, funnelMetrics } from "@utils/metrics.js";
 import { markXPayWork } from "@utils/xpay-work.js";
 import logger from "@utils/logger.js";
@@ -101,9 +94,7 @@ let transport: XPayTransport = realTransport;
  * The `NODE_ENV` guard is deliberate: this module handles money, and a stray call from production code
  * must fail loudly rather than silently route payments somewhere else.
  */
-export const setXPayTransportForTests = (
-  override: Partial<XPayTransport>,
-): void => {
+export const setXPayTransportForTests = (override: Partial<XPayTransport>): void => {
   if (process.env.NODE_ENV !== "test") {
     throw new Error(
       "setXPayTransportForTests() is test-only and was called outside a test process",
@@ -207,10 +198,7 @@ export interface OrderForPayment {
  * order number — neither alone is a secret worth trusting.
  */
 export const loadOrderForPayment = async (
-  input: Pick<
-    XPayCreateIntentInput,
-    "orderId" | "guestEmail" | "orderNumber" | "actorUserId"
-  >,
+  input: Pick<XPayCreateIntentInput, "orderId" | "guestEmail" | "orderNumber" | "actorUserId">,
 ): Promise<OrderForPayment> => {
   const order = await prisma.order.findUnique({
     where: { id: input.orderId },
@@ -230,30 +218,25 @@ export const loadOrderForPayment = async (
     if (order.userId !== input.actorUserId) {
       throw new ForbiddenError("You do not have access to this order");
     }
-    return order as OrderForPayment;
+    return order;
   }
 
   const suppliedEmail = (input.guestEmail ?? "").trim().toLowerCase();
-  if (
-    !suppliedEmail ||
-    suppliedEmail !== (order.guestEmail ?? "").toLowerCase()
-  ) {
+  if (!suppliedEmail || suppliedEmail !== (order.guestEmail ?? "").toLowerCase()) {
     throw new ForbiddenError("Guest email does not match this order");
   }
   if (!input.orderNumber || input.orderNumber.trim() !== order.orderNumber) {
     throw new ForbiddenError("Order number does not match this order");
   }
 
-  return order as OrderForPayment;
+  return order;
 };
 
 /** Order-level preconditions from §5.1. */
 export const assertOrderPayable = (order: OrderForPayment): void => {
-  if (order.paymentMethod !== "XPAY_ONLINE")
-    throw new InvalidPaymentMethodError();
+  if (order.paymentMethod !== "XPAY_ONLINE") throw new InvalidPaymentMethodError();
   if (order.paymentStatus === "PAID") throw new AlreadyPaidError();
-  if (order.status === "CANCELLED" || order.status === "REFUNDED")
-    throw new OrderNotPayableError();
+  if (order.status === "CANCELLED" || order.status === "REFUNDED") throw new OrderNotPayableError();
 };
 
 /**
@@ -264,9 +247,7 @@ export const assertOrderPayable = (order: OrderForPayment): void => {
 export type ResolvedXPayMethod = XPayPaymentMethodConfig & { apiValue: XPayIntentMethodType };
 
 /** Resolves the SDK value to a registry entry we are allowed to offer (G3). */
-export const resolveCheckoutMethod = (
-  sdkValue: string,
-): ResolvedXPayMethod => {
+export const resolveCheckoutMethod = (sdkValue: string): ResolvedXPayMethod => {
   const method = getXPayMethodBySdkValue(sdkValue);
 
   if (!method || !method.enabled || method.integrationMode !== "embedded") {
@@ -317,17 +298,12 @@ export const assertGatewayAvailable = (): void => {
  * distributed lock: the database row is the lock (§5.1).
  */
 export const acquireIntentLock = async (paymentId: string): Promise<void> => {
-  const staleBefore = new Date(
-    Date.now() - XPAY_CONFIG.intentLockTtlSeconds * 1000,
-  );
+  const staleBefore = new Date(Date.now() - XPAY_CONFIG.intentLockTtlSeconds * 1000);
 
   const { count } = await prisma.payment.updateMany({
     where: {
       id: paymentId,
-      OR: [
-        { xpayIntentLockedAt: null },
-        { xpayIntentLockedAt: { lt: staleBefore } },
-      ],
+      OR: [{ xpayIntentLockedAt: null }, { xpayIntentLockedAt: { lt: staleBefore } }],
     },
     data: { xpayIntentLockedAt: new Date() },
   });
@@ -416,17 +392,12 @@ export const assertNoConflictingAttempt = async (
   const { outcome, piStatus } = await reconcileAttemptWithXPay(latest);
 
   if (outcome === "succeeded") {
-    logger.error(
-      "Refusing to create an XPay intent: the previous attempt succeeded",
-      {
-        orderId,
-        paymentIntentId: latest.xpayPaymentIntentId,
-        piStatus,
-      },
-    );
-    throw new AlreadyPaidError(
-      "This order has already been paid. Please check your orders page.",
-    );
+    logger.error("Refusing to create an XPay intent: the previous attempt succeeded", {
+      orderId,
+      paymentIntentId: latest.xpayPaymentIntentId,
+      piStatus,
+    });
+    throw new AlreadyPaidError("This order has already been paid. Please check your orders page.");
   }
 
   if (outcome === "pending") {
@@ -525,10 +496,8 @@ export const reconcileAttemptWithXPay = async (attempt: {
   // The retrieved amount/currency are returned so callers can run the X2 check
   // against what the PROVIDER says was charged. Feeding our own stored amount
   // back in would make that check vacuous on every reconciliation path.
-  const amount =
-    typeof details?.amount === "number" ? details.amount : undefined;
-  const currency =
-    typeof details?.currency === "string" ? details.currency : undefined;
+  const amount = typeof details?.amount === "number" ? details.amount : undefined;
+  const currency = typeof details?.currency === "string" ? details.currency : undefined;
 
   if (verdict.unrecognised) {
     // Never guess. Report it as still-pending so the caller refuses to create a
@@ -559,15 +528,12 @@ export const reconcileAttemptWithXPay = async (attempt: {
     // — while the verdict itself is the provider's own, so it is applied and counted.
     if (verdict.unrecognisedPiStatus) {
       xpayMetrics.indeterminate.inc();
-      logger.warn(
-        "XPay retrieve reports a transaction failure with an unrecognised PI status",
-        {
-          paymentIntentId: attempt.xpayPaymentIntentId,
-          orderId: attempt.orderId,
-          piStatus,
-          transactionStatus,
-        },
-      );
+      logger.warn("XPay retrieve reports a transaction failure with an unrecognised PI status", {
+        paymentIntentId: attempt.xpayPaymentIntentId,
+        orderId: attempt.orderId,
+        piStatus,
+        transactionStatus,
+      });
     }
 
     const failure = classifyProviderFailure({
@@ -633,7 +599,7 @@ const parseAddress = (value: unknown): AddressShape => {
       return {};
     }
   }
-  return value as AddressShape;
+  return value;
 };
 
 export interface XPayCustomerDetails {
@@ -654,17 +620,13 @@ export interface XPayCustomerDetails {
  * fields, so if the order genuinely lacks one we must fail with a clear message
  * rather than send an invalid payload and get an opaque 400 back.
  */
-export const buildCustomerDetails = (
-  order: OrderForPayment,
-): XPayCustomerDetails => {
+export const buildCustomerDetails = (order: OrderForPayment): XPayCustomerDetails => {
   const shipping = parseAddress(order.shippingAddress);
   const billing = parseAddress(order.billingAddress);
 
   const email = order.user?.email ?? order.guestEmail ?? "";
-  const phone =
-    order.user?.phoneNumber ?? order.guestPhone ?? shipping.phoneNumber ?? "";
-  const name =
-    order.user?.fullName ?? shipping.fullName ?? billing.fullName ?? "";
+  const phone = order.user?.phoneNumber ?? order.guestPhone ?? shipping.phoneNumber ?? "";
+  const name = order.user?.fullName ?? shipping.fullName ?? billing.fullName ?? "";
 
   if (!email || !phone || !name) {
     throw new OrderNotPayableError(
@@ -831,14 +793,12 @@ export const describeUnverifiedWebhookRequest = (input: {
  * a `succeeded` one. Without this check a late failure would re-mark a paid,
  * fulfilled order as rejected — money-critical, and very hard to diagnose.
  */
-export const isPaymentAlreadyPaid = (
-  paymentStatus: string | null | undefined,
-): boolean => paymentStatus === "PAID" || paymentStatus === "REFUNDED";
+export const isPaymentAlreadyPaid = (paymentStatus: string | null | undefined): boolean =>
+  paymentStatus === "PAID" || paymentStatus === "REFUNDED";
 
 /** Prisma's unique-constraint violation — here, "this event was already recorded". */
 export const isUniqueViolation = (error: unknown): boolean =>
-  error instanceof Prisma.PrismaClientKnownRequestError &&
-  error.code === "P2002";
+  error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 
 /**
  * Builds the dedupe key (§4.4).
@@ -876,9 +836,7 @@ export const buildEventKey = (payload: XPayWebhookPayload): string => {
 };
 
 /** Reads the provider event id, if one was supplied under any accepted spelling. */
-export const extractProviderEventId = (
-  payload: XPayWebhookPayload,
-): string | null => {
+export const extractProviderEventId = (payload: XPayWebhookPayload): string | null => {
   const candidates = [payload.event_id, payload.eventId];
   for (const value of candidates) {
     if (typeof value === "string" && value.trim() !== "") return value.trim();
@@ -1045,9 +1003,7 @@ export const createIntentForOrder = async (
     // `IBDCheckoutFunnelDrop` cares about, and counting it here would make the completion ratio
     // pessimistic in a way that sends people chasing a cart-abandonment problem.
     funnelMetrics.checkoutStarted.inc();
-    xpayMetrics.intentCreateDuration.observe(
-      (Date.now() - attemptStartedAt) / 1000,
-    );
+    xpayMetrics.intentCreateDuration.observe((Date.now() - attemptStartedAt) / 1000);
 
     return {
       paymentIntentId,
@@ -1064,9 +1020,7 @@ export const createIntentForOrder = async (
     // covers the slow failures — the outcome a waiting customer feels most.
     xpayMetrics.intentCreate.inc({ result: "failure" });
     markXPayWork(); // an attempt row may exist even though the call failed
-    xpayMetrics.intentCreateDuration.observe(
-      (Date.now() - attemptStartedAt) / 1000,
-    );
+    xpayMetrics.intentCreateDuration.observe((Date.now() - attemptStartedAt) / 1000);
 
     // Release on every failure so the customer's retry is not blocked for the TTL
     // — a gateway timeout is exactly when they will retry.
@@ -1169,10 +1123,7 @@ const buildStatusView = (
   latestAttempt: { piStatus: string } | undefined,
 ): XPayPaymentStatusView => {
   const attempts = payment?.xpayAttemptCount ?? 0;
-  const attemptsRemaining = Math.max(
-    0,
-    XPAY_CONFIG.maxAttemptsPerOrder - attempts,
-  );
+  const attemptsRemaining = Math.max(0, XPAY_CONFIG.maxAttemptsPerOrder - attempts);
   const piStatus = payment?.xpayPiStatus ?? latestAttempt?.piStatus ?? null;
 
   /**
@@ -1195,8 +1146,7 @@ const buildStatusView = (
     payment?.paymentStatus === "FAILED" || payment?.paymentStatus === "PAID";
   const hasLiveAttempt = !paymentIsTerminal && isNonTerminalPiStatus(piStatus);
   const payable =
-    order.paymentStatus !== "PAID" &&
-    !["CANCELLED", "REFUNDED"].includes(order.status);
+    order.paymentStatus !== "PAID" && !["CANCELLED", "REFUNDED"].includes(order.status);
 
   return {
     orderId: order.id,
@@ -1312,14 +1262,11 @@ export const getOrderPaymentStatus = async (params: {
       // which the UI can only render as "payment not completed" plus a support reference,
       // for a payment that may well have succeeded. Answer from what we already hold and
       // let the next poll, the reconciler or the webhook settle it.
-      logger.warn(
-        "XPay status refresh could not reach the gateway — serving stored state",
-        {
-          orderId: order.id,
-          paymentIntentId: latestAttempt.xpayPaymentIntentId,
-          error: describeError(error),
-        },
-      );
+      logger.warn("XPay status refresh could not reach the gateway — serving stored state", {
+        orderId: order.id,
+        paymentIntentId: latestAttempt.xpayPaymentIntentId,
+        error: describeError(error),
+      });
 
       return buildStatusView(order, payment, latestAttempt);
     }
@@ -1363,14 +1310,11 @@ export const getOrderPaymentStatus = async (params: {
       if (!correlation) {
         // An attempt row with no order/payment behind it: nothing the sweeps can repair
         // either, so it is logged loudly rather than silently dropped.
-        logger.error(
-          "XPay reports the intent succeeded on refresh but nothing correlates to it",
-          {
-            orderId: order.id,
-            paymentIntentId: latestAttempt.xpayPaymentIntentId,
-            piStatus,
-          },
-        );
+        logger.error("XPay reports the intent succeeded on refresh but nothing correlates to it", {
+          orderId: order.id,
+          paymentIntentId: latestAttempt.xpayPaymentIntentId,
+          piStatus,
+        });
       } else {
         const result = await applySucceededIntent(
           correlation,
@@ -1574,9 +1518,7 @@ export const correlateXPayEvent = async (
   payload: XPayWebhookPayload,
 ): Promise<CorrelatedXPayEvent | null> => {
   const paymentIntentId =
-    typeof payload.payment_intent_id === "string"
-      ? payload.payment_intent_id.trim()
-      : "";
+    typeof payload.payment_intent_id === "string" ? payload.payment_intent_id.trim() : "";
 
   if (paymentIntentId) {
     const attempt = await prisma.xPayPaymentAttempt.findUnique({
@@ -1690,12 +1632,8 @@ export const recordAttemptPayload = async (
         ? { transactionStatus: payload.transaction_details.status }
         : {}),
       ...(extra.piStatus ? { piStatus: extra.piStatus } : {}),
-      ...(extra.failureCode !== undefined
-        ? { failureCode: extra.failureCode }
-        : {}),
-      ...(extra.failureMessage !== undefined
-        ? { failureMessage: extra.failureMessage }
-        : {}),
+      ...(extra.failureCode !== undefined ? { failureCode: extra.failureCode } : {}),
+      ...(extra.failureMessage !== undefined ? { failureMessage: extra.failureMessage } : {}),
     },
   });
 };
@@ -1767,7 +1705,7 @@ export const syntheticPayloadFromRetrieve = (
    * reported `JAZZCASH_DETAILS_MISMATCH`. Same event, same reason, whichever path
    * noticed it.
    */
-  transactionDetails?: XPayWebhookPayload["transaction_details"] | undefined,
+  transactionDetails?: XPayWebhookPayload["transaction_details"],
 ): XPayWebhookPayload => {
   const payload: XPayWebhookPayload = {
     type: "PAYMENT_INTENT_NOTIFICATION",
@@ -1884,13 +1822,10 @@ export const applySucceededIntent = async (
   const customerId = payload.customer?.id ?? null;
 
   if (!payment) {
-    logger.error(
-      "XPay success event has no Payment row — accepting without state change",
-      {
-        orderId: order.id,
-        paymentIntentId: attempt?.xpayPaymentIntentId,
-      },
-    );
+    logger.error("XPay success event has no Payment row — accepting without state change", {
+      orderId: order.id,
+      paymentIntentId: attempt?.xpayPaymentIntentId,
+    });
     return { applied: false, reason: "no_payment_row" };
   }
 
@@ -1970,16 +1905,13 @@ export const applySucceededIntent = async (
         : []),
     ]);
 
-    logger.error(
-      "XPay AMOUNT MISMATCH — order held for review, NO restock (money moved)",
-      {
-        orderId: order.id,
-        paymentIntentId: attempt?.xpayPaymentIntentId,
-        reportedAmount: payload.amount,
-        expectedAmount,
-        reportedCurrency: payload.currency,
-      },
-    );
+    logger.error("XPay AMOUNT MISMATCH — order held for review, NO restock (money moved)", {
+      orderId: order.id,
+      paymentIntentId: attempt?.xpayPaymentIntentId,
+      reportedAmount: payload.amount,
+      expectedAmount,
+      reportedCurrency: payload.currency,
+    });
 
     // §10 — the human path for A2. Every other guard in this feature answers the
     // customer; this one has nobody to answer to unless ops are told, so the alert
@@ -2039,15 +1971,12 @@ export const applySucceededIntent = async (
         : []),
     ]);
 
-    logger.error(
-      "XPay PAID_AFTER_CANCEL — money received for a cancelled order",
-      {
-        orderId: order.id,
-        paymentIntentId: attempt?.xpayPaymentIntentId,
-        orderStatus: order.status,
-        amount: payload.amount,
-      },
-    );
+    logger.error("XPay PAID_AFTER_CANCEL — money received for a cancelled order", {
+      orderId: order.id,
+      paymentIntentId: attempt?.xpayPaymentIntentId,
+      orderStatus: order.status,
+      amount: payload.amount,
+    });
     // §13 `xpay.paid_after_cancel` (A7) — real money held for an order whose stock we have
     // already released. Every occurrence needs a human decision (refund vs. re-fulfil), which
     // is why the alert is "any increase" rather than a threshold. One increment per distinct
@@ -2062,16 +1991,13 @@ export const applySucceededIntent = async (
   // nobody ships an order whose total no longer matches the money received.
   let reviewFlag: string | null = null;
   if (attempt) {
-    let currentRoundedAmount: number | null = null;
+    let currentRoundedAmount: number | null;
     try {
       currentRoundedAmount = toXPayAmount(order.total).amount;
     } catch {
       currentRoundedAmount = null; // the total is unpayable now — definitely review
     }
-    if (
-      currentRoundedAmount === null ||
-      currentRoundedAmount !== attempt.amountSent
-    ) {
+    if (currentRoundedAmount === null || currentRoundedAmount !== attempt.amountSent) {
       reviewFlag = "ORDER_TOTAL_CHANGED";
     }
   }
@@ -2138,15 +2064,12 @@ export const applySucceededIntent = async (
       })
       .catch(() => null);
 
-    logger.warn(
-      "XPay success event was not applied — payment moved concurrently",
-      {
-        orderId: order.id,
-        paymentIntentId: attempt?.xpayPaymentIntentId,
-        paymentStatusAtRead: payment.paymentStatus,
-        paymentStatusNow: observed?.paymentStatus ?? "unreadable",
-      },
-    );
+    logger.warn("XPay success event was not applied — payment moved concurrently", {
+      orderId: order.id,
+      paymentIntentId: attempt?.xpayPaymentIntentId,
+      paymentStatusAtRead: payment.paymentStatus,
+      paymentStatusNow: observed?.paymentStatus ?? "unreadable",
+    });
     return { applied: false, reason: "race_lost" };
   }
 
@@ -2231,7 +2154,9 @@ export const applySucceededIntent = async (
  * that decides an outcome hands both to {@link deriveIntentVerdict} rather than
  * reading `status` alone.
  */
-const signalsFromPayload = (payload: XPayWebhookPayload): {
+const signalsFromPayload = (
+  payload: XPayWebhookPayload,
+): {
   piStatus: string;
   transactionStatus: string | null;
 } => ({
@@ -2292,16 +2217,13 @@ export const markIntentFailed = async (
         piStatus: providerStatus,
       });
 
-    logger.warn(
-      "XPay out-of-order failure event for a PAID order — NOT applied",
-      {
-        orderId: order.id,
-        paymentIntentId: attempt?.xpayPaymentIntentId,
-        providerStatus,
-        paymentStatus: payment?.paymentStatus,
-        metric: "xpay.webhook.out_of_order",
-      },
-    );
+    logger.warn("XPay out-of-order failure event for a PAID order — NOT applied", {
+      orderId: order.id,
+      paymentIntentId: attempt?.xpayPaymentIntentId,
+      providerStatus,
+      paymentStatus: payment?.paymentStatus,
+      metric: "xpay.webhook.out_of_order",
+    });
     // §13's tag as a series too — this is one of the "any occurrence → alert" cases, and
     // a counter makes the *rate* visible, which a log line cannot.
     xpayMetrics.outOfOrder.inc();
@@ -2326,13 +2248,10 @@ export const markIntentFailed = async (
   }
 
   if (!payment) {
-    logger.error(
-      "XPay failure event has no Payment row — accepting without state change",
-      {
-        orderId: order.id,
-        paymentIntentId: attempt?.xpayPaymentIntentId,
-      },
-    );
+    logger.error("XPay failure event has no Payment row — accepting without state change", {
+      orderId: order.id,
+      paymentIntentId: attempt?.xpayPaymentIntentId,
+    });
     return { applied: false, reason: "no_payment_row" };
   }
 
@@ -2381,30 +2300,25 @@ export const markIntentFailed = async (
     return true;
   });
 
-  logger.info(
-    "XPay attempt failed — order left PENDING for retry, no restock",
-    {
-      orderId: order.id,
-      paymentIntentId: attempt?.xpayPaymentIntentId,
-      providerStatus,
-      transactionStatus,
-      failureCode,
-      applied,
-      // §6.15/§8.3b: the acquirer's own sentence is logged and **not** stored — it is
-      // the fastest way to explain a failure to whoever has to, and it is exactly the
-      // text we must never hand a customer or return from an endpoint.
-      responseFromBank: payload.transaction_details?.response_from_bank ?? null,
-      gateway: payload.transaction_details?.gateway ?? null,
-    },
-  );
+  logger.info("XPay attempt failed — order left PENDING for retry, no restock", {
+    orderId: order.id,
+    paymentIntentId: attempt?.xpayPaymentIntentId,
+    providerStatus,
+    transactionStatus,
+    failureCode,
+    applied,
+    // §6.15/§8.3b: the acquirer's own sentence is logged and **not** stored — it is
+    // the fastest way to explain a failure to whoever has to, and it is exactly the
+    // text we must never hand a customer or return from an endpoint.
+    responseFromBank: payload.transaction_details?.response_from_bank ?? null,
+    gateway: payload.transaction_details?.gateway ?? null,
+  });
 
   // §10 — only a real transition is announced. `applied === false` means the payment
   // was already FAILED (a repeat notification for one declined attempt), and emailing
   // again for that is a support ticket we would be creating ourselves.
   if (applied) {
-    runDetached("xpay.payment-failed", () =>
-      notifyPaymentFailed({ orderId: order.id }),
-    );
+    runDetached("xpay.payment-failed", () => notifyPaymentFailed({ orderId: order.id }));
   }
 
   return { applied };
@@ -2420,14 +2334,11 @@ export const dispatchXPayEvent = async (
   if (!correlation) {
     // Accept-and-store: we can never apply this, so 5xx-ing would only invite
     // endless retries for a request that will never succeed (§12.3).
-    logger.warn(
-      "XPay event could not be correlated — accepted and stored only",
-      {
-        paymentIntentId: payload.payment_intent_id,
-        orderReference: payload.metadata?.order_reference,
-        status: payload.status,
-      },
-    );
+    logger.warn("XPay event could not be correlated — accepted and stored only", {
+      paymentIntentId: payload.payment_intent_id,
+      orderReference: payload.metadata?.order_reference,
+      status: payload.status,
+    });
     return { applied: false };
   }
 
@@ -2441,8 +2352,7 @@ export const dispatchXPayEvent = async (
       status: payload.status,
       transactionStatus: verdict.transactionStatus,
     });
-    if (correlation.attempt)
-      await recordAttemptPayload(correlation.attempt.id, payload);
+    if (correlation.attempt) await recordAttemptPayload(correlation.attempt.id, payload);
 
     // §13 `xpay.indeterminate` (D1), the webhook-side form of the same case: an unrecognised
     // status must not move money or change an order, so we record the payload and decide
@@ -2465,16 +2375,13 @@ export const dispatchXPayEvent = async (
     // unknown is only the PI status string, and ops needs to see that.
     if (verdict.unrecognisedPiStatus) {
       xpayMetrics.indeterminate.inc();
-      logger.warn(
-        "XPay failure declared by transaction_details with an unrecognised PI status",
-        {
-          orderId: correlation.order.id,
-          paymentIntentId: payload.payment_intent_id,
-          piStatus: payload.status,
-          transactionStatus: verdict.transactionStatus,
-          failureSource: verdict.source,
-        },
-      );
+      logger.warn("XPay failure declared by transaction_details with an unrecognised PI status", {
+        orderId: correlation.order.id,
+        paymentIntentId: payload.payment_intent_id,
+        piStatus: payload.status,
+        transactionStatus: verdict.transactionStatus,
+        failureSource: verdict.source,
+      });
     }
 
     return markIntentFailed(correlation, payload);
@@ -2534,9 +2441,7 @@ export const ingestXPayWebhookEvent = async (
         eventType: String(payload.type ?? "UNKNOWN"),
         mode: typeof payload.mode === "string" ? payload.mode : null,
         xpayPaymentIntentId:
-          typeof payload.payment_intent_id === "string"
-            ? payload.payment_intent_id
-            : null,
+          typeof payload.payment_intent_id === "string" ? payload.payment_intent_id : null,
         orderId: correlation?.order.id ?? null,
         payload: payload as unknown as Prisma.InputJsonValue,
         // Reaching here means the signature already verified; stored so an audit

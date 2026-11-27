@@ -1,4 +1,4 @@
-import type { NextFunction, Request, Response } from 'express';
+import type { NextFunction, Request, Response } from "express";
 
 /**
  * Retains the raw request bytes on `req.rawBody` (Spec 041 §7.1 / H1).
@@ -49,17 +49,16 @@ export const captureRawBody = (req: Request, _res: Response, buf: Buffer): void 
 export const enforceBodySizeLimit =
   (maxBytes: number) =>
   (req: Request, res: Response, next: NextFunction): void => {
-    const declared = Number(req.get('content-length') ?? '0');
+    const declared = Number(req.get("content-length") ?? "0");
     const received = req.rawBody?.length ?? 0;
 
-    const tooLarge =
-      (Number.isFinite(declared) && declared > maxBytes) || received > maxBytes;
+    const tooLarge = (Number.isFinite(declared) && declared > maxBytes) || received > maxBytes;
 
     if (tooLarge) {
       res.status(413).json({
         success: false,
-        message: 'Payload too large',
-        error: { code: 'PAYLOAD_TOO_LARGE', details: { maxBytes } },
+        message: "Payload too large",
+        error: { code: "PAYLOAD_TOO_LARGE", details: { maxBytes } },
       });
       return;
     }

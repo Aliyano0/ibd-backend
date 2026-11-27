@@ -1,11 +1,12 @@
-import type { Request, Response, NextFunction } from 'express';
-import * as orderService from '@services/order.service.js';
-import { sendSuccess, sendCreated } from '@utils/response.js';
-import { getStringParam } from '@utils/request.js';
-import { isStaffRequest } from '@utils/admin-request.js';
-import { ForbiddenError } from '@utils/errors.js';
-import { orderQuerySchema } from '@validators/order.validator.js';
-import logger from '@utils/logger.js';
+import type { Request, Response, NextFunction } from "express";
+import * as orderService from "@services/order.service.js";
+import { sendSuccess, sendCreated } from "@utils/response.js";
+import { getStringParam } from "@utils/request.js";
+import { isStaffRequest } from "@utils/admin-request.js";
+import { ForbiddenError } from "@utils/errors.js";
+import { orderQuerySchema } from "@validators/order.validator.js";
+import logger from "@utils/logger.js";
+import { ipForLog } from "@utils/ip-for-log.js";
 
 // ============================================
 // ORDER CONTROLLERS
@@ -22,14 +23,14 @@ export const createOrder = async (
   try {
     // Honeypot validation - must be first
     if (req.body._honeypot) {
-      logger.warn('[Security] Honeypot triggered', {
-        ip: req.ip,
-        userAgent: req.get('user-agent'),
+      logger.warn("[Security] Honeypot triggered", {
+        ip: ipForLog(req.ip),
+        userAgent: req.get("user-agent"),
         honeypotValue: req.body._honeypot,
       });
       res.status(400).json({
         success: false,
-        message: 'Invalid submission',
+        message: "Invalid submission",
       });
       return;
     }
@@ -41,7 +42,7 @@ export const createOrder = async (
     const userId = req.user?.id;
 
     const order = await orderService.createOrder(req.body, userId);
-    sendCreated(res, order, 'Order created successfully');
+    sendCreated(res, order, "Order created successfully");
   } catch (error) {
     next(error);
   }
@@ -96,7 +97,7 @@ export const getOrderById = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const orderId = getStringParam(req.params.orderId, 'order ID');
+    const orderId = getStringParam(req.params.orderId, "order ID");
     const userId = req.user!.id;
     // Staff (admin or moderator) may open any customer's order (spec 048)
     const isAdmin = isStaffRequest(req);
@@ -116,13 +117,13 @@ export const updateOrderStatus = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const orderId = getStringParam(req.params.orderId, 'order ID');
+    const orderId = getStringParam(req.params.orderId, "order ID");
     // Refunds are an admin decision (spec 048): a moderator can confirm, ship, deliver or cancel, not refund.
-    if (req.body.status === 'REFUNDED' && req.user?.role !== 'ADMIN') {
-      throw new ForbiddenError('Only an admin can mark an order as refunded');
+    if (req.body.status === "REFUNDED" && req.user?.role !== "ADMIN") {
+      throw new ForbiddenError("Only an admin can mark an order as refunded");
     }
     const order = await orderService.updateOrderStatus(orderId, req.body);
-    sendSuccess(res, order, 'Order status updated successfully');
+    sendSuccess(res, order, "Order status updated successfully");
   } catch (error) {
     next(error);
   }
@@ -137,10 +138,10 @@ export const setOrderItemWrapped = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const orderId = getStringParam(req.params.orderId, 'order ID');
-    const itemId = getStringParam(req.params.itemId, 'item ID');
+    const orderId = getStringParam(req.params.orderId, "order ID");
+    const itemId = getStringParam(req.params.itemId, "item ID");
     const item = await orderService.setOrderItemWrapped(orderId, itemId, Boolean(req.body.wrapped));
-    sendSuccess(res, item, 'Gift wrap status updated');
+    sendSuccess(res, item, "Gift wrap status updated");
   } catch (error) {
     next(error);
   }
@@ -155,12 +156,12 @@ export const updateOrderPaymentStatus = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const orderId = getStringParam(req.params.orderId, 'order ID');
-    if (req.body.paymentStatus === 'REFUNDED' && req.user?.role !== 'ADMIN') {
-      throw new ForbiddenError('Only an admin can mark a payment as refunded');
+    const orderId = getStringParam(req.params.orderId, "order ID");
+    if (req.body.paymentStatus === "REFUNDED" && req.user?.role !== "ADMIN") {
+      throw new ForbiddenError("Only an admin can mark a payment as refunded");
     }
     const order = await orderService.updateOrderPaymentStatus(orderId, req.body);
-    sendSuccess(res, order, 'Payment status updated successfully');
+    sendSuccess(res, order, "Payment status updated successfully");
   } catch (error) {
     next(error);
   }
@@ -175,11 +176,11 @@ export const cancelOrder = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const orderId = getStringParam(req.params.orderId, 'order ID');
+    const orderId = getStringParam(req.params.orderId, "order ID");
     const userId = req.user!.id;
     const isAdmin = isStaffRequest(req);
     const order = await orderService.cancelOrder(orderId, userId, req.body, isAdmin);
-    sendSuccess(res, order, 'Order cancelled successfully');
+    sendSuccess(res, order, "Order cancelled successfully");
   } catch (error) {
     next(error);
   }

@@ -2,28 +2,28 @@
  * Spec 051 §7.6: a guest order's variant must belong to the item's own product, because the variant's price is
  * what gets charged. Without the check, one product could be ordered at the price of another product's variant.
  */
-import { jest } from '@jest/globals';
-import DatabaseClient, { prisma } from '@config/database.js';
-import { createOrder } from '@services/order.service.js';
-import type { CreateOrderData } from '@validators/order.validator.js';
-import { announceSkippedDbSuite, describeDb } from '../helpers/db-availability.js';
+import { jest } from "@jest/globals";
+import DatabaseClient, { prisma } from "@config/database.js";
+import { createOrder } from "@services/order.service.js";
+import type { CreateOrderData } from "@validators/order.validator.js";
+import { announceSkippedDbSuite, describeDb } from "../helpers/db-availability.js";
 
 jest.setTimeout(60_000);
-announceSkippedDbSuite('guest-order-variant.db');
+announceSkippedDbSuite("guest-order-variant.db");
 
-describeDb('Guest order: the variant belongs to the product', () => {
+describeDb("Guest order: the variant belongs to the product", () => {
   const runId = `gov${Date.now().toString(36)}`;
   const email = `${runId}@example.test`;
   const address = {
-    fullName: 'Variant Test Buyer',
-    phoneNumber: '+923005556667',
-    addressLine1: '7 Variant Lane',
-    city: 'Karachi',
-    state: 'Sindh',
-    postalCode: '75120',
-    country: 'Pakistan',
+    fullName: "Variant Test Buyer",
+    phoneNumber: "+923005556667",
+    addressLine1: "7 Variant Lane",
+    city: "Karachi",
+    state: "Sindh",
+    postalCode: "75120",
+    country: "Pakistan",
   };
-  const ids = { dear: '', cheap: '', dearOption: '', cheapOption: '' };
+  const ids = { dear: "", cheap: "", dearOption: "", cheapOption: "" };
 
   const makeProduct = async (key: string, price: number) => {
     const product = await prisma.product.create({
@@ -42,7 +42,7 @@ describeDb('Guest order: the variant belongs to the product', () => {
         sku: `${runId}-v-${key}`,
         price,
         stockQuantity: 10,
-        attributes: '{}',
+        attributes: "{}",
       },
     });
     return [product.id, variant.id] as const;
@@ -51,7 +51,7 @@ describeDb('Guest order: the variant belongs to the product', () => {
   const order = (productId: string, variantId: string) =>
     createOrder({
       shippingAddress: address,
-      paymentMethod: 'COD',
+      paymentMethod: "COD",
       sameAsShipping: true,
       createAccount: false,
       guestEmail: email,
@@ -69,8 +69,8 @@ describeDb('Guest order: the variant belongs to the product', () => {
 
   beforeAll(async () => {
     await DatabaseClient.connect();
-    [ids.dear, ids.dearOption] = await makeProduct('dear', 8000);
-    [ids.cheap, ids.cheapOption] = await makeProduct('cheap', 50);
+    [ids.dear, ids.dearOption] = await makeProduct("dear", 8000);
+    [ids.cheap, ids.cheapOption] = await makeProduct("cheap", 50);
   });
 
   afterAll(async () => {

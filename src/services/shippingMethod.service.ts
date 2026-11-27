@@ -1,6 +1,9 @@
-import { prisma } from '@config/database.js';
-import { NotFoundError, BadRequestError } from '@utils/errors.js';
-import type { CreateShippingMethodInput, UpdateShippingMethodInput } from '@validators/shippingMethod.validator.js';
+import { prisma } from "@config/database.js";
+import { NotFoundError, BadRequestError } from "@utils/errors.js";
+import type {
+  CreateShippingMethodInput,
+  UpdateShippingMethodInput,
+} from "@validators/shippingMethod.validator.js";
 
 // ============================================
 // SHIPPING METHODS SERVICE
@@ -12,7 +15,7 @@ import type { CreateShippingMethodInput, UpdateShippingMethodInput } from '@vali
 export const getActiveShippingMethods = async () => {
   const shippingMethods = await prisma.shippingMethod.findMany({
     where: { isActive: true },
-    orderBy: { displayOrder: 'asc' },
+    orderBy: { displayOrder: "asc" },
     select: {
       id: true,
       name: true,
@@ -25,10 +28,12 @@ export const getActiveShippingMethods = async () => {
     },
   });
 
-  return shippingMethods.map(method => ({
+  return shippingMethods.map((method) => ({
     ...method,
     baseCost: Number(method.baseCost),
-    freeShippingThreshold: method.freeShippingThreshold ? Number(method.freeShippingThreshold) : null,
+    freeShippingThreshold: method.freeShippingThreshold
+      ? Number(method.freeShippingThreshold)
+      : null,
     conditionalCost: method.conditionalCost ? Number(method.conditionalCost) : null,
   }));
 };
@@ -38,13 +43,15 @@ export const getActiveShippingMethods = async () => {
  */
 export const getAllShippingMethods = async () => {
   const shippingMethods = await prisma.shippingMethod.findMany({
-    orderBy: { displayOrder: 'asc' },
+    orderBy: { displayOrder: "asc" },
   });
 
-  return shippingMethods.map(method => ({
+  return shippingMethods.map((method) => ({
     ...method,
     baseCost: Number(method.baseCost),
-    freeShippingThreshold: method.freeShippingThreshold ? Number(method.freeShippingThreshold) : null,
+    freeShippingThreshold: method.freeShippingThreshold
+      ? Number(method.freeShippingThreshold)
+      : null,
     conditionalCost: method.conditionalCost ? Number(method.conditionalCost) : null,
   }));
 };
@@ -58,13 +65,15 @@ export const getShippingMethodById = async (id: string) => {
   });
 
   if (!method) {
-    throw new NotFoundError('Shipping method not found');
+    throw new NotFoundError("Shipping method not found");
   }
 
   return {
     ...method,
     baseCost: Number(method.baseCost),
-    freeShippingThreshold: method.freeShippingThreshold ? Number(method.freeShippingThreshold) : null,
+    freeShippingThreshold: method.freeShippingThreshold
+      ? Number(method.freeShippingThreshold)
+      : null,
     conditionalCost: method.conditionalCost ? Number(method.conditionalCost) : null,
   };
 };
@@ -78,13 +87,15 @@ export const getShippingMethodByCode = async (code: string) => {
   });
 
   if (!method) {
-    throw new NotFoundError('Shipping method not found');
+    throw new NotFoundError("Shipping method not found");
   }
 
   return {
     ...method,
     baseCost: Number(method.baseCost),
-    freeShippingThreshold: method.freeShippingThreshold ? Number(method.freeShippingThreshold) : null,
+    freeShippingThreshold: method.freeShippingThreshold
+      ? Number(method.freeShippingThreshold)
+      : null,
     conditionalCost: method.conditionalCost ? Number(method.conditionalCost) : null,
   };
 };
@@ -103,7 +114,7 @@ export const createShippingMethod = async (data: CreateShippingMethodInput) => {
   });
 
   if (existingMethod) {
-    throw new BadRequestError('Shipping method with this code already exists');
+    throw new BadRequestError("Shipping method with this code already exists");
   }
 
   const shippingMethod = await prisma.shippingMethod.create({
@@ -123,7 +134,9 @@ export const createShippingMethod = async (data: CreateShippingMethodInput) => {
   return {
     ...shippingMethod,
     baseCost: Number(shippingMethod.baseCost),
-    freeShippingThreshold: shippingMethod.freeShippingThreshold ? Number(shippingMethod.freeShippingThreshold) : null,
+    freeShippingThreshold: shippingMethod.freeShippingThreshold
+      ? Number(shippingMethod.freeShippingThreshold)
+      : null,
     conditionalCost: shippingMethod.conditionalCost ? Number(shippingMethod.conditionalCost) : null,
   };
 };
@@ -131,17 +144,14 @@ export const createShippingMethod = async (data: CreateShippingMethodInput) => {
 /**
  * Update a shipping method (admin only)
  */
-export const updateShippingMethod = async (
-  id: string,
-  data: UpdateShippingMethodInput
-) => {
+export const updateShippingMethod = async (id: string, data: UpdateShippingMethodInput) => {
   // Check if method exists
   const existingMethod = await prisma.shippingMethod.findUnique({
     where: { id },
   });
 
   if (!existingMethod) {
-    throw new NotFoundError('Shipping method not found');
+    throw new NotFoundError("Shipping method not found");
   }
 
   // If updating code, check it's not already taken
@@ -151,7 +161,7 @@ export const updateShippingMethod = async (
     });
 
     if (codeExists) {
-      throw new BadRequestError('Shipping method with this code already exists');
+      throw new BadRequestError("Shipping method with this code already exists");
     }
   }
 
@@ -162,7 +172,8 @@ export const updateShippingMethod = async (
   if (data.description !== undefined) updateData.description = data.description;
   if (data.duration !== undefined) updateData.duration = data.duration;
   if (data.baseCost !== undefined) updateData.baseCost = data.baseCost;
-  if (data.freeShippingThreshold !== undefined) updateData.freeShippingThreshold = data.freeShippingThreshold;
+  if (data.freeShippingThreshold !== undefined)
+    updateData.freeShippingThreshold = data.freeShippingThreshold;
   if (data.conditionalCost !== undefined) updateData.conditionalCost = data.conditionalCost;
   if (data.isActive !== undefined) updateData.isActive = data.isActive;
   if (data.displayOrder !== undefined) updateData.displayOrder = data.displayOrder;
@@ -175,7 +186,9 @@ export const updateShippingMethod = async (
   return {
     ...updatedMethod,
     baseCost: Number(updatedMethod.baseCost),
-    freeShippingThreshold: updatedMethod.freeShippingThreshold ? Number(updatedMethod.freeShippingThreshold) : null,
+    freeShippingThreshold: updatedMethod.freeShippingThreshold
+      ? Number(updatedMethod.freeShippingThreshold)
+      : null,
     conditionalCost: updatedMethod.conditionalCost ? Number(updatedMethod.conditionalCost) : null,
   };
 };
@@ -190,7 +203,7 @@ export const deleteShippingMethod = async (id: string) => {
   });
 
   if (!existingMethod) {
-    throw new NotFoundError('Shipping method not found');
+    throw new NotFoundError("Shipping method not found");
   }
 
   // Check if method is used in any orders
@@ -200,7 +213,7 @@ export const deleteShippingMethod = async (id: string) => {
 
   if (ordersCount > 0) {
     throw new BadRequestError(
-      `Cannot delete shipping method. It is used in ${ordersCount} order(s). Consider deactivating it instead.`
+      `Cannot delete shipping method. It is used in ${ordersCount} order(s). Consider deactivating it instead.`,
     );
   }
 
@@ -208,7 +221,7 @@ export const deleteShippingMethod = async (id: string) => {
     where: { id },
   });
 
-  return { message: 'Shipping method deleted successfully' };
+  return { message: "Shipping method deleted successfully" };
 };
 
 /**
@@ -220,7 +233,7 @@ export const deleteShippingMethod = async (id: string) => {
  */
 export const calculateShippingCost = async (
   shippingMethodId: string,
-  orderSubtotal: number
+  orderSubtotal: number,
 ): Promise<number> => {
   const method = await getShippingMethodById(shippingMethodId);
 

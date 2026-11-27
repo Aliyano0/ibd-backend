@@ -1,4 +1,4 @@
-import rateLimit from 'express-rate-limit';
+import rateLimit from "express-rate-limit";
 
 /**
  * Shared 429 response shape for the API rate limiters.
@@ -11,7 +11,7 @@ import rateLimit from 'express-rate-limit';
  * `details.retryAfter` (mirrors the `Retry-After` header express-rate-limit
  * already sends).
  */
-const RATE_LIMIT_EXCEEDED = 'RATE_LIMIT_EXCEEDED';
+const RATE_LIMIT_EXCEEDED = "RATE_LIMIT_EXCEEDED";
 
 const rateLimitBody = (message: string, windowMs: number) => ({
   success: false,
@@ -30,8 +30,8 @@ export const guestOrderTrackingLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 5, // 5 requests per window
   message: rateLimitBody(
-    'Too many order tracking attempts. Please try again in 15 minutes.',
-    15 * 60 * 1000
+    "Too many order tracking attempts. Please try again in 15 minutes.",
+    15 * 60 * 1000,
   ),
   standardHeaders: true,
   legacyHeaders: false,
@@ -48,14 +48,14 @@ export const guestOrderTrackingEmailLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
   max: 10, // 10 failed lookups per email per hour
   keyGenerator: (req) => {
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
     // No usable email → fall back to a shared bucket; the per-IP limiter and the validator handle that case.
-    return email ? `track-email:${email}` : 'track-email:none';
+    return email ? `track-email:${email}` : "track-email:none";
   },
   validate: { keyGeneratorIpFallback: false },
   message: rateLimitBody(
-    'Too many order tracking attempts for this email. Please try again in an hour, or message us on WhatsApp.',
-    60 * 60 * 1000
+    "Too many order tracking attempts for this email. Please try again in an hour, or message us on WhatsApp.",
+    60 * 60 * 1000,
   ),
   standardHeaders: true,
   legacyHeaders: false,
@@ -71,8 +71,8 @@ export const inquiryLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
   max: 5,
   message: rateLimitBody(
-    'Too many requests. Please try again in an hour, or message us on WhatsApp.',
-    60 * 60 * 1000
+    "Too many requests. Please try again in an hour, or message us on WhatsApp.",
+    60 * 60 * 1000,
   ),
   standardHeaders: true,
   legacyHeaders: false,
@@ -82,8 +82,8 @@ export const inquiryDailyLimiter = rateLimit({
   windowMs: 24 * 60 * 60 * 1000, // 24 hours
   max: 20,
   message: rateLimitBody(
-    'Daily request limit reached. Please message us on WhatsApp instead.',
-    24 * 60 * 60 * 1000
+    "Daily request limit reached. Please message us on WhatsApp instead.",
+    24 * 60 * 60 * 1000,
   ),
   standardHeaders: true,
   legacyHeaders: false,
@@ -97,8 +97,8 @@ export const guestOrderCreationLimiter = rateLimit({
   windowMs: 24 * 60 * 60 * 1000, // 24 hours
   max: 10, // 10 orders per day per IP (increased from spec's 3 for usability)
   message: rateLimitBody(
-    'Order limit reached. Please try again tomorrow or contact support.',
-    24 * 60 * 60 * 1000
+    "Order limit reached. Please try again tomorrow or contact support.",
+    24 * 60 * 60 * 1000,
   ),
   standardHeaders: true,
   legacyHeaders: false,
@@ -112,10 +112,7 @@ export const guestOrderCreationLimiter = rateLimit({
 export const receiptUploadLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
   max: 10, // 10 uploads per hour per IP
-  message: rateLimitBody(
-    'Too many receipt uploads. Please try again in an hour.',
-    60 * 60 * 1000
-  ),
+  message: rateLimitBody("Too many receipt uploads. Please try again in an hour.", 60 * 60 * 1000),
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -127,8 +124,8 @@ export const receiptReUploadLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
   max: 5, // 5 re-uploads per hour per IP
   message: rateLimitBody(
-    'Too many receipt re-uploads. Please try again in an hour.',
-    60 * 60 * 1000
+    "Too many receipt re-uploads. Please try again in an hour.",
+    60 * 60 * 1000,
   ),
   standardHeaders: true,
   legacyHeaders: false,
@@ -143,10 +140,7 @@ export const receiptReUploadLimiter = rateLimit({
 export const draftLinkLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
   max: 3, // 3 link requests per hour per IP
-  message: rateLimitBody(
-    'Too many link requests. Please try again in an hour.',
-    60 * 60 * 1000
-  ),
+  message: rateLimitBody("Too many link requests. Please try again in an hour.", 60 * 60 * 1000),
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -166,8 +160,8 @@ export const xpayIntentLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
   max: 20,
   message: rateLimitBody(
-    'Too many payment attempts. Please wait a while and try again, or use Cash on Delivery.',
-    60 * 60 * 1000
+    "Too many payment attempts. Please wait a while and try again, or use Cash on Delivery.",
+    60 * 60 * 1000,
   ),
   standardHeaders: true,
   legacyHeaders: false,
@@ -183,7 +177,7 @@ export const xpayIntentLimiter = rateLimit({
 export const xpayStatusLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
   max: 40,
-  message: rateLimitBody('Too many status checks. Please slow down.', 60 * 1000),
+  message: rateLimitBody("Too many status checks. Please slow down.", 60 * 1000),
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -199,7 +193,7 @@ export const xpayStatusLimiter = rateLimit({
 export const xpayWebhookLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
   max: 300,
-  message: rateLimitBody('Webhook rate limit exceeded.', 60 * 1000),
+  message: rateLimitBody("Webhook rate limit exceeded.", 60 * 1000),
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -222,10 +216,7 @@ export const xpayWebhookLimiter = rateLimit({
 export const draftOrderLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
   max: 5, // 5 guest draft saves per hour per IP
-  message: rateLimitBody(
-    'Too many draft saves. Please try again in an hour.',
-    60 * 60 * 1000
-  ),
+  message: rateLimitBody("Too many draft saves. Please try again in an hour.", 60 * 60 * 1000),
   standardHeaders: true,
   legacyHeaders: false,
   skip: (req) => !!req.user, // Guests only — authenticated saves are not counted

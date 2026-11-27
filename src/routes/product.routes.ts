@@ -1,10 +1,10 @@
-import { Router } from 'express';
-import * as productController from '@controllers/product.controller.js';
-import * as bulkOpsController from '@controllers/bulk-operations.controller.js';
-import { authenticate, requireAdmin, optionalAuthenticate } from '@middleware/auth.middleware.js';
-import { validateBody, validateQuery } from '@middleware/validate.middleware.js';
-import { uploadMultipleImages } from '@middleware/upload.middleware.js';
-import { cachePublicResponse } from '@utils/public-cache.js';
+import { Router } from "express";
+import * as productController from "@controllers/product.controller.js";
+import * as bulkOpsController from "@controllers/bulk-operations.controller.js";
+import { authenticate, requireAdmin, optionalAuthenticate } from "@middleware/auth.middleware.js";
+import { validateBody, validateQuery } from "@middleware/validate.middleware.js";
+import { uploadMultipleImages } from "@middleware/upload.middleware.js";
+import { cachePublicResponse } from "@utils/public-cache.js";
 import {
   createCategorySchema,
   updateCategorySchema,
@@ -27,7 +27,7 @@ import {
   bulkDeleteVariantsSchema,
   bulkCreateCategoriesSchema,
   bulkDeleteCategoriesSchema,
-} from '@validators/product.validator.js';
+} from "@validators/product.validator.js";
 
 const router = Router();
 
@@ -37,7 +37,7 @@ const router = Router();
 
 // Public routes
 router.get(
-  '/categories',
+  "/categories",
   cachePublicResponse(),
   optionalAuthenticate,
   validateQuery(categoryQuerySchema),
@@ -47,17 +47,22 @@ router.get(
 // Category bulk operations (must come BEFORE :id routes)
 // Tree-view is public for frontend navbar dropdown
 // Cached until the next write (spec 050): the owner changes categories rarely and only through admin.
-router.get('/categories/tree-view', cachePublicResponse(null), optionalAuthenticate, bulkOpsController.getCategoryTreeView);
-router.put('/categories/reorder', authenticate, requireAdmin, bulkOpsController.reorderCategories);
+router.get(
+  "/categories/tree-view",
+  cachePublicResponse(null),
+  optionalAuthenticate,
+  bulkOpsController.getCategoryTreeView,
+);
+router.put("/categories/reorder", authenticate, requireAdmin, bulkOpsController.reorderCategories);
 router.post(
-  '/categories/bulk-create',
+  "/categories/bulk-create",
   authenticate,
   requireAdmin,
   validateBody(bulkCreateCategoriesSchema),
   bulkOpsController.bulkCreateCategories,
 );
 router.delete(
-  '/categories/bulk-delete',
+  "/categories/bulk-delete",
   authenticate,
   requireAdmin,
   validateBody(bulkDeleteCategoriesSchema),
@@ -65,34 +70,49 @@ router.delete(
 );
 
 // Slug routes (before :id routes)
-router.get('/categories/slug/:slug', cachePublicResponse(), optionalAuthenticate, productController.getCategoryBySlug);
 router.get(
-  '/categories/slug/:slug/products',
+  "/categories/slug/:slug",
+  cachePublicResponse(),
+  optionalAuthenticate,
+  productController.getCategoryBySlug,
+);
+router.get(
+  "/categories/slug/:slug/products",
   cachePublicResponse(),
   optionalAuthenticate,
   productController.getProductsByCategorySlug,
 );
 
 // ID-based routes (must come AFTER specific routes)
-router.get('/categories/:id', cachePublicResponse(), optionalAuthenticate, productController.getCategoryById);
-router.get('/categories/:id/products', cachePublicResponse(), optionalAuthenticate, productController.getProductsByCategory);
+router.get(
+  "/categories/:id",
+  cachePublicResponse(),
+  optionalAuthenticate,
+  productController.getCategoryById,
+);
+router.get(
+  "/categories/:id/products",
+  cachePublicResponse(),
+  optionalAuthenticate,
+  productController.getProductsByCategory,
+);
 
 // Admin-only routes
 router.post(
-  '/categories',
+  "/categories",
   authenticate,
   requireAdmin,
   validateBody(createCategorySchema),
   productController.createCategory,
 );
 router.put(
-  '/categories/:id',
+  "/categories/:id",
   authenticate,
   requireAdmin,
   validateBody(updateCategorySchema),
   productController.updateCategory,
 );
-router.delete('/categories/:id', authenticate, requireAdmin, productController.deleteCategory);
+router.delete("/categories/:id", authenticate, requireAdmin, productController.deleteCategory);
 
 // ============================================
 // PRODUCT ROUTES
@@ -101,36 +121,50 @@ router.delete('/categories/:id', authenticate, requireAdmin, productController.d
 // Public routes
 // `optionalAuthenticate`: visitors browse as before; an admin's token unlocks `includeInactive`.
 router.get(
-  '/products',
+  "/products",
   cachePublicResponse(),
   optionalAuthenticate,
   validateQuery(productQuerySchema),
   productController.getProducts,
 );
-router.get('/products/featured', cachePublicResponse(), productController.getFeaturedProducts);
-router.get('/products/new-arrivals', cachePublicResponse(), productController.getNewArrivals);
-router.get('/products/locally-manufactured', cachePublicResponse(), productController.getLocallyManufacturedProducts);
-router.get('/products/:id', cachePublicResponse(), optionalAuthenticate, productController.getProductById);
+router.get("/products/featured", cachePublicResponse(), productController.getFeaturedProducts);
+router.get("/products/new-arrivals", cachePublicResponse(), productController.getNewArrivals);
+router.get(
+  "/products/locally-manufactured",
+  cachePublicResponse(),
+  productController.getLocallyManufacturedProducts,
+);
+router.get(
+  "/products/:id",
+  cachePublicResponse(),
+  optionalAuthenticate,
+  productController.getProductById,
+);
 // Never cached: the cart and checkout ask this for the live stock level.
-router.get('/products/:id/stock', optionalAuthenticate, productController.checkStock);
-router.get('/products/slug/:slug', cachePublicResponse(), optionalAuthenticate, productController.getProductBySlug);
+router.get("/products/:id/stock", optionalAuthenticate, productController.checkStock);
+router.get(
+  "/products/slug/:slug",
+  cachePublicResponse(),
+  optionalAuthenticate,
+  productController.getProductBySlug,
+);
 
 // Admin-only routes
 router.post(
-  '/products',
+  "/products",
   authenticate,
   requireAdmin,
   validateBody(createProductSchema),
   productController.createProduct,
 );
 router.put(
-  '/products/:id',
+  "/products/:id",
   authenticate,
   requireAdmin,
   validateBody(updateProductSchema),
   productController.updateProduct,
 );
-router.delete('/products/:id', authenticate, requireAdmin, productController.deleteProduct);
+router.delete("/products/:id", authenticate, requireAdmin, productController.deleteProduct);
 
 // ============================================
 // PRODUCT VARIANT ROUTES
@@ -138,7 +172,7 @@ router.delete('/products/:id', authenticate, requireAdmin, productController.del
 
 // Public route
 router.get(
-  '/products/:productId/variants',
+  "/products/:productId/variants",
   cachePublicResponse(),
   optionalAuthenticate,
   productController.getVariantsByProduct,
@@ -146,51 +180,52 @@ router.get(
 
 // Admin-only routes
 router.post(
-  '/variants',
+  "/variants",
   authenticate,
   requireAdmin,
   validateBody(createVariantSchema),
   productController.createVariant,
 );
-router.put(
-  '/variants/:id',
-  authenticate,
-  requireAdmin,
-  validateBody(updateVariantSchema),
-  productController.updateVariant,
-);
-router.delete('/variants/:id', authenticate, requireAdmin, productController.deleteVariant);
-
-// Set default variant for a product
-router.patch(
-  '/products/:productId/default-variant',
-  authenticate,
-  requireAdmin,
-  validateBody(setDefaultVariantSchema),
-  productController.setDefaultVariant,
-);
-
-// Variant bulk operations
+// Variant bulk operations. They must stay ABOVE the `/variants/:id` routes: Express takes the first match, so below
+// them `bulk-update` and `bulk-delete` were read as a variant id and answered 404.
 router.post(
-  '/variants/bulk-create',
+  "/variants/bulk-create",
   authenticate,
   requireAdmin,
   validateBody(bulkCreateVariantsSchema),
   bulkOpsController.bulkCreateVariants,
 );
 router.put(
-  '/variants/bulk-update',
+  "/variants/bulk-update",
   authenticate,
   requireAdmin,
   validateBody(bulkUpdateVariantsSchema),
   bulkOpsController.bulkUpdateVariants,
 );
 router.delete(
-  '/variants/bulk-delete',
+  "/variants/bulk-delete",
   authenticate,
   requireAdmin,
   validateBody(bulkDeleteVariantsSchema),
   bulkOpsController.bulkDeleteVariants,
+);
+
+router.put(
+  "/variants/:id",
+  authenticate,
+  requireAdmin,
+  validateBody(updateVariantSchema),
+  productController.updateVariant,
+);
+router.delete("/variants/:id", authenticate, requireAdmin, productController.deleteVariant);
+
+// Set default variant for a product
+router.patch(
+  "/products/:productId/default-variant",
+  authenticate,
+  requireAdmin,
+  validateBody(setDefaultVariantSchema),
+  productController.setDefaultVariant,
 );
 
 // ============================================
@@ -198,35 +233,50 @@ router.delete(
 // ============================================
 
 // Public route
-router.get('/variants/:variantId/images', cachePublicResponse(), optionalAuthenticate, productController.getVariantImages);
+router.get(
+  "/variants/:variantId/images",
+  cachePublicResponse(),
+  optionalAuthenticate,
+  productController.getVariantImages,
+);
 
 // Admin-only routes
 router.post(
-  '/variant-images',
+  "/variant-images",
   authenticate,
   requireAdmin,
   validateBody(addVariantImageSchema),
   productController.addVariantImage,
 );
 router.put(
-  '/variant-images/:id',
+  "/variant-images/:id",
   authenticate,
   requireAdmin,
   validateBody(updateVariantImageSchema),
   productController.updateVariantImage,
 );
-router.delete('/variant-images/:id', authenticate, requireAdmin, productController.deleteVariantImage);
+router.delete(
+  "/variant-images/:id",
+  authenticate,
+  requireAdmin,
+  productController.deleteVariantImage,
+);
 
 // ============================================
 // PRODUCT IMAGE ROUTES
 // ============================================
 
 // Public route
-router.get('/products/:productId/images', cachePublicResponse(), optionalAuthenticate, productController.getProductImages);
+router.get(
+  "/products/:productId/images",
+  cachePublicResponse(),
+  optionalAuthenticate,
+  productController.getProductImages,
+);
 
 // Admin-only routes - Cloudinary Image Upload
 router.post(
-  '/products/:id/images',
+  "/products/:id/images",
   authenticate,
   requireAdmin,
   uploadMultipleImages,
@@ -235,20 +285,20 @@ router.post(
 
 // Admin-only routes - Manual image URL entry (legacy support)
 router.post(
-  '/images',
+  "/images",
   authenticate,
   requireAdmin,
   validateBody(addProductImageSchema),
   productController.addProductImage,
 );
 router.put(
-  '/images/:id',
+  "/images/:id",
   authenticate,
   requireAdmin,
   validateBody(updateProductImageSchema),
   productController.updateProductImage,
 );
-router.delete('/images/:id', authenticate, requireAdmin, productController.deleteProductImage);
+router.delete("/images/:id", authenticate, requireAdmin, productController.deleteProductImage);
 
 // ============================================
 // PRODUCT SPECIFICATION ROUTES
@@ -256,7 +306,7 @@ router.delete('/images/:id', authenticate, requireAdmin, productController.delet
 
 // Public route
 router.get(
-  '/products/:productId/specifications',
+  "/products/:productId/specifications",
   cachePublicResponse(),
   optionalAuthenticate,
   productController.getSpecifications,
@@ -264,21 +314,21 @@ router.get(
 
 // Admin-only routes
 router.post(
-  '/specifications',
+  "/specifications",
   authenticate,
   requireAdmin,
   validateBody(addSpecificationSchema),
   productController.addSpecification,
 );
 router.put(
-  '/specifications/:id',
+  "/specifications/:id",
   authenticate,
   requireAdmin,
   validateBody(updateSpecificationSchema),
   productController.updateSpecification,
 );
 router.delete(
-  '/specifications/:id',
+  "/specifications/:id",
   authenticate,
   requireAdmin,
   productController.deleteSpecification,
@@ -290,14 +340,14 @@ router.delete(
 
 // Admin-only routes
 router.post(
-  '/inventory',
+  "/inventory",
   authenticate,
   requireAdmin,
   validateBody(addInventoryLogSchema),
   productController.addInventoryLog,
 );
 router.get(
-  '/products/:productId/inventory',
+  "/products/:productId/inventory",
   authenticate,
   requireAdmin,
   productController.getInventoryLogs,

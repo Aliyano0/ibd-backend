@@ -11,17 +11,14 @@
  * `xpaySanitizeError`, never a raw provider body or a credential.
  */
 
-import { ApiError } from './errors.js';
-import { ERROR_CODES, HTTP_STATUS } from './constants.js';
+import { ApiError } from "./errors.js";
+import { ERROR_CODES, HTTP_STATUS } from "./constants.js";
 
 // ── Gateway availability ─────────────────────────────────────────────────────
 
 /** Breaker OPEN, transport failure or timeout. The one to degrade on. */
 export class PaymentGatewayUnavailableError extends ApiError {
-  constructor(
-    message = 'Online payment is temporarily unavailable.',
-    retryAfterSeconds?: number,
-  ) {
+  constructor(message = "Online payment is temporarily unavailable.", retryAfterSeconds?: number) {
     super(
       HTTP_STATUS.SERVICE_UNAVAILABLE,
       ERROR_CODES.PAYMENT_GATEWAY_UNAVAILABLE,
@@ -33,21 +30,21 @@ export class PaymentGatewayUnavailableError extends ApiError {
 
 /** XPAY_ENABLED=false — the online option must not be offered at all. */
 export class PaymentGatewayDisabledError extends ApiError {
-  constructor(message = 'Online payment is currently disabled.') {
+  constructor(message = "Online payment is currently disabled.") {
     super(HTTP_STATUS.SERVICE_UNAVAILABLE, ERROR_CODES.PAYMENT_GATEWAY_DISABLED, message);
   }
 }
 
 /** Local configuration is broken (e.g. the webhook secret is missing). */
 export class PaymentConfigurationError extends ApiError {
-  constructor(message = 'Payment configuration error. Our team has been notified.') {
+  constructor(message = "Payment configuration error. Our team has been notified.") {
     super(HTTP_STATUS.SERVICE_UNAVAILABLE, ERROR_CODES.PAYMENT_GATEWAY_MISCONFIGURED, message);
   }
 }
 
 /** Test/live artefacts mixed — blocked at boot in production, a runtime net here. */
 export class PaymentEnvironmentMismatchError extends ApiError {
-  constructor(message = 'Payment environment mismatch. Our team has been notified.') {
+  constructor(message = "Payment environment mismatch. Our team has been notified.") {
     super(HTTP_STATUS.BAD_GATEWAY, ERROR_CODES.PAYMENT_ENVIRONMENT_MISMATCH, message);
   }
 }
@@ -60,7 +57,12 @@ export class PaymentEnvironmentMismatchError extends ApiError {
  * one code makes a 3am alert undiagnosable.
  */
 export class PaymentProviderError extends ApiError {
-  constructor(code: string, message: string, statusCode: number = HTTP_STATUS.BAD_GATEWAY, details?: unknown) {
+  constructor(
+    code: string,
+    message: string,
+    statusCode: number = HTTP_STATUS.BAD_GATEWAY,
+    details?: unknown,
+  ) {
     super(statusCode, code, message, details);
   }
 }
@@ -69,28 +71,28 @@ export class PaymentProviderError extends ApiError {
 
 /** The order is CANCELLED/REFUNDED (or otherwise not payable). */
 export class OrderNotPayableError extends ApiError {
-  constructor(message = 'This order can no longer be paid online.') {
+  constructor(message = "This order can no longer be paid online.") {
     super(HTTP_STATUS.CONFLICT, ERROR_CODES.ORDER_NOT_PAYABLE, message);
   }
 }
 
 /** Payment already PAID — a second intent must never be created (A1/A6). */
 export class AlreadyPaidError extends ApiError {
-  constructor(message = 'This order has already been paid.') {
+  constructor(message = "This order has already been paid.") {
     super(HTTP_STATUS.CONFLICT, ERROR_CODES.ALREADY_PAID, message);
   }
 }
 
 /** The order is not an XPay order (developer error, never expected in the UI). */
 export class InvalidPaymentMethodError extends ApiError {
-  constructor(message = 'This order cannot be paid with the online gateway.') {
+  constructor(message = "This order cannot be paid with the online gateway.") {
     super(HTTP_STATUS.BAD_REQUEST, ERROR_CODES.INVALID_PAYMENT_METHOD, message);
   }
 }
 
 /** Method has no API mapping, or is not enabled for our account. */
 export class UnsupportedPaymentMethodError extends ApiError {
-  constructor(message = 'That payment method is not available. Please choose another.') {
+  constructor(message = "That payment method is not available. Please choose another.") {
     super(HTTP_STATUS.BAD_REQUEST, ERROR_CODES.UNSUPPORTED_PAYMENT_METHOD, message);
   }
 }
@@ -98,7 +100,7 @@ export class UnsupportedPaymentMethodError extends ApiError {
 /** B1 — per-order attempt cap hit (carding defence). */
 export class AttemptLimitReachedError extends ApiError {
   constructor(
-    message = 'Too many payment attempts for this order. Please choose Cash on Delivery or Bank Transfer.',
+    message = "Too many payment attempts for this order. Please choose Cash on Delivery or Bank Transfer.",
     retryAfterSeconds?: number,
   ) {
     super(
@@ -112,7 +114,7 @@ export class AttemptLimitReachedError extends ApiError {
 
 /** B2 — another intent request for this order is in flight. */
 export class IntentInProgressError extends ApiError {
-  constructor(message = 'A payment for this order is still being prepared.') {
+  constructor(message = "A payment for this order is still being prepared.") {
     super(HTTP_STATUS.CONFLICT, ERROR_CODES.INTENT_IN_PROGRESS, message);
   }
 }

@@ -1,12 +1,13 @@
-import morgan from 'morgan';
-import { v4 as uuidv4 } from 'uuid';
-import type { Request, Response, NextFunction } from 'express';
-import logger from '@utils/logger.js';
-import DatabaseClient from '@config/database.js';
+import morgan from "morgan";
+import { v4 as uuidv4 } from "uuid";
+import type { Request, Response, NextFunction } from "express";
+import logger from "@utils/logger.js";
+import DatabaseClient from "@config/database.js";
+import { ipForLog } from "@utils/ip-for-log.js";
 
 // Track if this is the first request after server start
 let firstRequestProcessed = false;
-let serverStartTime = Date.now();
+const serverStartTime = Date.now();
 
 /**
  * Add request ID to all requests for tracing
@@ -29,32 +30,36 @@ const morganStream = {
 /**
  * Custom Morgan token for request ID
  */
-morgan.token('request-id', (req: Request) => req.id || 'no-id');
+morgan.token("request-id", (req: Request) => req.id || "no-id");
+
+/** The client address as it may be logged: hashed when IP_HASH_SECRET is set (spec 051). */
+morgan.token("client-ip", (req: Request) => ipForLog(req.ip) ?? "-");
 
 /**
  * Development format: detailed with colors
  */
-export const developmentFormat = ':method :url :status :response-time ms - :res[content-length] [:request-id]';
+export const developmentFormat =
+  ":method :url :status :response-time ms - :res[content-length] [:request-id]";
 
 /**
  * Production format: structured JSON-like format
  */
 export const productionFormat =
-  ':request-id :remote-addr :method :url :status :res[content-length] :response-time ms ":user-agent"';
+  ':request-id :client-ip :method :url :status :res[content-length] :response-time ms ":user-agent"';
 
 /**
  * Skip health check logs in production to reduce noise
  */
 const shouldSkipLogging = (req: Request, _res: Response): boolean => {
-  const skipPaths = ['/api/v1/health', '/health', '/ping'];
-  return process.env.NODE_ENV === 'production' && skipPaths.includes(req.path);
+  const skipPaths = ["/api/v1/health", "/health", "/ping"];
+  return process.env.NODE_ENV === "production" && skipPaths.includes(req.path);
 };
 
 /**
  * HTTP Request logger using Morgan
  */
 export const httpLogger = morgan(
-  process.env.NODE_ENV === 'production' ? productionFormat : developmentFormat,
+  process.env.NODE_ENV === "production" ? productionFormat : developmentFormat,
   {
     stream: morganStream,
     skip: shouldSkipLogging,
@@ -70,7 +75,7 @@ export const requestLogger = (req: Request, res: Response, next: NextFunction): 
   const timeSinceStart = Date.now() - serverStartTime;
 
   // Check database connection status
-  let dbConnected = false;
+  let dbConnected: boolean;
   try {
     DatabaseClient.getInstance();
     dbConnected = true;
@@ -79,15 +84,15 @@ export const requestLogger = (req: Request, res: Response, next: NextFunction): 
   }
 
   // Log incoming request with details
-  logger.info('Incoming request', {
+  logger.info("Incoming request", {
     requestId: req.id,
     method: req.method,
     path: req.path,
     query: Object.keys(req.query).length > 0 ? req.query : undefined,
-    ip: req.ip,
-    userAgent: req.get('user-agent'),
-    contentType: req.get('content-type'),
-    contentLength: req.get('content-length'),
+    ip: ipForLog(req.ip),
+    userAgent: req.get("user-agent"),
+    contentType: req.get("content-type"),
+    contentLength: req.get("content-length"),
     isFirstRequest,
     timeSinceServerStart: `${timeSinceStart}ms`,
     dbConnected,
@@ -96,7 +101,7 @@ export const requestLogger = (req: Request, res: Response, next: NextFunction): 
   // Mark first request as processed
   if (!firstRequestProcessed) {
     firstRequestProcessed = true;
-    logger.info('First request processed', {
+    logger.info("First request processed", {
       requestId: req.id,
       timeSinceServerStart: `${timeSinceStart}ms`,
       path: req.path,
@@ -104,26 +109,26 @@ export const requestLogger = (req: Request, res: Response, next: NextFunction): 
   }
 
   // Capture response finish event
-  res.on('finish', () => {
+  res.on("finish", () => {
     const duration = Date.now() - startTime;
-    const logLevel = res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info';
+    const logLevel = res.statusCode >= 500 ? "error" : res.statusCode >= 400 ? "warn" : "info";
 
-    logger[logLevel]('Request completed', {
+    logger[logLevel]("Request completed", {
       requestId: req.id,
       method: req.method,
       path: req.path,
       statusCode: res.statusCode,
       duration: `${duration}ms`,
-      contentLength: res.get('content-length'),
+      contentLength: res.get("content-length"),
       isFirstRequest,
     });
 
     // Log warning if first request took too long
     if (isFirstRequest && duration > 3000) {
-      logger.warn('First request was slow', {
+      logger.warn("First request was slow", {
         requestId: req.id,
         duration: `${duration}ms`,
-        recommendation: 'Consider implementing connection warmup or caching',
+        recommendation: "Consider implementing connection warmup or caching",
       });
     }
   });
@@ -138,12 +143,12 @@ export const requestLogger = (req: Request, res: Response, next: NextFunction): 
 export const performanceLogger = (req: Request, res: Response, next: NextFunction): void => {
   const startTime = Date.now();
 
-  res.on('finish', () => {
+  res.on("finish", () => {
     const duration = Date.now() - startTime;
 
     // Log slow requests
     if (duration > 1000) {
-      logger.warn('Slow request detected', {
+      logger.warn("Slow request detected", {
         requestId: req.id,
         method: req.method,
         path: req.path,
@@ -154,13 +159,13 @@ export const performanceLogger = (req: Request, res: Response, next: NextFunctio
 
     // Log very slow requests with higher severity
     if (duration > 5000) {
-      logger.error('Very slow request detected', {
+      logger.error("Very slow request detected", {
         requestId: req.id,
         method: req.method,
         path: req.path,
         duration: `${duration}ms`,
         statusCode: res.statusCode,
-        warning: 'Performance issue detected - investigate this endpoint',
+        warning: "Performance issue detected - investigate this endpoint",
       });
     }
   });
@@ -178,17 +183,17 @@ export const errorRequestLogger = (
   _res: Response,
   next: NextFunction,
 ): void => {
-  logger.error('Request error', {
+  logger.error("Request error", {
     requestId: req.id,
     method: req.method,
     path: req.path,
     error: {
       name: err.name,
       message: err.message,
-      stack: process.env.NODE_ENV === 'development' ? err.stack : undefined,
+      stack: process.env.NODE_ENV === "development" ? err.stack : undefined,
     },
-    ip: req.ip,
-    userAgent: req.get('user-agent'),
+    ip: ipForLog(req.ip),
+    userAgent: req.get("user-agent"),
   });
 
   next(err);

@@ -1,5 +1,5 @@
-import { type Request, type Response } from 'express';
-import { HTTP_STATUS } from './constants.js';
+import { type Request, type Response } from "express";
+import { HTTP_STATUS } from "./constants.js";
 
 interface ApiResponse<T = unknown> {
   success: boolean;
@@ -43,7 +43,7 @@ interface ErrorResponse {
 export const sendSuccess = <T>(
   res: Response,
   data: T,
-  message = 'Success',
+  message = "Success",
   statusCode: number = HTTP_STATUS.OK,
 ): Response => {
   const response: ApiResponse<T> = {
@@ -61,7 +61,7 @@ export const sendSuccessWithPagination = <T>(
   res: Response,
   data: T,
   meta: PaginationMeta,
-  message = 'Success',
+  message = "Success",
   statusCode: number = HTTP_STATUS.OK,
 ): Response => {
   const response: ApiResponse<T> = {
@@ -76,7 +76,11 @@ export const sendSuccessWithPagination = <T>(
 /**
  * Send created response
  */
-export const sendCreated = <T>(res: Response, data: T, message = 'Created successfully'): Response => {
+export const sendCreated = <T>(
+  res: Response,
+  data: T,
+  message = "Created successfully",
+): Response => {
   return sendSuccess(res, data, message, HTTP_STATUS.CREATED);
 };
 

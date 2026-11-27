@@ -1,10 +1,10 @@
-import { Router } from 'express';
-import * as paymentController from '@controllers/payment.controller.js';
-import * as draftOrderController from '@controllers/draft-order.controller.js';
-import { authenticate, requireStaff, optionalAuthenticate } from '@middleware/auth.middleware.js';
-import { optionalCsrfProtection } from '@middleware/csrf.middleware.js';
-import { validateBody, validateQuery, validateParams } from '@middleware/validate.middleware.js';
-import { uploadReceipt } from '@middleware/upload.middleware.js';
+import { Router } from "express";
+import * as paymentController from "@controllers/payment.controller.js";
+import * as draftOrderController from "@controllers/draft-order.controller.js";
+import { authenticate, requireStaff, optionalAuthenticate } from "@middleware/auth.middleware.js";
+import { optionalCsrfProtection } from "@middleware/csrf.middleware.js";
+import { validateBody, validateQuery, validateParams } from "@middleware/validate.middleware.js";
+import { uploadReceipt } from "@middleware/upload.middleware.js";
 import {
   receiptUploadLimiter,
   receiptReUploadLimiter,
@@ -12,7 +12,7 @@ import {
   draftLinkLimiter,
   xpayIntentLimiter,
   xpayStatusLimiter,
-} from '@middleware/rateLimiter.js';
+} from "@middleware/rateLimiter.js";
 import {
   reUploadReceiptSchema,
   verifyPaymentSchema,
@@ -25,8 +25,8 @@ import {
   xpayOrderIdParamSchema,
   xpayOrderStatusQuerySchema,
   xpayStatusQuerySchema,
-} from '@validators/payment.validator.js';
-import * as xpayController from '@controllers/xpay.controller.js';
+} from "@validators/payment.validator.js";
+import * as xpayController from "@controllers/xpay.controller.js";
 
 const router = Router();
 
@@ -38,7 +38,7 @@ const router = Router();
 // `optionalAuthenticate` must run before the limiter so its `skip` can see
 // `req.user` (same ordering rule as `guestOrderCreationLimiter`).
 router.post(
-  '/orders/draft',
+  "/orders/draft",
   optionalCsrfProtection,
   optionalAuthenticate,
   draftOrderLimiter,
@@ -46,23 +46,23 @@ router.post(
   draftOrderController.saveDraftOrder,
 );
 
-router.get('/orders/draft/:token', draftOrderController.getDraftOrder);
+router.get("/orders/draft/:token", draftOrderController.getDraftOrder);
 
 // Guest-initiated "email me my saved checkout" link (Spec 040 §7).
 // Public + honeypot-guarded; answers generically whether or not a draft exists.
 router.post(
-  '/orders/draft/send-link',
+  "/orders/draft/send-link",
   draftLinkLimiter,
   validateBody(sendDraftLinkSchema),
   draftOrderController.sendDraftLink,
 );
 
 // Public: bank/wallet account details for checkout
-router.get('/payment/bank-details', paymentController.getBankDetails);
+router.get("/payment/bank-details", paymentController.getBankDetails);
 
 // Pre-upload receipt before order placement (guests allowed)
 router.post(
-  '/payment/receipts',
+  "/payment/receipts",
   receiptUploadLimiter,
   optionalCsrfProtection,
   optionalAuthenticate,
@@ -72,7 +72,7 @@ router.post(
 
 // Re-upload receipt after payment rejection (guests: guestEmail ownership)
 router.post(
-  '/orders/:orderId/receipt',
+  "/orders/:orderId/receipt",
   receiptReUploadLimiter,
   optionalCsrfProtection,
   optionalAuthenticate,
@@ -82,7 +82,7 @@ router.post(
 
 // Customer's own receipt preview (ownership-checked; guests pass ?guestEmail=)
 router.get(
-  '/orders/:orderId/receipt/thumbnail',
+  "/orders/:orderId/receipt/thumbnail",
   optionalAuthenticate,
   paymentController.getReceiptThumbnail,
 );
@@ -92,7 +92,7 @@ router.get(
 // ============================================
 
 router.get(
-  '/admin/orders/pending-verification',
+  "/admin/orders/pending-verification",
   authenticate,
   requireStaff,
   validateQuery(pendingVerificationQuerySchema),
@@ -100,7 +100,7 @@ router.get(
 );
 
 router.post(
-  '/admin/orders/:orderId/verify-payment',
+  "/admin/orders/:orderId/verify-payment",
   authenticate,
   requireStaff,
   validateBody(verifyPaymentSchema),
@@ -108,7 +108,7 @@ router.post(
 );
 
 router.get(
-  '/admin/orders/verification-history',
+  "/admin/orders/verification-history",
   authenticate,
   requireStaff,
   validateQuery(verificationHistoryQuerySchema),
@@ -123,7 +123,7 @@ router.get(
  * Public: publishable configuration for the checkout element (§5.8).
  * Registered first — it must never be matched by a `:param` route.
  */
-router.get('/payments/xpay/config', xpayController.getConfig);
+router.get("/payments/xpay/config", xpayController.getConfig);
 
 /**
  * Order-scoped status (A5/C1). Registered before the PI-keyed route so the two
@@ -137,7 +137,7 @@ router.get('/payments/xpay/config', xpayController.getConfig);
  * check.
  */
 router.get(
-  '/payments/xpay/order/:orderId/status',
+  "/payments/xpay/order/:orderId/status",
   optionalAuthenticate,
   xpayStatusLimiter,
   validateParams(xpayOrderIdParamSchema),
@@ -153,7 +153,7 @@ router.get(
  * reason as the other guest write paths.
  */
 router.post(
-  '/payments/xpay/intent',
+  "/payments/xpay/intent",
   optionalCsrfProtection,
   optionalAuthenticate,
   xpayIntentLimiter,
@@ -168,7 +168,7 @@ router.post(
  * by never leaves the tab that created it (A5), so `guestEmail` is a second factor.
  */
 router.get(
-  '/payments/xpay/:paymentIntentId/status',
+  "/payments/xpay/:paymentIntentId/status",
   optionalAuthenticate,
   xpayStatusLimiter,
   validateParams(xpayIntentIdParamSchema),

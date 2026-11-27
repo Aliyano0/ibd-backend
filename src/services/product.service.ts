@@ -1,8 +1,13 @@
-import { prisma } from '@config/database.js';
-import { BadRequestError, ConflictError, NotFoundError } from '@utils/errors.js';
-import { invalidateProductCache, invalidateCategoryCache } from '@utils/cache.js';
-import type { Prisma } from '@prisma/client';
-import type { ProductForBadges } from '../types/common.js';
+import { prisma } from "@config/database.js";
+import { BadRequestError, ConflictError, NotFoundError } from "@utils/errors.js";
+import { invalidateProductCache, invalidateCategoryCache } from "@utils/cache.js";
+import type { Prisma } from "@prisma/client";
+import {
+  activeVariantPrices,
+  summarizeVariantOptions,
+  withVariantOptions,
+} from "@services/variant-selection.js";
+import type { ProductForBadges } from "../types/common.js";
 import type {
   CreateCategoryData,
   UpdateCategoryData,
@@ -20,7 +25,7 @@ import type {
   AddInventoryLogData,
   ProductQuery,
   CategoryQuery,
-} from '@validators/product.validator.js';
+} from "@validators/product.validator.js";
 
 // Type alias for Decimal
 type Decimal = Prisma.Decimal;
@@ -29,7 +34,7 @@ type Decimal = Prisma.Decimal;
 // BADGE CALCULATION HELPERS
 // ============================================
 
-type BadgeType = 'SALE' | 'HOT' | 'NEW' | 'LIMITED';
+type BadgeType = "SALE" | "HOT" | "NEW" | "LIMITED";
 
 /**
  * Calculate automatic badges for a product based on business rules
@@ -44,38 +49,40 @@ function calculateAutomaticBadges(product: {
   const badges: BadgeType[] = [];
 
   // Convert price to number
-  const price = typeof product.price === 'string'
-    ? parseFloat(product.price)
-    : typeof product.price === 'object' && 'toNumber' in product.price
-    ? product.price.toNumber()
-    : product.price;
+  const price =
+    typeof product.price === "string"
+      ? parseFloat(product.price)
+      : typeof product.price === "object" && "toNumber" in product.price
+        ? product.price.toNumber()
+        : product.price;
 
   // Convert originalPrice to number
   const originalPrice = product.originalPrice
-    ? (typeof product.originalPrice === 'string'
+    ? typeof product.originalPrice === "string"
       ? parseFloat(product.originalPrice)
-      : typeof product.originalPrice === 'object' && 'toNumber' in product.originalPrice
-      ? product.originalPrice.toNumber()
-      : product.originalPrice)
+      : typeof product.originalPrice === "object" && "toNumber" in product.originalPrice
+        ? product.originalPrice.toNumber()
+        : product.originalPrice
     : null;
 
-  const createdAt = typeof product.createdAt === 'string' ? new Date(product.createdAt) : product.createdAt;
+  const createdAt =
+    typeof product.createdAt === "string" ? new Date(product.createdAt) : product.createdAt;
 
   // SALE badge: originalPrice > price
   if (originalPrice && originalPrice > price) {
-    badges.push('SALE');
+    badges.push("SALE");
   }
 
   // LIMITED badge: stockQuantity < 15
   if (product.stockQuantity < 15) {
-    badges.push('LIMITED');
+    badges.push("LIMITED");
   }
 
   // NEW badge: created within last 15 days
   const fifteenDaysAgo = new Date();
   fifteenDaysAgo.setDate(fifteenDaysAgo.getDate() - 15);
   if (createdAt >= fifteenDaysAgo) {
-    badges.push('NEW');
+    badges.push("NEW");
   }
 
   return badges;
@@ -87,7 +94,7 @@ function calculateAutomaticBadges(product: {
  * Maximum 2 badges total
  */
 function mergeBadges(manualBadges: string[], automaticBadges: BadgeType[]): BadgeType[] {
-  const badgePriority: BadgeType[] = ['SALE', 'LIMITED', 'HOT', 'NEW'];
+  const badgePriority: BadgeType[] = ["SALE", "LIMITED", "HOT", "NEW"];
   const result: BadgeType[] = [];
 
   // Add manual badges first (they have highest priority)
@@ -117,18 +124,21 @@ async function getTopSellerIds(limit: number = 10): Promise<string[]> {
   // For MVP, use totalReviews as a proxy for popularity
   const topProducts = await prisma.product.findMany({
     where: { isActive: true },
-    orderBy: { totalReviews: 'desc' },
+    orderBy: { totalReviews: "desc" },
     take: limit,
     select: { id: true },
   });
 
-  return topProducts.map(p => p.id);
+  return topProducts.map((p) => p.id);
 }
 
 /**
  * Attach calculated badges to a product
  */
-function attachBadgesToProduct(product: ProductForBadges, topSellerIds: string[] = []): ProductForBadges {
+function attachBadgesToProduct(
+  product: ProductForBadges,
+  topSellerIds: string[] = [],
+): ProductForBadges {
   const automaticBadges = calculateAutomaticBadges({
     price: product.price,
     originalPrice: product.originalPrice,
@@ -139,7 +149,7 @@ function attachBadgesToProduct(product: ProductForBadges, topSellerIds: string[]
 
   // Add HOT badge if product is in top sellers
   if (topSellerIds.includes(product.id)) {
-    automaticBadges.push('HOT');
+    automaticBadges.push("HOT");
   }
 
   const manualBadges = product.badges || [];
@@ -162,7 +172,7 @@ export const createCategory = async (data: CreateCategoryData) => {
   });
 
   if (existingCategory) {
-    throw new ConflictError('Category with this slug already exists');
+    throw new ConflictError("Category with this slug already exists");
   }
 
   // If parentId provided, verify parent exists
@@ -172,7 +182,7 @@ export const createCategory = async (data: CreateCategoryData) => {
     });
 
     if (!parentCategory) {
-      throw new NotFoundError('Parent category not found');
+      throw new NotFoundError("Parent category not found");
     }
   }
 
@@ -224,7 +234,7 @@ export const getCategories = async (query: CategoryQuery, includeInactive = fals
   if (!includeInactive) {
     where.isActive = true;
   } else if (query.isActive !== undefined) {
-    where.isActive = query.isActive === 'true';
+    where.isActive = query.isActive === "true";
   }
 
   const [categories, total] = await Promise.all([
@@ -232,7 +242,7 @@ export const getCategories = async (query: CategoryQuery, includeInactive = fals
       where,
       skip,
       take: limit,
-      orderBy: { displayOrder: 'asc' },
+      orderBy: { displayOrder: "asc" },
       include: {
         parent: {
           select: {
@@ -294,7 +304,7 @@ export const getCategoryById = async (id: string, includeInactive = false) => {
 
   // A hidden category looks exactly like one that does not exist.
   if (!category || (!category.isActive && !includeInactive)) {
-    throw new NotFoundError('Category not found');
+    throw new NotFoundError("Category not found");
   }
 
   return category;
@@ -331,7 +341,7 @@ export const getCategoryBySlug = async (slug: string, includeInactive = false) =
 
   // A hidden category looks exactly like one that does not exist.
   if (!category || (!category.isActive && !includeInactive)) {
-    throw new NotFoundError('Category not found');
+    throw new NotFoundError("Category not found");
   }
 
   return category;
@@ -341,7 +351,7 @@ export const updateCategory = async (id: string, data: UpdateCategoryData) => {
   const category = await prisma.category.findUnique({ where: { id } });
 
   if (!category) {
-    throw new NotFoundError('Category not found');
+    throw new NotFoundError("Category not found");
   }
 
   // Check slug uniqueness if updating
@@ -351,7 +361,7 @@ export const updateCategory = async (id: string, data: UpdateCategoryData) => {
     });
 
     if (existingCategory) {
-      throw new ConflictError('Category with this slug already exists');
+      throw new ConflictError("Category with this slug already exists");
     }
   }
 
@@ -362,12 +372,12 @@ export const updateCategory = async (id: string, data: UpdateCategoryData) => {
     });
 
     if (!parentCategory) {
-      throw new NotFoundError('Parent category not found');
+      throw new NotFoundError("Parent category not found");
     }
 
     // Prevent circular references
     if (data.parentId === id) {
-      throw new BadRequestError('Category cannot be its own parent');
+      throw new BadRequestError("Category cannot be its own parent");
     }
   }
 
@@ -423,27 +433,29 @@ export const deleteCategory = async (id: string) => {
   });
 
   if (!category) {
-    throw new NotFoundError('Category not found');
+    throw new NotFoundError("Category not found");
   }
 
   if (category._count.children > 0) {
-    throw new BadRequestError('Cannot delete category with subcategories. Please delete or move subcategories first.');
+    throw new BadRequestError(
+      "Cannot delete category with subcategories. Please delete or move subcategories first.",
+    );
   }
 
   // Soft delete: set isActive to false instead of deleting
   // This preserves product relationships and prevents foreign key constraint violations
   await prisma.category.update({
     where: { id },
-    data: { isActive: false }
+    data: { isActive: false },
   });
 
   // Clear category cache after deleting (affects product listings)
   invalidateCategoryCache();
 
   return {
-    message: 'Category deleted successfully',
+    message: "Category deleted successfully",
     softDelete: true,
-    affectedProducts: category._count.productCategories
+    affectedProducts: category._count.productCategories,
   };
 };
 
@@ -458,7 +470,7 @@ export const createProduct = async (data: CreateProductData) => {
   });
 
   if (existingProduct) {
-    throw new ConflictError('Product with this slug already exists');
+    throw new ConflictError("Product with this slug already exists");
   }
 
   // Check if SKU already exists
@@ -467,7 +479,7 @@ export const createProduct = async (data: CreateProductData) => {
   });
 
   if (existingSKU) {
-    throw new ConflictError('Product with this SKU already exists');
+    throw new ConflictError("Product with this SKU already exists");
   }
 
   // Verify all categories exist
@@ -476,7 +488,7 @@ export const createProduct = async (data: CreateProductData) => {
   });
 
   if (categories.length !== data.categoryIds.length) {
-    throw new NotFoundError('One or more categories not found');
+    throw new NotFoundError("One or more categories not found");
   }
 
   const product = await prisma.product.create({
@@ -535,7 +547,7 @@ export const getProducts = async (query: ProductQuery) => {
 
   // Only filter by isActive if includeInactive is not set to 'true'
   // This allows admins to see soft-deleted products
-  if (query.includeInactive !== 'true') {
+  if (query.includeInactive !== "true") {
     where.isActive = true;
   }
 
@@ -544,7 +556,7 @@ export const getProducts = async (query: ProductQuery) => {
   const requestedCategoryIds: string[] = [];
   if (query.categoryId) requestedCategoryIds.push(query.categoryId);
   if (query.categoryIds) {
-    for (const id of query.categoryIds.split(',')) {
+    for (const id of query.categoryIds.split(",")) {
       const trimmed = id.trim();
       if (trimmed) requestedCategoryIds.push(trimmed);
     }
@@ -567,22 +579,22 @@ export const getProducts = async (query: ProductQuery) => {
 
   if (query.search) {
     where.OR = [
-      { name: { contains: query.search, mode: 'insensitive' } },
-      { description: { contains: query.search, mode: 'insensitive' } },
-      { sku: { contains: query.search, mode: 'insensitive' } },
+      { name: { contains: query.search, mode: "insensitive" } },
+      { description: { contains: query.search, mode: "insensitive" } },
+      { sku: { contains: query.search, mode: "insensitive" } },
     ];
   }
 
   if (query.isFeatured !== undefined) {
-    where.isFeatured = query.isFeatured === 'true';
+    where.isFeatured = query.isFeatured === "true";
   }
 
   if (query.isNewArrival !== undefined) {
-    where.isNewArrival = query.isNewArrival === 'true';
+    where.isNewArrival = query.isNewArrival === "true";
   }
 
   if (query.locallyManufactured !== undefined) {
-    where.locallyManufactured = query.locallyManufactured === 'true';
+    where.locallyManufactured = query.locallyManufactured === "true";
   }
 
   if (query.minPrice || query.maxPrice) {
@@ -595,32 +607,32 @@ export const getProducts = async (query: ProductQuery) => {
     }
   }
 
-  if (query.inStock === 'true') {
+  if (query.inStock === "true") {
     where.stockQuantity = { gt: 0 };
   }
 
   // Map sort options to Prisma orderBy
-  let orderBy: Prisma.ProductOrderByWithRelationInput = { createdAt: 'desc' }; // default
+  let orderBy: Prisma.ProductOrderByWithRelationInput = { createdAt: "desc" }; // default
 
   if (query.sortBy) {
     switch (query.sortBy) {
-      case 'price_asc':
-        orderBy = { price: 'asc' };
+      case "price_asc":
+        orderBy = { price: "asc" };
         break;
-      case 'price_desc':
-        orderBy = { price: 'desc' };
+      case "price_desc":
+        orderBy = { price: "desc" };
         break;
-      case 'newest':
-        orderBy = { createdAt: 'desc' };
+      case "newest":
+        orderBy = { createdAt: "desc" };
         break;
-      case 'popular':
-        orderBy = { totalReviews: 'desc' };
+      case "popular":
+        orderBy = { totalReviews: "desc" };
         break;
-      case 'rating':
-        orderBy = { averageRating: 'desc' };
+      case "rating":
+        orderBy = { averageRating: "desc" };
         break;
       default:
-        orderBy = { createdAt: 'desc' };
+        orderBy = { createdAt: "desc" };
     }
   }
 
@@ -643,7 +655,7 @@ export const getProducts = async (query: ProductQuery) => {
           },
         },
         images: {
-          orderBy: { displayOrder: 'asc' },
+          orderBy: { displayOrder: "asc" },
           take: 1,
         },
         _count: {
@@ -659,7 +671,9 @@ export const getProducts = async (query: ProductQuery) => {
 
   // Attach calculated badges to all products
   const topSellerIds = await getTopSellerIds();
-  const productsWithBadges = products.map(product => attachBadgesToProduct(product, topSellerIds));
+  const productsWithBadges = products.map((product) =>
+    attachBadgesToProduct(product, topSellerIds),
+  );
 
   return {
     products: productsWithBadges,
@@ -683,13 +697,13 @@ export const getProductById = async (id: string, includeInactive = false) => {
       },
       variants: {
         where: { isActive: true },
-        orderBy: { createdAt: 'asc' },
+        orderBy: { createdAt: "asc" },
       },
       images: {
-        orderBy: { displayOrder: 'asc' },
+        orderBy: { displayOrder: "asc" },
       },
       specifications: {
-        orderBy: { createdAt: 'asc' },
+        orderBy: { createdAt: "asc" },
       },
       _count: {
         select: {
@@ -701,12 +715,13 @@ export const getProductById = async (id: string, includeInactive = false) => {
 
   // A hidden (soft-deleted) product looks exactly like one that does not exist.
   if (!product || (!product.isActive && !includeInactive)) {
-    throw new NotFoundError('Product not found');
+    throw new NotFoundError("Product not found");
   }
 
   // Attach calculated badges
   const topSellerIds = await getTopSellerIds();
-  return attachBadgesToProduct(product, topSellerIds);
+  const variantOptions = summarizeVariantOptions(product.variants);
+  return attachBadgesToProduct({ ...product, variantOptions }, topSellerIds);
 };
 
 export const getProductBySlug = async (slug: string) => {
@@ -720,13 +735,13 @@ export const getProductBySlug = async (slug: string) => {
       },
       variants: {
         where: { isActive: true },
-        orderBy: { createdAt: 'asc' },
+        orderBy: { createdAt: "asc" },
       },
       images: {
-        orderBy: { displayOrder: 'asc' },
+        orderBy: { displayOrder: "asc" },
       },
       specifications: {
-        orderBy: { createdAt: 'asc' },
+        orderBy: { createdAt: "asc" },
       },
       _count: {
         select: {
@@ -737,7 +752,7 @@ export const getProductBySlug = async (slug: string) => {
   });
 
   if (!product) {
-    throw new NotFoundError('Product not found');
+    throw new NotFoundError("Product not found");
   }
 
   // Attach calculated badges
@@ -749,7 +764,7 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
   const product = await prisma.product.findUnique({ where: { id } });
 
   if (!product) {
-    throw new NotFoundError('Product not found');
+    throw new NotFoundError("Product not found");
   }
 
   // Check slug uniqueness if updating
@@ -759,7 +774,7 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
     });
 
     if (existingProduct) {
-      throw new ConflictError('Product with this slug already exists');
+      throw new ConflictError("Product with this slug already exists");
     }
   }
 
@@ -770,7 +785,7 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
     });
 
     if (existingSKU) {
-      throw new ConflictError('Product with this SKU already exists');
+      throw new ConflictError("Product with this SKU already exists");
     }
   }
 
@@ -781,7 +796,7 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
     });
 
     if (categories.length !== data.categoryIds.length) {
-      throw new NotFoundError('One or more categories not found');
+      throw new NotFoundError("One or more categories not found");
     }
   }
 
@@ -799,7 +814,8 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
   if (data.badges !== undefined) updateData.badges = data.badges;
   if (data.isFeatured !== undefined) updateData.isFeatured = data.isFeatured;
   if (data.isNewArrival !== undefined) updateData.isNewArrival = data.isNewArrival;
-  if (data.locallyManufactured !== undefined) updateData.locallyManufactured = data.locallyManufactured;
+  if (data.locallyManufactured !== undefined)
+    updateData.locallyManufactured = data.locallyManufactured;
   if (data.giftWrapAvailable !== undefined) updateData.giftWrapAvailable = data.giftWrapAvailable;
   if (data.isActive !== undefined) updateData.isActive = data.isActive;
 
@@ -850,26 +866,26 @@ export const deleteProduct = async (id: string) => {
     where: { id },
     include: {
       orderItems: true,
-    }
+    },
   });
 
   if (!product) {
-    throw new NotFoundError('Product not found');
+    throw new NotFoundError("Product not found");
   }
 
   // Soft delete: set isActive to false instead of deleting
   // This preserves order history and referential integrity
   await prisma.product.update({
     where: { id },
-    data: { isActive: false }
+    data: { isActive: false },
   });
 
   // Clear product cache after deleting
   invalidateProductCache(id);
 
   return {
-    message: 'Product deleted successfully',
-    softDelete: true
+    message: "Product deleted successfully",
+    softDelete: true,
   };
 };
 
@@ -884,7 +900,7 @@ export const createVariant = async (data: CreateVariantData) => {
   });
 
   if (!product) {
-    throw new NotFoundError('Product not found');
+    throw new NotFoundError("Product not found");
   }
 
   // Check SKU uniqueness
@@ -893,7 +909,7 @@ export const createVariant = async (data: CreateVariantData) => {
   });
 
   if (existingSKU) {
-    throw new ConflictError('Variant with this SKU already exists');
+    throw new ConflictError("Variant with this SKU already exists");
   }
 
   const isDefault = data.isDefault ?? false;
@@ -947,7 +963,7 @@ export const getVariantsByProduct = async (
   });
 
   if (!product || (!product.isActive && !includeInactive)) {
-    throw new NotFoundError('Product not found');
+    throw new NotFoundError("Product not found");
   }
 
   const variants = await prisma.productVariant.findMany({
@@ -956,7 +972,7 @@ export const getVariantsByProduct = async (
       // Visitors only ever get active variants; `?isActive=` is honoured for admins.
       ...(!includeInactive ? { isActive: true } : isActive !== undefined ? { isActive } : {}),
     },
-    orderBy: { createdAt: 'asc' },
+    orderBy: { createdAt: "asc" },
     // Spec 050 Phase 2: how many photos each variant has, so the storefront asks for a variant's
     // images only when there are some (one COUNT in the same query, instead of a request per variant).
     include: { _count: { select: { images: true } } },
@@ -966,9 +982,8 @@ export const getVariantsByProduct = async (
   return variants.map(({ _count, ...variant }) => ({
     ...variant,
     imageCount: _count.images,
-    attributes: typeof variant.attributes === 'string'
-      ? JSON.parse(variant.attributes)
-      : variant.attributes,
+    attributes:
+      typeof variant.attributes === "string" ? JSON.parse(variant.attributes) : variant.attributes,
   }));
 };
 
@@ -976,7 +991,7 @@ export const updateVariant = async (id: string, data: UpdateVariantData) => {
   const variant = await prisma.productVariant.findUnique({ where: { id } });
 
   if (!variant) {
-    throw new NotFoundError('Variant not found');
+    throw new NotFoundError("Variant not found");
   }
 
   // Check SKU uniqueness if updating
@@ -986,7 +1001,7 @@ export const updateVariant = async (id: string, data: UpdateVariantData) => {
     });
 
     if (existingSKU) {
-      throw new ConflictError('Variant with this SKU already exists');
+      throw new ConflictError("Variant with this SKU already exists");
     }
   }
 
@@ -1044,7 +1059,7 @@ export const deleteVariant = async (id: string) => {
   const variant = await prisma.productVariant.findUnique({ where: { id } });
 
   if (!variant) {
-    throw new NotFoundError('Variant not found');
+    throw new NotFoundError("Variant not found");
   }
 
   await prisma.$transaction(async (tx) => {
@@ -1066,7 +1081,7 @@ export const deleteVariant = async (id: string) => {
     }
   });
 
-  return { message: 'Variant deleted successfully' };
+  return { message: "Variant deleted successfully" };
 };
 
 export const setDefaultVariant = async (productId: string, data: SetDefaultVariantData) => {
@@ -1078,7 +1093,7 @@ export const setDefaultVariant = async (productId: string, data: SetDefaultVaria
   });
 
   if (!product) {
-    throw new NotFoundError('Product not found');
+    throw new NotFoundError("Product not found");
   }
 
   const variant = await prisma.productVariant.findUnique({
@@ -1086,11 +1101,11 @@ export const setDefaultVariant = async (productId: string, data: SetDefaultVaria
   });
 
   if (!variant) {
-    throw new NotFoundError('Variant not found');
+    throw new NotFoundError("Variant not found");
   }
 
   if (variant.productId !== productId) {
-    throw new BadRequestError('Variant does not belong to this product');
+    throw new BadRequestError("Variant does not belong to this product");
   }
 
   // Use a transaction to ensure consistency
@@ -1129,7 +1144,7 @@ export const setDefaultVariant = async (productId: string, data: SetDefaultVaria
     where: { id: productId },
     include: {
       variants: {
-        orderBy: { sortOrder: 'asc' },
+        orderBy: { sortOrder: "asc" },
       },
     },
   });
@@ -1147,7 +1162,7 @@ export const addVariantImage = async (data: AddVariantImageData) => {
   });
 
   if (!variant) {
-    throw new NotFoundError('Variant not found');
+    throw new NotFoundError("Variant not found");
   }
 
   const image = await prisma.productVariantImage.create({
@@ -1169,12 +1184,12 @@ export const getVariantImages = async (variantId: string, includeInactive = fals
   });
 
   if (!variant || (!includeInactive && (!variant.isActive || !variant.product.isActive))) {
-    throw new NotFoundError('Variant not found');
+    throw new NotFoundError("Variant not found");
   }
 
   const images = await prisma.productVariantImage.findMany({
     where: { variantId },
-    orderBy: { displayOrder: 'asc' },
+    orderBy: { displayOrder: "asc" },
   });
 
   return images;
@@ -1184,7 +1199,7 @@ export const updateVariantImage = async (id: string, data: UpdateVariantImageDat
   const image = await prisma.productVariantImage.findUnique({ where: { id } });
 
   if (!image) {
-    throw new NotFoundError('Variant image not found');
+    throw new NotFoundError("Variant image not found");
   }
 
   // Build update data with only defined fields
@@ -1205,12 +1220,12 @@ export const deleteVariantImage = async (id: string) => {
   const image = await prisma.productVariantImage.findUnique({ where: { id } });
 
   if (!image) {
-    throw new NotFoundError('Variant image not found');
+    throw new NotFoundError("Variant image not found");
   }
 
   await prisma.productVariantImage.delete({ where: { id } });
 
-  return { message: 'Variant image deleted successfully' };
+  return { message: "Variant image deleted successfully" };
 };
 
 // ============================================
@@ -1223,7 +1238,7 @@ export const addProductImage = async (data: AddProductImageData) => {
   });
 
   if (!product) {
-    throw new NotFoundError('Product not found');
+    throw new NotFoundError("Product not found");
   }
 
   const image = await prisma.productImage.create({
@@ -1244,12 +1259,12 @@ export const getProductImages = async (productId: string, includeInactive = fals
   });
 
   if (!product || (!product.isActive && !includeInactive)) {
-    throw new NotFoundError('Product not found');
+    throw new NotFoundError("Product not found");
   }
 
   const images = await prisma.productImage.findMany({
     where: { productId },
-    orderBy: { displayOrder: 'asc' },
+    orderBy: { displayOrder: "asc" },
   });
 
   return images;
@@ -1259,7 +1274,7 @@ export const updateProductImage = async (id: string, data: UpdateProductImageDat
   const image = await prisma.productImage.findUnique({ where: { id } });
 
   if (!image) {
-    throw new NotFoundError('Image not found');
+    throw new NotFoundError("Image not found");
   }
 
   // Build update data with only defined fields
@@ -1280,12 +1295,12 @@ export const deleteProductImage = async (id: string) => {
   const image = await prisma.productImage.findUnique({ where: { id } });
 
   if (!image) {
-    throw new NotFoundError('Image not found');
+    throw new NotFoundError("Image not found");
   }
 
   await prisma.productImage.delete({ where: { id } });
 
-  return { message: 'Image deleted successfully' };
+  return { message: "Image deleted successfully" };
 };
 
 // ============================================
@@ -1298,7 +1313,7 @@ export const addSpecification = async (data: AddSpecificationData) => {
   });
 
   if (!product) {
-    throw new NotFoundError('Product not found');
+    throw new NotFoundError("Product not found");
   }
 
   const specification = await prisma.productSpecification.create({
@@ -1318,12 +1333,12 @@ export const getSpecifications = async (productId: string, includeInactive = fal
   });
 
   if (!product || (!product.isActive && !includeInactive)) {
-    throw new NotFoundError('Product not found');
+    throw new NotFoundError("Product not found");
   }
 
   const specifications = await prisma.productSpecification.findMany({
     where: { productId },
-    orderBy: { createdAt: 'asc' },
+    orderBy: { createdAt: "asc" },
   });
 
   return specifications;
@@ -1335,7 +1350,7 @@ export const updateSpecification = async (id: string, data: UpdateSpecificationD
   });
 
   if (!specification) {
-    throw new NotFoundError('Specification not found');
+    throw new NotFoundError("Specification not found");
   }
 
   // Build update data with only defined fields
@@ -1357,12 +1372,12 @@ export const deleteSpecification = async (id: string) => {
   });
 
   if (!specification) {
-    throw new NotFoundError('Specification not found');
+    throw new NotFoundError("Specification not found");
   }
 
   await prisma.productSpecification.delete({ where: { id } });
 
-  return { message: 'Specification deleted successfully' };
+  return { message: "Specification deleted successfully" };
 };
 
 // ============================================
@@ -1375,7 +1390,7 @@ export const addInventoryLog = async (data: AddInventoryLogData, createdBy?: str
   });
 
   if (!product) {
-    throw new NotFoundError('Product not found');
+    throw new NotFoundError("Product not found");
   }
 
   // Create inventory log
@@ -1392,17 +1407,17 @@ export const addInventoryLog = async (data: AddInventoryLogData, createdBy?: str
   // Update product stock based on log type
   let newStockQuantity = product.stockQuantity;
 
-  if (data.type === 'ADDITION') {
+  if (data.type === "ADDITION") {
     newStockQuantity += Math.abs(data.quantity);
-  } else if (data.type === 'DEDUCTION') {
+  } else if (data.type === "DEDUCTION") {
     newStockQuantity -= Math.abs(data.quantity);
-  } else if (data.type === 'ADJUSTMENT') {
+  } else if (data.type === "ADJUSTMENT") {
     newStockQuantity = data.quantity;
   }
 
   // Ensure stock doesn't go negative
   if (newStockQuantity < 0) {
-    throw new BadRequestError('Stock quantity cannot be negative');
+    throw new BadRequestError("Stock quantity cannot be negative");
   }
 
   await prisma.product.update({
@@ -1419,12 +1434,12 @@ export const getInventoryLogs = async (productId: string) => {
   });
 
   if (!product) {
-    throw new NotFoundError('Product not found');
+    throw new NotFoundError("Product not found");
   }
 
   const logs = await prisma.inventoryLog.findMany({
     where: { productId },
-    orderBy: { createdAt: 'desc' },
+    orderBy: { createdAt: "desc" },
     take: 50,
   });
 
@@ -1446,7 +1461,7 @@ export const getFeaturedProducts = async (limit: number = 10) => {
       stockQuantity: { gt: 0 },
     },
     take: limit,
-    orderBy: { createdAt: 'desc' },
+    orderBy: { createdAt: "desc" },
     include: {
       categories: {
         include: {
@@ -1460,9 +1475,11 @@ export const getFeaturedProducts = async (limit: number = 10) => {
         },
       },
       images: {
-        orderBy: { displayOrder: 'asc' },
+        orderBy: { displayOrder: "asc" },
         take: 1,
       },
+      // Only to summarise the choices; the rows are not returned (spec 051 §7.6)
+      variants: activeVariantPrices,
       _count: {
         select: {
           variants: true,
@@ -1474,7 +1491,9 @@ export const getFeaturedProducts = async (limit: number = 10) => {
 
   // Attach calculated badges to all products
   const topSellerIds = await getTopSellerIds();
-  return products.map(product => attachBadgesToProduct(product, topSellerIds));
+  return products.map((product) =>
+    attachBadgesToProduct(withVariantOptions(product), topSellerIds),
+  );
 };
 
 /**
@@ -1487,7 +1506,7 @@ export const getNewArrivals = async (limit: number = 10) => {
       isActive: true,
     },
     take: limit,
-    orderBy: { createdAt: 'desc' },
+    orderBy: { createdAt: "desc" },
     include: {
       categories: {
         include: {
@@ -1501,9 +1520,11 @@ export const getNewArrivals = async (limit: number = 10) => {
         },
       },
       images: {
-        orderBy: { displayOrder: 'asc' },
+        orderBy: { displayOrder: "asc" },
         take: 1,
       },
+      // Only to summarise the choices; the rows are not returned (spec 051 §7.6)
+      variants: activeVariantPrices,
       _count: {
         select: {
           variants: true,
@@ -1515,7 +1536,9 @@ export const getNewArrivals = async (limit: number = 10) => {
 
   // Attach calculated badges to all products
   const topSellerIds = await getTopSellerIds();
-  return products.map(product => attachBadgesToProduct(product, topSellerIds));
+  return products.map((product) =>
+    attachBadgesToProduct(withVariantOptions(product), topSellerIds),
+  );
 };
 
 /**
@@ -1528,7 +1551,7 @@ export const getLocallyManufacturedProducts = async (limit: number = 10) => {
       isActive: true,
     },
     take: limit,
-    orderBy: { createdAt: 'desc' },
+    orderBy: { createdAt: "desc" },
     include: {
       categories: {
         include: {
@@ -1542,9 +1565,11 @@ export const getLocallyManufacturedProducts = async (limit: number = 10) => {
         },
       },
       images: {
-        orderBy: { displayOrder: 'asc' },
+        orderBy: { displayOrder: "asc" },
         take: 1,
       },
+      // Only to summarise the choices; the rows are not returned (spec 051 §7.6)
+      variants: activeVariantPrices,
       _count: {
         select: {
           variants: true,
@@ -1556,7 +1581,9 @@ export const getLocallyManufacturedProducts = async (limit: number = 10) => {
 
   // Attach calculated badges to all products
   const topSellerIds = await getTopSellerIds();
-  return products.map(product => attachBadgesToProduct(product, topSellerIds));
+  return products.map((product) =>
+    attachBadgesToProduct(withVariantOptions(product), topSellerIds),
+  );
 };
 
 /**
@@ -1566,7 +1593,7 @@ export const getProductsByCategory = async (
   categoryId: string,
   page: number = 1,
   limit: number = 20,
-  includeInactive = false
+  includeInactive = false,
 ) => {
   const skip = (page - 1) * limit;
 
@@ -1580,10 +1607,10 @@ export const getProductsByCategory = async (
   });
 
   if (!found || (!found.isActive && !includeInactive)) {
-    throw new NotFoundError('Category not found');
+    throw new NotFoundError("Category not found");
   }
 
-  const categoryIds = [found.id, ...found.children.map(child => child.id)];
+  const categoryIds = [found.id, ...found.children.map((child) => child.id)];
   // Keep the response category shape unchanged (children are internal to the filter)
   const category = { ...found, children: undefined };
 
@@ -1599,7 +1626,7 @@ export const getProductsByCategory = async (
       },
       skip,
       take: limit,
-      orderBy: { createdAt: 'desc' },
+      orderBy: { createdAt: "desc" },
       include: {
         categories: {
           include: {
@@ -1613,9 +1640,11 @@ export const getProductsByCategory = async (
           },
         },
         images: {
-          orderBy: { displayOrder: 'asc' },
+          orderBy: { displayOrder: "asc" },
           take: 1,
         },
+        // Only to summarise the choices; the rows are not returned (spec 051 §7.6)
+        variants: activeVariantPrices,
         _count: {
           select: {
             variants: true,
@@ -1638,7 +1667,9 @@ export const getProductsByCategory = async (
 
   // Attach calculated badges to all products
   const topSellerIds = await getTopSellerIds();
-  const productsWithBadges = products.map(product => attachBadgesToProduct(product, topSellerIds));
+  const productsWithBadges = products.map((product) =>
+    attachBadgesToProduct(withVariantOptions(product), topSellerIds),
+  );
 
   return {
     products: productsWithBadges,
@@ -1659,7 +1690,7 @@ export const getProductsByCategorySlug = async (
   categorySlug: string,
   page: number = 1,
   limit: number = 20,
-  includeInactive = false
+  includeInactive = false,
 ) => {
   const skip = (page - 1) * limit;
 
@@ -1673,10 +1704,10 @@ export const getProductsByCategorySlug = async (
   });
 
   if (!found || (!found.isActive && !includeInactive)) {
-    throw new NotFoundError('Category not found');
+    throw new NotFoundError("Category not found");
   }
 
-  const categoryIds = [found.id, ...found.children.map(child => child.id)];
+  const categoryIds = [found.id, ...found.children.map((child) => child.id)];
   // Keep the response category shape unchanged (children are internal to the filter)
   const category = { ...found, children: undefined };
 
@@ -1692,7 +1723,7 @@ export const getProductsByCategorySlug = async (
       },
       skip,
       take: limit,
-      orderBy: { createdAt: 'desc' },
+      orderBy: { createdAt: "desc" },
       include: {
         categories: {
           include: {
@@ -1706,9 +1737,11 @@ export const getProductsByCategorySlug = async (
           },
         },
         images: {
-          orderBy: { displayOrder: 'asc' },
+          orderBy: { displayOrder: "asc" },
           take: 1,
         },
+        // Only to summarise the choices; the rows are not returned (spec 051 §7.6)
+        variants: activeVariantPrices,
         _count: {
           select: {
             variants: true,
@@ -1731,7 +1764,9 @@ export const getProductsByCategorySlug = async (
 
   // Attach calculated badges to all products
   const topSellerIds = await getTopSellerIds();
-  const productsWithBadges = products.map(product => attachBadgesToProduct(product, topSellerIds));
+  const productsWithBadges = products.map((product) =>
+    attachBadgesToProduct(withVariantOptions(product), topSellerIds),
+  );
 
   return {
     products: productsWithBadges,

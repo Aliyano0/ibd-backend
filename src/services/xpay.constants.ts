@@ -5,14 +5,14 @@
  * no controller, component or service needs to hard-code a provider string.
  */
 
-import { Prisma } from '@prisma/client';
+import { Prisma } from "@prisma/client";
 
 type Decimal = Prisma.Decimal;
 
 // ── Currency & units ─────────────────────────────────────────────────────────
 
 /** The only currency we transact in; verified against the webhook (§7.5). */
-export const XPAY_CURRENCY = 'PKR';
+export const XPAY_CURRENCY = "PKR";
 
 // ── PaymentIntent method vocabulary ──────────────────────────────────────────
 
@@ -41,15 +41,15 @@ export const XPAY_CURRENCY = 'PKR';
  * A wallet payment is an intent of type **`bank`**. Which wallet then appears is the
  * element's decision (`paymentMethods: ['jazzcash']`), not the intent's.
  */
-export const XPAY_INTENT_METHOD_TYPES = ['card', 'bank', 'token'] as const;
+export const XPAY_INTENT_METHOD_TYPES = ["card", "bank", "token"] as const;
 export type XPayIntentMethodType = (typeof XPAY_INTENT_METHOD_TYPES)[number];
 
 /** The intent type that carries a wallet / bank-rail payment (JazzCash today). */
-export const XPAY_WALLET_INTENT_METHOD: XPayIntentMethodType = 'bank';
+export const XPAY_WALLET_INTENT_METHOD: XPayIntentMethodType = "bank";
 
 /** Narrowing guard — the single place the enum is checked. */
 export const isXPayIntentMethodType = (value: unknown): value is XPayIntentMethodType =>
-  typeof value === 'string' && (XPAY_INTENT_METHOD_TYPES as readonly string[]).includes(value);
+  typeof value === "string" && (XPAY_INTENT_METHOD_TYPES as readonly string[]).includes(value);
 
 // ── Payment methods (G3) ─────────────────────────────────────────────────────
 
@@ -59,7 +59,7 @@ export const isXPayIntentMethodType = (value: unknown): value is XPayIntentMetho
  * saved-token flows. Recording the mode here prevents a later "assume it is an
  * element" mistake that would silently break the checkout.
  */
-export type XPayIntegrationMode = 'embedded' | 'redirect' | 'server-to-server' | 'saved-token';
+export type XPayIntegrationMode = "embedded" | "redirect" | "server-to-server" | "saved-token";
 
 export interface XPayPaymentMethodConfig {
   /**
@@ -93,10 +93,10 @@ export interface XPayPaymentMethodConfig {
  */
 export const XPAY_METHODS: Record<string, XPayPaymentMethodConfig> = {
   card: {
-    apiValue: 'card',
-    sdkValue: 'card',
-    integrationMode: 'embedded',
-    label: 'Card',
+    apiValue: "card",
+    sdkValue: "card",
+    integrationMode: "embedded",
+    label: "Card",
     enabled: true,
   },
   jazzcash: {
@@ -106,9 +106,9 @@ export const XPAY_METHODS: Record<string, XPayPaymentMethodConfig> = {
     // in `scripts/_tmp-probe-xpay-methods.ts` shows `bank` accepted and every wallet
     // spelling rejected with `must be one of [card, bank, token]`.
     apiValue: XPAY_WALLET_INTENT_METHOD,
-    sdkValue: 'jazzcash',
-    integrationMode: 'embedded',
-    label: 'JazzCash',
+    sdkValue: "jazzcash",
+    integrationMode: "embedded",
+    label: "JazzCash",
     enabled: true,
   },
   easypaisa: {
@@ -116,44 +116,44 @@ export const XPAY_METHODS: Record<string, XPayPaymentMethodConfig> = {
     // confirmed yet. `null` keeps the guard honest — enable it only together with the value
     // the provider accepts.
     apiValue: null,
-    sdkValue: 'easypaisa',
-    integrationMode: 'embedded',
-    label: 'Easypaisa',
+    sdkValue: "easypaisa",
+    integrationMode: "embedded",
+    label: "Easypaisa",
     enabled: false,
   },
   googlepay: {
     apiValue: null,
-    sdkValue: 'googlepay',
-    integrationMode: 'embedded',
-    label: 'Google Pay',
+    sdkValue: "googlepay",
+    integrationMode: "embedded",
+    label: "Google Pay",
     enabled: false,
   },
   bnpl: {
     apiValue: null,
-    sdkValue: 'bnpl',
-    integrationMode: 'embedded',
-    label: 'Baadmay',
+    sdkValue: "bnpl",
+    integrationMode: "embedded",
+    label: "Baadmay",
     enabled: false,
   },
   raast_rtp: {
     apiValue: null,
-    sdkValue: 'rtp',
-    integrationMode: 'embedded',
-    label: 'Raast (request to pay)',
+    sdkValue: "rtp",
+    integrationMode: "embedded",
+    label: "Raast (request to pay)",
     enabled: false,
   },
   raast_dqr: {
     apiValue: null,
-    sdkValue: 'dqr',
-    integrationMode: 'embedded',
-    label: 'Raast (QR)',
+    sdkValue: "dqr",
+    integrationMode: "embedded",
+    label: "Raast (QR)",
     enabled: false,
   },
   jazzcash_bnpl: {
     apiValue: null,
-    sdkValue: 'jazzcash-bnpl',
-    integrationMode: 'server-to-server',
-    label: 'JazzCash BNPL',
+    sdkValue: "jazzcash-bnpl",
+    integrationMode: "server-to-server",
+    label: "JazzCash BNPL",
     enabled: false,
   },
 };
@@ -161,13 +161,12 @@ export const XPAY_METHODS: Record<string, XPayPaymentMethodConfig> = {
 /** Methods that may be offered in checkout today (embedded + enabled). */
 export const getXPayCheckoutMethods = (): XPayPaymentMethodConfig[] =>
   Object.values(XPAY_METHODS).filter(
-    (method) => method.enabled && method.integrationMode === 'embedded',
+    (method) => method.enabled && method.integrationMode === "embedded",
   );
 
 /** Look up a registry entry by the SDK value the UI sends. */
-export const getXPayMethodBySdkValue = (
-  sdkValue: string,
-): XPayPaymentMethodConfig | undefined => XPAY_METHODS[sdkValue];
+export const getXPayMethodBySdkValue = (sdkValue: string): XPayPaymentMethodConfig | undefined =>
+  XPAY_METHODS[sdkValue];
 
 // ── PaymentIntent statuses ───────────────────────────────────────────────────
 
@@ -179,10 +178,10 @@ export const getXPayMethodBySdkValue = (
  * Q17: if support publishes a wider enum, extend this list rather than guessing.
  */
 export const XPAY_PI_STATUS = {
-  REQUIRES_PAYMENT_METHOD: 'requires_payment_method',
-  REQUIRES_ACTION: 'requires_action',
-  REQUIRES_CAPTURE: 'requires_capture',
-  SUCCEEDED: 'succeeded',
+  REQUIRES_PAYMENT_METHOD: "requires_payment_method",
+  REQUIRES_ACTION: "requires_action",
+  REQUIRES_CAPTURE: "requires_capture",
+  SUCCEEDED: "succeeded",
 } as const;
 
 export type XPayPiStatus = (typeof XPAY_PI_STATUS)[keyof typeof XPAY_PI_STATUS];
@@ -199,7 +198,7 @@ export const XPAY_NON_TERMINAL_PI_STATUSES: readonly string[] = [
 ];
 
 export const isNonTerminalPiStatus = (status: string | null | undefined): boolean =>
-  typeof status === 'string' && XPAY_NON_TERMINAL_PI_STATUSES.includes(status);
+  typeof status === "string" && XPAY_NON_TERMINAL_PI_STATUSES.includes(status);
 
 export const isSucceededPiStatus = (status: string | null | undefined): boolean =>
   status === XPAY_PI_STATUS.SUCCEEDED;
@@ -207,20 +206,20 @@ export const isSucceededPiStatus = (status: string | null | undefined): boolean 
 // ── Webhook ──────────────────────────────────────────────────────────────────
 
 /** Case-sensitive, per the docs. There is exactly one payment event. */
-export const XPAY_WEBHOOK_EVENT_TYPE = 'PAYMENT_INTENT_NOTIFICATION';
-export const XPAY_WEBHOOK_SIGNATURE_HEADER = 'x-signature';
+export const XPAY_WEBHOOK_EVENT_TYPE = "PAYMENT_INTENT_NOTIFICATION";
+export const XPAY_WEBHOOK_SIGNATURE_HEADER = "x-signature";
 
 /** Our correlation keys, sent in the PaymentIntent `metadata` (§2.3). */
 export const XPAY_METADATA_KEYS = {
-  ORDER_REFERENCE: 'order_reference',
-  ORDER_ID: 'order_id',
-  ATTEMPT: 'attempt',
+  ORDER_REFERENCE: "order_reference",
+  ORDER_ID: "order_id",
+  ATTEMPT: "attempt",
 } as const;
 
 // ── API paths ────────────────────────────────────────────────────────────────
 
 export const XPAY_API_PATHS = {
-  CREATE_INTENT: '/public/v1/payment/intent',
+  CREATE_INTENT: "/public/v1/payment/intent",
   RETRIEVE_INTENT: (paymentIntentId: string): string =>
     `/public/v1/payment/intent/details/${paymentIntentId}`,
 } as const;

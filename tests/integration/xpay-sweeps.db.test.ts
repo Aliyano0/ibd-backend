@@ -26,16 +26,20 @@
  * candidate — a shared database must never lose real orders to this suite.
  */
 
-import { jest } from '@jest/globals';
-import DatabaseClient, { prisma } from '@config/database.js';
-import { XPAY_CONFIG } from '@config/xpay.js';
-import { XPAY_PI_STATUS } from '@services/xpay.constants.js';
+import { jest } from "@jest/globals";
+import DatabaseClient, { prisma } from "@config/database.js";
+import { XPAY_CONFIG } from "@config/xpay.js";
+import { XPAY_PI_STATUS } from "@services/xpay.constants.js";
 import {
   replayUnprocessedNotifications,
   sweepAbandonedOrders,
-} from '@jobs/xpay-reconciliation.job.js';
-import { announceSkippedDbSuite, dbTestsAvailable, describeDb } from '../helpers/db-availability.js';
-import { generateDisplayNumber } from '@utils/order-number.js';
+} from "@jobs/xpay-reconciliation.job.js";
+import {
+  announceSkippedDbSuite,
+  dbTestsAvailable,
+  describeDb,
+} from "../helpers/db-availability.js";
+import { generateDisplayNumber } from "@utils/order-number.js";
 
 // Spec 041 §10 (gaps G-1 + G-2): the abandoned-order transition now also triggers the
 // customer notification, detached.
@@ -46,7 +50,7 @@ import { generateDisplayNumber } from '@utils/order-number.js';
 // forced onto its credential-less local path), not a module mock.
 
 jest.setTimeout(120_000);
-announceSkippedDbSuite('xpay-sweeps.db');
+announceSkippedDbSuite("xpay-sweeps.db");
 
 const RUN = `xpaydb${Date.now()}sweep`;
 const PRODUCT_SLUG = `${RUN}-widget`;
@@ -56,17 +60,17 @@ const EVENT_PREFIX = `${RUN}:`;
 /** Comfortably past `XPAY_ORDER_ABANDON_HOURS` (default 6). */
 const abandonedAt = () => new Date(Date.now() - (XPAY_CONFIG.orderAbandonHours + 1) * 3_600_000);
 
-let productId = '';
+let productId = "";
 let counter = 0;
 
 const address = {
-  fullName: 'DB Sweep Buyer',
-  phoneNumber: '+923001119999',
-  addressLine1: '2 Test Road',
-  city: 'Lahore',
-  state: 'Punjab',
-  postalCode: '54000',
-  country: 'Pakistan',
+  fullName: "DB Sweep Buyer",
+  phoneNumber: "+923001119999",
+  addressLine1: "2 Test Road",
+  city: "Lahore",
+  state: "Punjab",
+  postalCode: "54000",
+  country: "Pakistan",
 };
 
 interface SweepFixture {
@@ -78,16 +82,16 @@ interface SweepFixture {
 const createAbandonedOrder = async (options: {
   quantity?: number;
   orderCreatedAt?: Date;
-  paymentStatus?: 'PENDING' | 'PAID';
-  orderPaymentStatus?: 'PENDING' | 'PAID';
+  paymentStatus?: "PENDING" | "PAID";
+  orderPaymentStatus?: "PENDING" | "PAID";
   attempt?: { piStatus: string; createdAt: Date } | null;
 }): Promise<SweepFixture> => {
   const {
     quantity = 1,
     orderCreatedAt = abandonedAt(),
-    paymentStatus = 'PENDING',
-    orderPaymentStatus = 'PENDING',
-    attempt = { piStatus: 'failed', createdAt: abandonedAt() },
+    paymentStatus = "PENDING",
+    orderPaymentStatus = "PENDING",
+    attempt = { piStatus: "failed", createdAt: abandonedAt() },
   } = options;
 
   counter += 1;
@@ -96,27 +100,27 @@ const createAbandonedOrder = async (options: {
     data: {
       displayNumber: generateDisplayNumber(),
       orderNumber: `${ORDER_PREFIX}${counter}`,
-      status: 'PENDING',
+      status: "PENDING",
       paymentStatus: orderPaymentStatus,
-      paymentMethod: 'XPAY_ONLINE',
-      subtotal: '1649.00',
-      shippingCost: '0',
-      taxAmount: '0',
-      total: '1649.00',
+      paymentMethod: "XPAY_ONLINE",
+      subtotal: "1649.00",
+      shippingCost: "0",
+      taxAmount: "0",
+      total: "1649.00",
       billingAddress: address,
       shippingAddress: address,
       guestEmail: `${RUN}@example.test`,
-      guestPhone: '+923001119999',
+      guestPhone: "+923001119999",
       createdAt: orderCreatedAt,
       items: {
         create: [
           {
             productId,
-            productName: 'XPay DB Sweep Widget',
+            productName: "XPay DB Sweep Widget",
             sku: `${RUN}-SKU`,
             quantity,
-            unitPrice: '1649.00',
-            totalPrice: '1649.00',
+            unitPrice: "1649.00",
+            totalPrice: "1649.00",
           },
         ],
       },
@@ -126,12 +130,12 @@ const createAbandonedOrder = async (options: {
   const payment = await prisma.payment.create({
     data: {
       orderId: order.id,
-      paymentMethod: 'XPAY_ONLINE',
+      paymentMethod: "XPAY_ONLINE",
       paymentStatus,
-      amount: '1649.00',
+      amount: "1649.00",
       xpayPaymentIntentId: `xpay_pi_${RUN}_${counter}`,
-      xpayPiStatus: attempt?.piStatus ?? 'failed',
-      xpayPaymentMethod: 'card',
+      xpayPiStatus: attempt?.piStatus ?? "failed",
+      xpayPaymentMethod: "card",
       xpayAmountSent: 1649,
       xpayAttemptCount: 1,
     },
@@ -143,7 +147,7 @@ const createAbandonedOrder = async (options: {
         orderId: order.id,
         paymentId: payment.id,
         xpayPaymentIntentId: `xpay_pi_${RUN}_${counter}`,
-        paymentMethod: 'card',
+        paymentMethod: "card",
         amountSent: 1649,
         currency: XPAY_CONFIG.currency,
         piStatus: attempt.piStatus,
@@ -168,9 +172,9 @@ const stockOf = async () =>
 const assertOnlyTestOrdersAreCandidates = async (): Promise<void> => {
   const candidates = await prisma.order.findMany({
     where: {
-      paymentMethod: 'XPAY_ONLINE',
-      paymentStatus: 'PENDING',
-      status: 'PENDING',
+      paymentMethod: "XPAY_ONLINE",
+      paymentStatus: "PENDING",
+      status: "PENDING",
       createdAt: { lt: abandonedAt() },
     },
     select: { orderNumber: true },
@@ -180,7 +184,7 @@ const assertOnlyTestOrdersAreCandidates = async (): Promise<void> => {
   if (foreign.length > 0) {
     throw new Error(
       `Refusing to run the abandoned-order sweep: ${foreign.length} non-test candidate(s) present ` +
-        `(${foreign.map((order) => order.orderNumber).join(', ')}). A shared database must not lose real orders.`,
+        `(${foreign.map((order) => order.orderNumber).join(", ")}). A shared database must not lose real orders.`,
     );
   }
 };
@@ -191,12 +195,12 @@ beforeAll(async () => {
 
   const product = await prisma.product.create({
     data: {
-      name: 'XPay DB Sweep Widget',
+      name: "XPay DB Sweep Widget",
       slug: PRODUCT_SLUG,
       sku: `${RUN}-SKU`,
-      price: '1649.00',
+      price: "1649.00",
       stockQuantity: 100,
-      description: 'Fixture for the DB-backed XPay sweep suite',
+      description: "Fixture for the DB-backed XPay sweep suite",
       isActive: true,
     },
   });
@@ -237,8 +241,8 @@ afterAll(async () => {
   await DatabaseClient.disconnect();
 }, 120_000);
 
-describeDb('sweepAbandonedOrders on real rows (spec 041 §8.3, §9.2)', () => {
-  it('cancels an abandoned order, releases its stock exactly once, and fails the payment', async () => {
+describeDb("sweepAbandonedOrders on real rows (spec 041 §8.3, §9.2)", () => {
+  it("cancels an abandoned order, releases its stock exactly once, and fails the payment", async () => {
     const fixture = await createAbandonedOrder({ quantity: 2 });
     await assertOnlyTestOrdersAreCandidates();
     const stockBefore = await stockOf();
@@ -246,14 +250,14 @@ describeDb('sweepAbandonedOrders on real rows (spec 041 §8.3, §9.2)', () => {
     await sweepAbandonedOrders();
 
     const order = await readOrder(fixture.orderId);
-    expect(order.status).toBe('CANCELLED');
-    expect(order.paymentStatus).toBe('FAILED');
+    expect(order.status).toBe("CANCELLED");
+    expect(order.paymentStatus).toBe("FAILED");
     expect(order.cancelledAt).not.toBeNull();
-    expect(order.cancelReason).toBe('Payment not completed');
+    expect(order.cancelReason).toBe("Payment not completed");
 
     const payment = await readPayment(fixture.paymentId);
-    expect(payment.paymentStatus).toBe('FAILED');
-    expect(payment.xpayFailureCode).toBe('ABANDONED');
+    expect(payment.paymentStatus).toBe("FAILED");
+    expect(payment.xpayFailureCode).toBe("ABANDONED");
     // The in-flight lock is cleared, so the customer could retry if they came back.
     expect(payment.xpayIntentLockedAt).toBeNull();
 
@@ -264,27 +268,27 @@ describeDb('sweepAbandonedOrders on real rows (spec 041 §8.3, §9.2)', () => {
     // invariant that makes an hourly sweep safe to deploy.
     await sweepAbandonedOrders();
     expect(await stockOf()).toBe(stockBefore + 2);
-    expect((await readOrder(fixture.orderId)).status).toBe('CANCELLED');
+    expect((await readOrder(fixture.orderId)).status).toBe("CANCELLED");
   });
 
-  it('leaves an order alone while an attempt is still inside the grace window', async () => {
+  it("leaves an order alone while an attempt is still inside the grace window", async () => {
     const fixture = await createAbandonedOrder({
-      attempt: { piStatus: 'requires_payment_method', createdAt: new Date() },
+      attempt: { piStatus: "requires_payment_method", createdAt: new Date() },
     });
     const stockBefore = await stockOf();
 
     await sweepAbandonedOrders();
 
     // The customer may still be on the payment page: no cancel, no restock.
-    expect((await readOrder(fixture.orderId)).status).toBe('PENDING');
-    expect((await readPayment(fixture.paymentId)).paymentStatus).toBe('PENDING');
+    expect((await readOrder(fixture.orderId)).status).toBe("PENDING");
+    expect((await readPayment(fixture.paymentId)).paymentStatus).toBe("PENDING");
     expect(await stockOf()).toBe(stockBefore);
   });
 
-  it('never selects an order whose money already arrived (A2)', async () => {
+  it("never selects an order whose money already arrived (A2)", async () => {
     const fixture = await createAbandonedOrder({
-      paymentStatus: 'PAID',
-      orderPaymentStatus: 'PAID',
+      paymentStatus: "PAID",
+      orderPaymentStatus: "PAID",
     });
     const stockBefore = await stockOf();
 
@@ -292,12 +296,12 @@ describeDb('sweepAbandonedOrders on real rows (spec 041 §8.3, §9.2)', () => {
 
     // The sweep's candidate query is PENDING-only, so a paid order cannot be reached
     // and its stock can never be released behind a fulfilled order.
-    expect((await readOrder(fixture.orderId)).paymentStatus).toBe('PAID');
-    expect((await readPayment(fixture.paymentId)).paymentStatus).toBe('PAID');
+    expect((await readOrder(fixture.orderId)).paymentStatus).toBe("PAID");
+    expect((await readPayment(fixture.paymentId)).paymentStatus).toBe("PAID");
     expect(await stockOf()).toBe(stockBefore);
   });
 
-  it('fulfils a stranded success instead of cancelling it, and releases no stock (§9.2)', async () => {
+  it("fulfils a stranded success instead of cancelling it, and releases no stock (§9.2)", async () => {
     // The shape that used to lose money: the provider says `succeeded` (recorded on the attempt
     // by a webhook or a retrieve) while the Payment is still PENDING because fulfilment never
     // completed — an unreachable webhook URL, a lost notification, a deploy mid-write. That looked
@@ -311,12 +315,12 @@ describeDb('sweepAbandonedOrders on real rows (spec 041 §8.3, §9.2)', () => {
     await sweepAbandonedOrders();
 
     const order = await readOrder(fixture.orderId);
-    expect(order.status).toBe('CONFIRMED');
-    expect(order.paymentStatus).toBe('PAID');
+    expect(order.status).toBe("CONFIRMED");
+    expect(order.paymentStatus).toBe("PAID");
     expect(order.cancelledAt).toBeNull();
 
     const payment = await readPayment(fixture.paymentId);
-    expect(payment.paymentStatus).toBe('PAID');
+    expect(payment.paymentStatus).toBe("PAID");
     expect(payment.paidAt).not.toBeNull();
     // No failure was recorded: this order was never abandoned, it was mislaid.
     expect(payment.xpayFailureCode).toBeNull();
@@ -329,33 +333,33 @@ describeDb('sweepAbandonedOrders on real rows (spec 041 §8.3, §9.2)', () => {
     await sweepAbandonedOrders();
     expect(await stockOf()).toBe(stockBefore);
     const afterSecondCycle = await readOrder(fixture.orderId);
-    expect(afterSecondCycle.status).toBe('CONFIRMED');
+    expect(afterSecondCycle.status).toBe("CONFIRMED");
     expect((await readPayment(fixture.paymentId)).paidAt?.getTime()).toBe(
       payment.paidAt?.getTime(),
     );
   });
 });
 
-describeDb('replayUnprocessedNotifications on real rows (spec 041 §8.3, §4.4)', () => {
+describeDb("replayUnprocessedNotifications on real rows (spec 041 §8.3, §4.4)", () => {
   const unknownEvent = (eventKey: string) => ({
     eventKey,
-    provider: 'XPAY',
-    eventType: 'PAYMENT_INTENT_NOTIFICATION',
-    mode: 'test',
+    provider: "XPAY",
+    eventType: "PAYMENT_INTENT_NOTIFICATION",
+    mode: "test",
     xpayPaymentIntentId: `${eventKey}-pi`,
     payload: {
-      type: 'PAYMENT_INTENT_NOTIFICATION',
+      type: "PAYMENT_INTENT_NOTIFICATION",
       payment_intent_id: `${eventKey}-pi`,
-      status: 'succeeded',
+      status: "succeeded",
       amount: 1649,
       currency: XPAY_CONFIG.currency,
-      mode: 'test',
+      mode: "test",
     },
     receivedAt: new Date(Date.now() - 20 * 60_000),
     processedAt: null,
   });
 
-  it('replays an accepted-but-unapplied event and marks it processed', async () => {
+  it("replays an accepted-but-unapplied event and marks it processed", async () => {
     const row = await prisma.processedWebhookEvent.create({
       data: { ...unknownEvent(`${EVENT_PREFIX}replay`), attempts: 0 },
     });
@@ -369,14 +373,14 @@ describeDb('replayUnprocessedNotifications on real rows (spec 041 §8.3, §4.4)'
     expect(after.lastAttemptAt).not.toBeNull();
   });
 
-  it('does not touch an event that has already been dead-lettered', async () => {
+  it("does not touch an event that has already been dead-lettered", async () => {
     // attempts is at the cap: this is the record that may represent a paid order we
     // never fulfilled. It stays unprocessed and enumerated for a human.
     const row = await prisma.processedWebhookEvent.create({
       data: {
         ...unknownEvent(`${EVENT_PREFIX}dead`),
         attempts: XPAY_CONFIG.webhookMaxAttempts,
-        lastError: 'previous failure',
+        lastError: "previous failure",
       },
     });
 
@@ -385,6 +389,6 @@ describeDb('replayUnprocessedNotifications on real rows (spec 041 §8.3, §4.4)'
     const after = await prisma.processedWebhookEvent.findUniqueOrThrow({ where: { id: row.id } });
     expect(after.processedAt).toBeNull();
     expect(after.attempts).toBe(XPAY_CONFIG.webhookMaxAttempts);
-    expect(after.lastError).toBe('previous failure');
+    expect(after.lastError).toBe("previous failure");
   });
 });

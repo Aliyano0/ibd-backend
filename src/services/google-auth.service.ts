@@ -1,10 +1,10 @@
-import { google } from 'googleapis';
-import { prisma } from '@config/database.js';
-import { generateTokenPair } from '@config/jwt.js';
-import { InternalServerError, BadRequestError, ForbiddenError } from '@utils/errors.js';
-import type { User, Prisma } from '@prisma/client';
-import type { AuthUser } from '@/src/types/express.js';
-import type { GoogleAuthOptions } from '../types/common.js';
+import { google } from "googleapis";
+import { prisma } from "@config/database.js";
+import { generateTokenPair } from "@config/jwt.js";
+import { InternalServerError, BadRequestError, ForbiddenError } from "@utils/errors.js";
+import type { User, Prisma } from "@prisma/client";
+import type { AuthUser } from "@/src/types/express.js";
+import type { GoogleAuthOptions } from "../types/common.js";
 
 // Initialize OAuth2 client
 const getOAuth2Client = () => {
@@ -14,7 +14,7 @@ const getOAuth2Client = () => {
 
   if (!clientId || !clientSecret || !callbackUrl) {
     throw new InternalServerError(
-      'Google OAuth is not configured. Please set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and GOOGLE_CALLBACK_URL'
+      "Google OAuth is not configured. Please set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and GOOGLE_CALLBACK_URL",
     );
   }
 
@@ -31,16 +31,16 @@ export const getAuthorizationUrl = (returnTo?: string): string => {
 
   // State parameter to remember where user came from
   const authUrlOptions: GoogleAuthOptions = {
-    access_type: 'offline',
+    access_type: "offline",
     scope: [
-      'https://www.googleapis.com/auth/userinfo.email',
-      'https://www.googleapis.com/auth/userinfo.profile',
+      "https://www.googleapis.com/auth/userinfo.email",
+      "https://www.googleapis.com/auth/userinfo.profile",
     ],
   };
 
   // Add state only if returnTo is provided
   if (returnTo) {
-    authUrlOptions.state = Buffer.from(returnTo).toString('base64');
+    authUrlOptions.state = Buffer.from(returnTo).toString("base64");
   }
 
   const authUrl = oauth2Client.generateAuthUrl(authUrlOptions);
@@ -56,9 +56,9 @@ export const getAuthorizationUrl = (returnTo?: string): string => {
  */
 export const handleGoogleCallback = async (
   code: string,
-  state?: string
+  state?: string,
 ): Promise<{
-  user: Omit<User, 'password'>;
+  user: Omit<User, "password">;
   accessToken: string;
   refreshToken: string;
   returnTo: string;
@@ -70,15 +70,15 @@ export const handleGoogleCallback = async (
   oauth2Client.setCredentials(tokens);
 
   // Fetch user profile from Google
-  const oauth2 = google.oauth2({ version: 'v2', auth: oauth2Client });
+  const oauth2 = google.oauth2({ version: "v2", auth: oauth2Client });
   const { data: googleProfile } = await oauth2.userinfo.get();
 
   if (!googleProfile.email) {
-    throw new BadRequestError('Failed to retrieve email from Google');
+    throw new BadRequestError("Failed to retrieve email from Google");
   }
 
   if (!googleProfile.id) {
-    throw new BadRequestError('Failed to retrieve user ID from Google');
+    throw new BadRequestError("Failed to retrieve user ID from Google");
   }
 
   // Find or create user
@@ -104,9 +104,9 @@ export const handleGoogleCallback = async (
     const newUserData: Prisma.UserCreateInput = {
       email: googleProfile.email,
       googleId: googleProfile.id,
-      fullName: (googleProfile.name || googleProfile.email.split('@')[0]) as string,
+      fullName: (googleProfile.name || googleProfile.email.split("@")[0]) as string,
       emailVerified: true, // Auto-verify email for Google users
-      role: 'USER',
+      role: "USER",
       isActive: true,
     };
 
@@ -121,7 +121,7 @@ export const handleGoogleCallback = async (
   }
 
   if (!user.isActive) {
-    throw new ForbiddenError('Your account has been deactivated. Please contact support.');
+    throw new ForbiddenError("Your account has been deactivated. Please contact support.");
   }
 
   // Generate JWT tokens
@@ -144,7 +144,7 @@ export const handleGoogleCallback = async (
   });
 
   // Decode returnTo URL from state
-  const returnTo = state ? Buffer.from(state, 'base64').toString('utf-8') : '/';
+  const returnTo = state ? Buffer.from(state, "base64").toString("utf-8") : "/";
 
   // Remove password from response
   const { password: _, ...userWithoutPassword } = user;

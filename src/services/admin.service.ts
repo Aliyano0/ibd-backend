@@ -1,5 +1,5 @@
-import { prisma } from '@config/database.js';
-import type { Prisma } from '@prisma/client';
+import { prisma } from "@config/database.js";
+import type { Prisma } from "@prisma/client";
 import type {
   DashboardStatsQuery,
   ReportsQuery,
@@ -7,9 +7,8 @@ import type {
   UpdateUserRoleData,
   UpdateUserStatusData,
   LowStockQuery,
-} from '@validators/admin.validator.js';
-import { NotFoundError, ForbiddenError } from '@utils/errors.js';
-import type { UserRole } from '@prisma/client';
+} from "@validators/admin.validator.js";
+import { NotFoundError, ForbiddenError } from "@utils/errors.js";
 
 /**
  * Get dashboard statistics
@@ -20,22 +19,22 @@ export const getDashboardStats = async (query: DashboardStatsQuery) => {
   // Calculate date range based on period
   const now = new Date();
   let dateFrom: Date;
-  let dateTo: Date = endDate || now;
+  const dateTo: Date = endDate || now;
 
   if (startDate) {
     dateFrom = startDate;
   } else {
     switch (period) {
-      case 'daily':
+      case "daily":
         dateFrom = new Date(now.getFullYear(), now.getMonth(), now.getDate());
         break;
-      case 'weekly':
+      case "weekly":
         dateFrom = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
         break;
-      case 'monthly':
+      case "monthly":
         dateFrom = new Date(now.getFullYear(), now.getMonth(), 1);
         break;
-      case 'yearly':
+      case "yearly":
         dateFrom = new Date(now.getFullYear(), 0, 1);
         break;
       default:
@@ -56,7 +55,7 @@ export const getDashboardStats = async (query: DashboardStatsQuery) => {
   // Get pending orders count
   const pendingOrders = await prisma.order.count({
     where: {
-      status: 'PENDING',
+      status: "PENDING",
       createdAt: {
         gte: dateFrom,
         lte: dateTo,
@@ -67,7 +66,7 @@ export const getDashboardStats = async (query: DashboardStatsQuery) => {
   // Get confirmed orders count
   const confirmedOrders = await prisma.order.count({
     where: {
-      status: 'CONFIRMED',
+      status: "CONFIRMED",
       createdAt: {
         gte: dateFrom,
         lte: dateTo,
@@ -78,7 +77,7 @@ export const getDashboardStats = async (query: DashboardStatsQuery) => {
   // Get processing orders count
   const processingOrders = await prisma.order.count({
     where: {
-      status: 'PROCESSING',
+      status: "PROCESSING",
       createdAt: {
         gte: dateFrom,
         lte: dateTo,
@@ -89,7 +88,7 @@ export const getDashboardStats = async (query: DashboardStatsQuery) => {
   // Get shipped orders count
   const shippedOrders = await prisma.order.count({
     where: {
-      status: 'SHIPPED',
+      status: "SHIPPED",
       createdAt: {
         gte: dateFrom,
         lte: dateTo,
@@ -100,7 +99,7 @@ export const getDashboardStats = async (query: DashboardStatsQuery) => {
   // Get delivered orders count
   const deliveredOrders = await prisma.order.count({
     where: {
-      status: 'DELIVERED',
+      status: "DELIVERED",
       createdAt: {
         gte: dateFrom,
         lte: dateTo,
@@ -111,7 +110,7 @@ export const getDashboardStats = async (query: DashboardStatsQuery) => {
   // Get cancelled orders count
   const cancelledOrders = await prisma.order.count({
     where: {
-      status: 'CANCELLED',
+      status: "CANCELLED",
       createdAt: {
         gte: dateFrom,
         lte: dateTo,
@@ -123,7 +122,7 @@ export const getDashboardStats = async (query: DashboardStatsQuery) => {
   const revenueResult = await prisma.order.aggregate({
     where: {
       status: {
-        in: ['DELIVERED', 'PROCESSING', 'SHIPPED', 'CONFIRMED'],
+        in: ["DELIVERED", "PROCESSING", "SHIPPED", "CONFIRMED"],
       },
       createdAt: {
         gte: dateFrom,
@@ -141,7 +140,7 @@ export const getDashboardStats = async (query: DashboardStatsQuery) => {
   const recentOrders = await prisma.order.findMany({
     take: 10,
     orderBy: {
-      createdAt: 'desc',
+      createdAt: "desc",
     },
     include: {
       user: {
@@ -166,7 +165,7 @@ export const getDashboardStats = async (query: DashboardStatsQuery) => {
 
   // Get top-selling products
   const topProducts = await prisma.orderItem.groupBy({
-    by: ['productId'],
+    by: ["productId"],
     _sum: {
       quantity: true,
     },
@@ -175,14 +174,14 @@ export const getDashboardStats = async (query: DashboardStatsQuery) => {
     },
     orderBy: {
       _sum: {
-        quantity: 'desc',
+        quantity: "desc",
       },
     },
     take: 10,
     where: {
       order: {
         status: {
-          in: ['DELIVERED', 'PROCESSING', 'SHIPPED', 'CONFIRMED'],
+          in: ["DELIVERED", "PROCESSING", "SHIPPED", "CONFIRMED"],
         },
         createdAt: {
           gte: dateFrom,
@@ -230,20 +229,20 @@ export const getDashboardStats = async (query: DashboardStatsQuery) => {
   });
 
   const lowStockCount = lowStockProducts.filter(
-    (p) => p.stockQuantity <= p.lowStockThreshold
+    (p) => p.stockQuantity <= p.lowStockThreshold,
   ).length;
 
   // Get total customers
   const totalCustomers = await prisma.user.count({
     where: {
-      role: 'USER',
+      role: "USER",
     },
   });
 
   // Get new customers in period
   const newCustomers = await prisma.user.count({
     where: {
-      role: 'USER',
+      role: "USER",
       createdAt: {
         gte: dateFrom,
         lte: dateTo,
@@ -268,7 +267,7 @@ export const getDashboardStats = async (query: DashboardStatsQuery) => {
     },
     revenue: {
       total: Number(totalRevenue),
-      currency: 'PKR',
+      currency: "PKR",
     },
     customers: {
       total: totalCustomers,
@@ -309,12 +308,12 @@ export const getLowStockProducts = async (query: LowStockQuery) => {
       images: {
         take: 1,
         orderBy: {
-          displayOrder: 'asc',
+          displayOrder: "asc",
         },
       },
     },
     orderBy: {
-      stockQuantity: 'asc',
+      stockQuantity: "asc",
     },
   });
 
@@ -343,7 +342,7 @@ export const getLowStockProducts = async (query: LowStockQuery) => {
 export const getUsers = async (query: UserListQuery) => {
   const page = Number(query.page) || 1;
   const limit = Number(query.limit) || 20;
-  const { search, role, isActive, sortBy = 'createdAt', sortOrder = 'desc' } = query;
+  const { search, role, isActive, sortBy = "createdAt", sortOrder = "desc" } = query;
   const skip = (page - 1) * limit;
 
   // Build where clause
@@ -351,9 +350,9 @@ export const getUsers = async (query: UserListQuery) => {
 
   if (search) {
     where.OR = [
-      { fullName: { contains: search, mode: 'insensitive' } },
-      { email: { contains: search, mode: 'insensitive' } },
-      { phoneNumber: { contains: search, mode: 'insensitive' } },
+      { fullName: { contains: search, mode: "insensitive" } },
+      { email: { contains: search, mode: "insensitive" } },
+      { phoneNumber: { contains: search, mode: "insensitive" } },
     ];
   }
 
@@ -415,17 +414,17 @@ export const updateUserRole = async (userId: string, data: UpdateUserRoleData) =
   });
 
   if (!user) {
-    throw new NotFoundError('User not found');
+    throw new NotFoundError("User not found");
   }
 
   // Never leave the shop without an active admin: demoting the last one would lock everyone out of Users,
   // Features and Shipping with no way back except the database (spec 048).
-  if (user.role === 'ADMIN' && data.role !== 'ADMIN') {
+  if (user.role === "ADMIN" && data.role !== "ADMIN") {
     const otherActiveAdmins = await prisma.user.count({
-      where: { role: 'ADMIN', isActive: true, id: { not: userId } },
+      where: { role: "ADMIN", isActive: true, id: { not: userId } },
     });
     if (otherActiveAdmins < 1) {
-      throw new ForbiddenError('Cannot change the role of the last active admin');
+      throw new ForbiddenError("Cannot change the role of the last active admin");
     }
   }
 
@@ -433,7 +432,7 @@ export const updateUserRole = async (userId: string, data: UpdateUserRoleData) =
   const updatedUser = await prisma.user.update({
     where: { id: userId },
     data: {
-      role: data.role as UserRole,
+      role: data.role,
     },
     select: {
       id: true,
@@ -459,20 +458,20 @@ export const updateUserStatus = async (userId: string, data: UpdateUserStatusDat
   });
 
   if (!user) {
-    throw new NotFoundError('User not found');
+    throw new NotFoundError("User not found");
   }
 
   // Prevent deactivating the last admin
-  if (!data.isActive && user.role === 'ADMIN') {
+  if (!data.isActive && user.role === "ADMIN") {
     const adminCount = await prisma.user.count({
       where: {
-        role: 'ADMIN',
+        role: "ADMIN",
         isActive: true,
       },
     });
 
     if (adminCount <= 1) {
-      throw new ForbiddenError('Cannot deactivate the last active admin user');
+      throw new ForbiddenError("Cannot deactivate the last active admin user");
     }
   }
 
@@ -505,19 +504,19 @@ export const generateSalesReport = async (query: ReportsQuery) => {
   // Calculate date range
   const now = new Date();
   let dateFrom: Date;
-  let dateTo: Date = endDate || now;
+  const dateTo: Date = endDate || now;
 
   if (startDate) {
     dateFrom = startDate;
   } else {
     switch (period) {
-      case 'daily':
+      case "daily":
         dateFrom = new Date(now.getFullYear(), now.getMonth(), now.getDate());
         break;
-      case 'weekly':
+      case "weekly":
         dateFrom = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
         break;
-      case 'monthly':
+      case "monthly":
         dateFrom = new Date(now.getFullYear(), now.getMonth(), 1);
         break;
       default:
@@ -554,7 +553,7 @@ export const generateSalesReport = async (query: ReportsQuery) => {
       },
     },
     orderBy: {
-      createdAt: 'desc',
+      createdAt: "desc",
     },
   });
 
@@ -564,16 +563,22 @@ export const generateSalesReport = async (query: ReportsQuery) => {
   const averageOrderValue = totalOrders > 0 ? totalRevenue / totalOrders : 0;
 
   // Group by status
-  const ordersByStatus = orders.reduce((acc, order) => {
-    acc[order.status] = (acc[order.status] || 0) + 1;
-    return acc;
-  }, {} as Record<string, number>);
+  const ordersByStatus = orders.reduce(
+    (acc, order) => {
+      acc[order.status] = (acc[order.status] || 0) + 1;
+      return acc;
+    },
+    {} as Record<string, number>,
+  );
 
   // Group by payment method
-  const ordersByPaymentMethod = orders.reduce((acc, order) => {
-    acc[order.paymentMethod] = (acc[order.paymentMethod] || 0) + 1;
-    return acc;
-  }, {} as Record<string, number>);
+  const ordersByPaymentMethod = orders.reduce(
+    (acc, order) => {
+      acc[order.paymentMethod] = (acc[order.paymentMethod] || 0) + 1;
+      return acc;
+    },
+    {} as Record<string, number>,
+  );
 
   return {
     period,
@@ -624,7 +629,7 @@ export const generateInventoryReport = async () => {
       },
     },
     orderBy: {
-      name: 'asc',
+      name: "asc",
     },
   });
 
@@ -632,10 +637,10 @@ export const generateInventoryReport = async () => {
   const totalProducts = products.length;
   const totalStockValue = products.reduce(
     (sum, product) => sum + Number(product.price) * product.stockQuantity,
-    0
+    0,
   );
   const lowStockProducts = products.filter(
-    (product) => product.stockQuantity <= product.lowStockThreshold
+    (product) => product.stockQuantity <= product.lowStockThreshold,
   ).length;
   const outOfStockProducts = products.filter((product) => product.stockQuantity === 0).length;
 
@@ -650,19 +655,20 @@ export const generateInventoryReport = async () => {
       id: product.id,
       name: product.name,
       sku: product.sku,
-      category: product.categories && product.categories.length > 0
-        ? product.categories.map(pc => pc.category.name).join(', ')
-        : 'Uncategorized',
+      category:
+        product.categories && product.categories.length > 0
+          ? product.categories.map((pc) => pc.category.name).join(", ")
+          : "Uncategorized",
       price: Number(product.price),
       stockQuantity: product.stockQuantity,
       lowStockThreshold: product.lowStockThreshold,
       stockValue: Number(product.price) * product.stockQuantity,
       status:
         product.stockQuantity === 0
-          ? 'OUT_OF_STOCK'
+          ? "OUT_OF_STOCK"
           : product.stockQuantity <= product.lowStockThreshold
-          ? 'LOW_STOCK'
-          : 'IN_STOCK',
+            ? "LOW_STOCK"
+            : "IN_STOCK",
     })),
   };
 };
@@ -676,19 +682,19 @@ export const generateCustomerReport = async (query: ReportsQuery) => {
   // Calculate date range
   const now = new Date();
   let dateFrom: Date;
-  let dateTo: Date = endDate || now;
+  const dateTo: Date = endDate || now;
 
   if (startDate) {
     dateFrom = startDate;
   } else {
     switch (period) {
-      case 'daily':
+      case "daily":
         dateFrom = new Date(now.getFullYear(), now.getMonth(), now.getDate());
         break;
-      case 'weekly':
+      case "weekly":
         dateFrom = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
         break;
-      case 'monthly':
+      case "monthly":
         dateFrom = new Date(now.getFullYear(), now.getMonth(), 1);
         break;
       default:
@@ -699,7 +705,7 @@ export const generateCustomerReport = async (query: ReportsQuery) => {
   // Get all customers with their order stats
   const customers = await prisma.user.findMany({
     where: {
-      role: 'USER',
+      role: "USER",
     },
     include: {
       orders: {
@@ -718,7 +724,7 @@ export const generateCustomerReport = async (query: ReportsQuery) => {
       },
     },
     orderBy: {
-      createdAt: 'desc',
+      createdAt: "desc",
     },
   });
 

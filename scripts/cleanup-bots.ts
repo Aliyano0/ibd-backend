@@ -8,12 +8,12 @@
  *   npm run cleanup:bots -- --execute --hard-delete  # Permanently delete
  */
 
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient } from "@prisma/client";
 import {
   isDisposableEmail,
   isSuspiciousEmail,
   isSuspiciousName,
-} from '../src/utils/emailValidation.js';
+} from "../src/utils/emailValidation.js";
 
 const prisma = new PrismaClient();
 
@@ -37,22 +37,22 @@ function analyzeAccount(user: any): { isBot: boolean; reasons: string[] } {
 
   // Check disposable email
   if (isDisposableEmail(user.email)) {
-    reasons.push('Disposable email domain');
+    reasons.push("Disposable email domain");
   }
 
   // Check suspicious email pattern
   if (isSuspiciousEmail(user.email)) {
-    reasons.push('Suspicious email pattern');
+    reasons.push("Suspicious email pattern");
   }
 
   // Check suspicious name
   if (isSuspiciousName(user.fullName)) {
-    reasons.push('Suspicious name pattern');
+    reasons.push("Suspicious name pattern");
   }
 
   // Check if very old and unverified
   const daysSinceCreation = Math.floor(
-    (Date.now() - user.createdAt.getTime()) / (1000 * 60 * 60 * 24)
+    (Date.now() - user.createdAt.getTime()) / (1000 * 60 * 60 * 24),
   );
   if (!user.emailVerified && daysSinceCreation > 7) {
     reasons.push(`Unverified for ${daysSinceCreation} days`);
@@ -60,17 +60,17 @@ function analyzeAccount(user: any): { isBot: boolean; reasons: string[] } {
 
   // Check for sequential patterns in email
   if (/^(test|user|temp)\d+@/i.test(user.email)) {
-    reasons.push('Sequential email pattern');
+    reasons.push("Sequential email pattern");
   }
 
   // Check for very short names
   if (user.fullName.trim().length < 2) {
-    reasons.push('Name too short');
+    reasons.push("Name too short");
   }
 
   // Check for numeric-only names
   if (/^\d+$/.test(user.fullName.trim())) {
-    reasons.push('Numeric-only name');
+    reasons.push("Numeric-only name");
   }
 
   return {
@@ -83,7 +83,7 @@ function analyzeAccount(user: any): { isBot: boolean; reasons: string[] } {
  * Scan database for bot accounts
  */
 async function scanForBots(): Promise<BotAccount[]> {
-  console.log('🔍 Scanning database for bot accounts...\n');
+  console.log("🔍 Scanning database for bot accounts...\n");
 
   // Fetch all users with related counts
   const users = await prisma.user.findMany({
@@ -96,7 +96,7 @@ async function scanForBots(): Promise<BotAccount[]> {
       },
     },
     orderBy: {
-      createdAt: 'desc',
+      createdAt: "desc",
     },
   });
 
@@ -127,12 +127,12 @@ async function scanForBots(): Promise<BotAccount[]> {
  * Display bot accounts report
  */
 function displayReport(botAccounts: BotAccount[]) {
-  console.log('═══════════════════════════════════════════════════════════════');
+  console.log("═══════════════════════════════════════════════════════════════");
   console.log(`📊 BOT ACCOUNT ANALYSIS REPORT`);
-  console.log('═══════════════════════════════════════════════════════════════\n');
+  console.log("═══════════════════════════════════════════════════════════════\n");
 
   if (botAccounts.length === 0) {
-    console.log('✅ No bot accounts detected!\n');
+    console.log("✅ No bot accounts detected!\n");
     return;
   }
 
@@ -146,7 +146,7 @@ function displayReport(botAccounts: BotAccount[]) {
     });
   });
 
-  console.log('Detection Reasons:');
+  console.log("Detection Reasons:");
   Object.entries(reasonCounts)
     .sort((a, b) => b[1] - a[1])
     .forEach(([reason, count]) => {
@@ -156,20 +156,23 @@ function displayReport(botAccounts: BotAccount[]) {
 
   // Categorize by risk level
   const highRisk = botAccounts.filter(
-    (bot) => bot.ordersCount === 0 && bot.reviewsCount === 0 && !bot.emailVerified
+    (bot) => bot.ordersCount === 0 && bot.reviewsCount === 0 && !bot.emailVerified,
   );
   const mediumRisk = botAccounts.filter(
     (bot) =>
       bot.ordersCount === 0 &&
       bot.reviewsCount === 0 &&
       bot.emailVerified &&
-      !highRisk.includes(bot)
+      !highRisk.includes(bot),
   );
   const lowRisk = botAccounts.filter(
-    (bot) => (bot.ordersCount > 0 || bot.reviewsCount > 0) && !highRisk.includes(bot) && !mediumRisk.includes(bot)
+    (bot) =>
+      (bot.ordersCount > 0 || bot.reviewsCount > 0) &&
+      !highRisk.includes(bot) &&
+      !mediumRisk.includes(bot),
   );
 
-  console.log('Risk Categories:');
+  console.log("Risk Categories:");
   console.log(`  🔴 High Risk (unverified, no activity): ${highRisk.length}`);
   console.log(`  🟡 Medium Risk (verified, no activity): ${mediumRisk.length}`);
   console.log(`  🟢 Low Risk (has orders/reviews): ${lowRisk.length}`);
@@ -177,13 +180,13 @@ function displayReport(botAccounts: BotAccount[]) {
 
   // Show high risk accounts in detail
   if (highRisk.length > 0) {
-    console.log('High Risk Accounts (showing first 20):');
-    console.log('───────────────────────────────────────────────────────────────');
+    console.log("High Risk Accounts (showing first 20):");
+    console.log("───────────────────────────────────────────────────────────────");
     highRisk.slice(0, 20).forEach((bot, index) => {
       console.log(`${index + 1}. ${bot.email}`);
       console.log(`   Name: ${bot.fullName}`);
-      console.log(`   Created: ${bot.createdAt.toISOString().split('T')[0]}`);
-      console.log(`   Reasons: ${bot.reason.join(', ')}`);
+      console.log(`   Created: ${bot.createdAt.toISOString().split("T")[0]}`);
+      console.log(`   Reasons: ${bot.reason.join(", ")}`);
       console.log(`   Active: ${bot.isActive}`);
       console.log();
     });
@@ -195,18 +198,18 @@ function displayReport(botAccounts: BotAccount[]) {
 
   // Warn about accounts with activity
   if (lowRisk.length > 0) {
-    console.log('⚠️  WARNING: Low risk accounts have orders or reviews!');
-    console.log('These accounts match bot patterns but have user activity.');
-    console.log('Manual review recommended before deletion.\n');
+    console.log("⚠️  WARNING: Low risk accounts have orders or reviews!");
+    console.log("These accounts match bot patterns but have user activity.");
+    console.log("Manual review recommended before deletion.\n");
 
-    console.log('Accounts with activity:');
+    console.log("Accounts with activity:");
     lowRisk.forEach((bot) => {
       console.log(`  • ${bot.email} - Orders: ${bot.ordersCount}, Reviews: ${bot.reviewsCount}`);
     });
     console.log();
   }
 
-  console.log('═══════════════════════════════════════════════════════════════\n');
+  console.log("═══════════════════════════════════════════════════════════════\n");
 }
 
 /**
@@ -214,9 +217,7 @@ function displayReport(botAccounts: BotAccount[]) {
  */
 async function softDeleteBots(botAccounts: BotAccount[]): Promise<number> {
   // Only delete high and medium risk (no orders/reviews)
-  const safeToDelete = botAccounts.filter(
-    (bot) => bot.ordersCount === 0 && bot.reviewsCount === 0
-  );
+  const safeToDelete = botAccounts.filter((bot) => bot.ordersCount === 0 && bot.reviewsCount === 0);
 
   if (safeToDelete.length === 0) {
     return 0;
@@ -241,9 +242,7 @@ async function softDeleteBots(botAccounts: BotAccount[]): Promise<number> {
  */
 async function hardDeleteBots(botAccounts: BotAccount[]): Promise<number> {
   // Only delete high and medium risk (no orders/reviews)
-  const safeToDelete = botAccounts.filter(
-    (bot) => bot.ordersCount === 0 && bot.reviewsCount === 0
-  );
+  const safeToDelete = botAccounts.filter((bot) => bot.ordersCount === 0 && bot.reviewsCount === 0);
 
   if (safeToDelete.length === 0) {
     return 0;
@@ -285,17 +284,17 @@ async function hardDeleteBots(botAccounts: BotAccount[]): Promise<number> {
  */
 async function main() {
   const args = process.argv.slice(2);
-  const isDryRun = args.includes('--dry-run') || (!args.includes('--execute'));
-  const isHardDelete = args.includes('--hard-delete');
+  const isDryRun = args.includes("--dry-run") || !args.includes("--execute");
+  const isHardDelete = args.includes("--hard-delete");
 
-  console.log('\n🤖 Bot Account Cleanup Tool\n');
+  console.log("\n🤖 Bot Account Cleanup Tool\n");
 
   if (isDryRun) {
-    console.log('MODE: 🔍 DRY RUN (no changes will be made)\n');
+    console.log("MODE: 🔍 DRY RUN (no changes will be made)\n");
   } else if (isHardDelete) {
-    console.log('MODE: 🔥 HARD DELETE (permanent removal)\n');
+    console.log("MODE: 🔥 HARD DELETE (permanent removal)\n");
   } else {
-    console.log('MODE: 🗑️  SOFT DELETE (set isActive = false)\n');
+    console.log("MODE: 🗑️  SOFT DELETE (set isActive = false)\n");
   }
 
   try {
@@ -308,17 +307,19 @@ async function main() {
     // Execute cleanup if not dry run
     if (!isDryRun && botAccounts.length > 0) {
       const safeToDelete = botAccounts.filter(
-        (bot) => bot.ordersCount === 0 && bot.reviewsCount === 0
+        (bot) => bot.ordersCount === 0 && bot.reviewsCount === 0,
       );
 
       if (safeToDelete.length === 0) {
-        console.log('⚠️  No accounts safe to delete automatically.');
-        console.log('All detected bots have orders or reviews.');
-        console.log('Manual review required.\n');
+        console.log("⚠️  No accounts safe to delete automatically.");
+        console.log("All detected bots have orders or reviews.");
+        console.log("Manual review required.\n");
         return;
       }
 
-      console.log(`Proceeding to ${isHardDelete ? 'permanently delete' : 'soft delete'} ${safeToDelete.length} accounts...\n`);
+      console.log(
+        `Proceeding to ${isHardDelete ? "permanently delete" : "soft delete"} ${safeToDelete.length} accounts...\n`,
+      );
 
       let deletedCount = 0;
       if (isHardDelete) {
@@ -327,21 +328,23 @@ async function main() {
         deletedCount = await softDeleteBots(botAccounts);
       }
 
-      console.log(`✅ Successfully ${isHardDelete ? 'deleted' : 'deactivated'} ${deletedCount} bot accounts.\n`);
+      console.log(
+        `✅ Successfully ${isHardDelete ? "deleted" : "deactivated"} ${deletedCount} bot accounts.\n`,
+      );
 
       // Show what was skipped
       const skipped = botAccounts.length - deletedCount;
       if (skipped > 0) {
         console.log(`⚠️  Skipped ${skipped} accounts with orders or reviews.`);
-        console.log('These require manual review.\n');
+        console.log("These require manual review.\n");
       }
     } else if (isDryRun && botAccounts.length > 0) {
-      console.log('💡 To execute cleanup, run:');
-      console.log('   npm run cleanup:bots -- --execute           (soft delete)');
-      console.log('   npm run cleanup:bots -- --execute --hard-delete  (permanent)\n');
+      console.log("💡 To execute cleanup, run:");
+      console.log("   npm run cleanup:bots -- --execute           (soft delete)");
+      console.log("   npm run cleanup:bots -- --execute --hard-delete  (permanent)\n");
     }
   } catch (error) {
-    console.error('❌ Error during cleanup:', error);
+    console.error("❌ Error during cleanup:", error);
     throw error;
   } finally {
     await prisma.$disconnect();
@@ -349,8 +352,7 @@ async function main() {
 }
 
 // Run the script
-main()
-  .catch((error) => {
-    console.error('Fatal error:', error);
-    process.exit(1);
-  });
+main().catch((error) => {
+  console.error("Fatal error:", error);
+  process.exit(1);
+});

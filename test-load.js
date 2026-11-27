@@ -1,11 +1,11 @@
-import http from 'http';
+import http from "http";
 
 const endpoints = [
-  { path: '/api/v1/health', method: 'GET' },
-  { path: '/api/v1/health/db', method: 'GET' },
-  { path: '/api/v1/products', method: 'GET' },
-  { path: '/api/v1/categories', method: 'GET' },
-  { path: '/api/v1/products/slug/dollar-my-pencil', method: 'GET' },
+  { path: "/api/v1/health", method: "GET" },
+  { path: "/api/v1/health/db", method: "GET" },
+  { path: "/api/v1/products", method: "GET" },
+  { path: "/api/v1/categories", method: "GET" },
+  { path: "/api/v1/products/slug/dollar-my-pencil", method: "GET" },
 ];
 
 const results = {
@@ -21,19 +21,21 @@ function makeRequest(endpoint) {
     const startTime = Date.now();
 
     const options = {
-      hostname: 'localhost',
+      hostname: "localhost",
       port: 5000,
       path: endpoint.path,
       method: endpoint.method,
       headers: {
-        'Content-Type': 'application/json',
+        "Content-Type": "application/json",
       },
     };
 
     const req = http.request(options, (res) => {
-      let data = '';
-      res.on('data', (chunk) => { data += chunk; });
-      res.on('end', () => {
+      let data = "";
+      res.on("data", (chunk) => {
+        data += chunk;
+      });
+      res.on("end", () => {
         const duration = Date.now() - startTime;
         results.total++;
         results.times.push(duration);
@@ -52,7 +54,7 @@ function makeRequest(endpoint) {
       });
     });
 
-    req.on('error', (error) => {
+    req.on("error", (error) => {
       results.total++;
       results.failed++;
       results.errors.push({
@@ -69,7 +71,7 @@ function makeRequest(endpoint) {
       results.failed++;
       results.errors.push({
         endpoint: endpoint.path,
-        error: 'Timeout',
+        error: "Timeout",
         duration: 10000,
       });
       resolve();
@@ -81,7 +83,7 @@ function makeRequest(endpoint) {
 
 async function runLoadTest(concurrent, totalRequests) {
   console.log(`\n🔥 Load Test: ${totalRequests} requests, ${concurrent} concurrent`);
-  console.log('─'.repeat(60));
+  console.log("─".repeat(60));
 
   // Reset results
   results.total = 0;
@@ -117,14 +119,18 @@ async function runLoadTest(concurrent, totalRequests) {
   const p95 = results.times[Math.floor(results.times.length * 0.95)];
   const p99 = results.times[Math.floor(results.times.length * 0.99)];
 
-  console.log('\n\n📊 Results:');
-  console.log('─'.repeat(60));
+  console.log("\n\n📊 Results:");
+  console.log("─".repeat(60));
   console.log(`Total Requests:   ${results.total}`);
-  console.log(`Successful:       ${results.success} (${((results.success/results.total)*100).toFixed(2)}%)`);
-  console.log(`Failed:           ${results.failed} (${((results.failed/results.total)*100).toFixed(2)}%)`);
-  console.log(`Total Time:       ${(totalTime/1000).toFixed(2)}s`);
-  console.log(`Requests/sec:     ${(results.total / (totalTime/1000)).toFixed(2)}`);
-  console.log('\n⏱️  Response Times:');
+  console.log(
+    `Successful:       ${results.success} (${((results.success / results.total) * 100).toFixed(2)}%)`,
+  );
+  console.log(
+    `Failed:           ${results.failed} (${((results.failed / results.total) * 100).toFixed(2)}%)`,
+  );
+  console.log(`Total Time:       ${(totalTime / 1000).toFixed(2)}s`);
+  console.log(`Requests/sec:     ${(results.total / (totalTime / 1000)).toFixed(2)}`);
+  console.log("\n⏱️  Response Times:");
   console.log(`Min:              ${min}ms`);
   console.log(`Average:          ${avg.toFixed(2)}ms`);
   console.log(`Max:              ${max}ms`);
@@ -133,7 +139,7 @@ async function runLoadTest(concurrent, totalRequests) {
   console.log(`P99:              ${p99}ms`);
 
   if (results.errors.length > 0) {
-    console.log('\n❌ Errors:');
+    console.log("\n❌ Errors:");
     results.errors.slice(0, 5).forEach((err, idx) => {
       console.log(`${idx + 1}. ${err.endpoint}: ${err.error || err.status} (${err.duration}ms)`);
     });
@@ -142,33 +148,33 @@ async function runLoadTest(concurrent, totalRequests) {
     }
   }
 
-  console.log('─'.repeat(60));
+  console.log("─".repeat(60));
 }
 
 async function main() {
-  console.log('🚀 Backend Load Testing');
-  console.log('Testing endpoints:', endpoints.map(e => e.path).join(', '));
+  console.log("🚀 Backend Load Testing");
+  console.log("Testing endpoints:", endpoints.map((e) => e.path).join(", "));
 
   // Test 1: Light load
   await runLoadTest(10, 100);
-  await new Promise(resolve => setTimeout(resolve, 2000)); // Wait 2s
+  await new Promise((resolve) => setTimeout(resolve, 2000)); // Wait 2s
 
   // Test 2: Medium load
   await runLoadTest(25, 250);
-  await new Promise(resolve => setTimeout(resolve, 2000)); // Wait 2s
+  await new Promise((resolve) => setTimeout(resolve, 2000)); // Wait 2s
 
   // Test 3: Heavy load
   await runLoadTest(50, 500);
-  await new Promise(resolve => setTimeout(resolve, 2000)); // Wait 2s
+  await new Promise((resolve) => setTimeout(resolve, 2000)); // Wait 2s
 
   // Test 4: Stress test
   await runLoadTest(100, 1000);
 
-  console.log('\n✅ All load tests completed!');
-  console.log('\n💡 Check logs for:');
-  console.log('  - Slow query warnings (>1000ms)');
-  console.log('  - Retry attempts');
-  console.log('  - Connection pool metrics');
+  console.log("\n✅ All load tests completed!");
+  console.log("\n💡 Check logs for:");
+  console.log("  - Slow query warnings (>1000ms)");
+  console.log("  - Retry attempts");
+  console.log("  - Connection pool metrics");
 }
 
 main().catch(console.error);

@@ -3,13 +3,13 @@
  * Handles incoming webhooks from email service providers (Brevo)
  */
 
-import type { Request, Response } from 'express';
-import crypto from 'crypto';
-import logger from '@utils/logger.js';
-import { prisma } from '@config/database.js';
-import type { EmailStatus, Prisma } from '@prisma/client';
+import type { Request, Response } from "express";
+import crypto from "crypto";
+import logger from "@utils/logger.js";
+import { prisma } from "@config/database.js";
+import type { EmailStatus, Prisma } from "@prisma/client";
 
-const BREVO_WEBHOOK_SECRET = process.env.BREVO_WEBHOOK_SECRET || '';
+const BREVO_WEBHOOK_SECRET = process.env.BREVO_WEBHOOK_SECRET || "";
 
 /**
  * Verify Brevo webhook token authentication
@@ -25,21 +25,19 @@ const BREVO_WEBHOOK_SECRET = process.env.BREVO_WEBHOOK_SECRET || '';
  */
 const verifyBrevoToken = (authHeader: string | undefined): boolean => {
   if (!BREVO_WEBHOOK_SECRET) {
-    logger.error(
-      'BREVO_WEBHOOK_SECRET is not configured — rejecting Brevo webhook (fail-closed)',
-    );
+    logger.error("BREVO_WEBHOOK_SECRET is not configured — rejecting Brevo webhook (fail-closed)");
     return false;
   }
 
   if (!authHeader) {
-    logger.warn('Authorization header missing from Brevo webhook');
+    logger.warn("Authorization header missing from Brevo webhook");
     return false;
   }
 
   // Extract token from "Bearer <token>" format
-  const parts = authHeader.split(' ');
-  if (parts.length !== 2 || parts[0] !== 'Bearer') {
-    logger.warn('Invalid Authorization header format. Expected: Bearer <token>');
+  const parts = authHeader.split(" ");
+  if (parts.length !== 2 || parts[0] !== "Bearer") {
+    logger.warn("Invalid Authorization header format. Expected: Bearer <token>");
     return false;
   }
 
@@ -47,7 +45,7 @@ const verifyBrevoToken = (authHeader: string | undefined): boolean => {
 
   // Ensure token exists and is not empty
   if (!token) {
-    logger.warn('Token is missing in Authorization header');
+    logger.warn("Token is missing in Authorization header");
     return false;
   }
 
@@ -57,12 +55,9 @@ const verifyBrevoToken = (authHeader: string | undefined): boolean => {
       return false;
     }
 
-    return crypto.timingSafeEqual(
-      Buffer.from(token),
-      Buffer.from(BREVO_WEBHOOK_SECRET)
-    );
+    return crypto.timingSafeEqual(Buffer.from(token), Buffer.from(BREVO_WEBHOOK_SECRET));
   } catch (error) {
-    logger.error('Error verifying Brevo webhook token:', error);
+    logger.error("Error verifying Brevo webhook token:", error);
     return false;
   }
 };
@@ -72,19 +67,19 @@ const verifyBrevoToken = (authHeader: string | undefined): boolean => {
  */
 const mapEventToStatus = (event: string): EmailStatus => {
   const eventMap: Record<string, EmailStatus> = {
-    delivered: 'DELIVERED',
-    opened: 'OPENED',
-    click: 'CLICKED',
-    hard_bounce: 'BOUNCED',
-    soft_bounce: 'BOUNCED',
-    blocked: 'FAILED',
-    spam: 'COMPLAINED',
-    invalid_email: 'FAILED',
-    deferred: 'SENT', // Keep as SENT, will retry
-    error: 'FAILED',
+    delivered: "DELIVERED",
+    opened: "OPENED",
+    click: "CLICKED",
+    hard_bounce: "BOUNCED",
+    soft_bounce: "BOUNCED",
+    blocked: "FAILED",
+    spam: "COMPLAINED",
+    invalid_email: "FAILED",
+    deferred: "SENT", // Keep as SENT, will retry
+    error: "FAILED",
   };
 
-  return eventMap[event] || 'SENT';
+  return eventMap[event] || "SENT";
 };
 
 /**
@@ -93,33 +88,33 @@ const mapEventToStatus = (event: string): EmailStatus => {
  */
 export const handleBrevoWebhook = async (req: Request, res: Response) => {
   try {
-    const authHeader = req.headers['authorization'] as string;
+    const authHeader = req.headers["authorization"] as string;
 
     // Verify webhook token
     if (!verifyBrevoToken(authHeader)) {
-      logger.warn('Invalid Brevo webhook token authentication', {
+      logger.warn("Invalid Brevo webhook token authentication", {
         hasAuthHeader: !!authHeader,
-        authHeaderPreview: authHeader ? authHeader.substring(0, 20) + '...' : 'missing',
+        authHeaderPreview: authHeader ? authHeader.substring(0, 20) + "..." : "missing",
       });
       return res.status(401).json({
         success: false,
-        message: 'Unauthorized - Invalid webhook token',
+        message: "Unauthorized - Invalid webhook token",
       });
     }
 
-    const { event, email, 'message-id': messageId, ts, reason } = req.body;
+    const { event, email, "message-id": messageId, ts, reason } = req.body;
 
     if (!event || !messageId) {
       // Log the shape, not the payload: an invalid webhook body is
       // attacker-controlled and may carry arbitrary content (M1 / §7.7).
-      logger.warn('Invalid Brevo webhook payload', {
+      logger.warn("Invalid Brevo webhook payload", {
         bodyKeys: Object.keys(req.body ?? {}),
         hasEvent: !!event,
         hasMessageId: !!messageId,
       });
       return res.status(400).json({
         success: false,
-        message: 'Invalid payload',
+        message: "Invalid payload",
       });
     }
 
@@ -134,27 +129,27 @@ export const handleBrevoWebhook = async (req: Request, res: Response) => {
 
     // Set specific timestamp fields based on event
     switch (event) {
-      case 'delivered':
+      case "delivered":
         updateData.deliveredAt = timestamp;
         break;
-      case 'opened':
+      case "opened":
         updateData.openedAt = timestamp;
         break;
-      case 'click':
+      case "click":
         updateData.clickedAt = timestamp;
         break;
-      case 'hard_bounce':
-      case 'soft_bounce':
+      case "hard_bounce":
+      case "soft_bounce":
         updateData.bouncedAt = timestamp;
-        updateData.errorMessage = reason || 'Email bounced';
+        updateData.errorMessage = reason || "Email bounced";
         break;
-      case 'blocked':
-      case 'invalid_email':
-      case 'error':
+      case "blocked":
+      case "invalid_email":
+      case "error":
         updateData.errorMessage = reason || `Email ${event}`;
         break;
-      case 'spam':
-        updateData.errorMessage = 'Marked as spam by recipient';
+      case "spam":
+        updateData.errorMessage = "Marked as spam by recipient";
         break;
     }
 
@@ -173,14 +168,14 @@ export const handleBrevoWebhook = async (req: Request, res: Response) => {
 
     return res.status(200).json({
       success: true,
-      message: 'Webhook processed',
+      message: "Webhook processed",
       processed: updatedCount.count,
     });
   } catch (error) {
-    logger.error('Error processing Brevo webhook:', error);
+    logger.error("Error processing Brevo webhook:", error);
     return res.status(500).json({
       success: false,
-      message: 'Internal server error',
+      message: "Internal server error",
     });
   }
 };
@@ -192,7 +187,7 @@ export const handleBrevoWebhook = async (req: Request, res: Response) => {
 export const webhookHealthCheck = async (_req: Request, res: Response) => {
   return res.status(200).json({
     success: true,
-    message: 'Webhook endpoint is active',
+    message: "Webhook endpoint is active",
     timestamp: new Date().toISOString(),
   });
 };

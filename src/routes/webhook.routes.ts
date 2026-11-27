@@ -3,12 +3,12 @@
  * Routes for handling incoming webhooks from external services
  */
 
-import { Router } from 'express';
-import { handleBrevoWebhook, webhookHealthCheck } from '@controllers/webhook.controller.js';
-import { receiveWebhook } from '@controllers/xpay.controller.js';
-import { XPAY_CONFIG } from '@config/xpay.js';
-import { enforceBodySizeLimit } from '@middleware/raw-body.middleware.js';
-import { xpayWebhookLimiter } from '@middleware/rateLimiter.js';
+import { Router } from "express";
+import { handleBrevoWebhook, webhookHealthCheck } from "@controllers/webhook.controller.js";
+import { receiveWebhook } from "@controllers/xpay.controller.js";
+import { XPAY_CONFIG } from "@config/xpay.js";
+import { enforceBodySizeLimit } from "@middleware/raw-body.middleware.js";
+import { xpayWebhookLimiter } from "@middleware/rateLimiter.js";
 
 const router = Router();
 
@@ -17,13 +17,13 @@ const router = Router();
  * Handle Brevo email event webhooks
  * Public endpoint (verified via signature)
  */
-router.post('/brevo', handleBrevoWebhook);
+router.post("/brevo", handleBrevoWebhook);
 
 /**
  * GET /api/v1/webhooks/brevo/health
  * Health check for webhook endpoint
  */
-router.get('/brevo/health', webhookHealthCheck);
+router.get("/brevo/health", webhookHealthCheck);
 
 /**
  * POST /api/v1/webhooks/xpay
@@ -39,7 +39,7 @@ router.get('/brevo/health', webhookHealthCheck);
  * payment notification is dropped.
  */
 router.post(
-  '/xpay',
+  "/xpay",
   enforceBodySizeLimit(XPAY_CONFIG.webhookMaxBodyBytes),
   xpayWebhookLimiter,
   receiveWebhook,

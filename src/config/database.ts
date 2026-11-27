@@ -1,9 +1,9 @@
-import 'dotenv/config';
-import { PrismaClient } from '@prisma/client';
-import { PrismaPg } from '@prisma/adapter-pg';
-import pg from 'pg';
-import logger from '@utils/logger.js';
-import { markDbActivity } from '@utils/db-activity.js';
+import "dotenv/config";
+import { PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
+import pg from "pg";
+import logger from "@utils/logger.js";
+import { markDbActivity } from "@utils/db-activity.js";
 
 /**
  * Prisma Client Singleton
@@ -27,7 +27,7 @@ class DatabaseClient {
     if (this.connecting) {
       // Wait for existing connection attempt
       while (this.connecting) {
-        await new Promise(resolve => setTimeout(resolve, 100));
+        await new Promise((resolve) => setTimeout(resolve, 100));
       }
       if (this.instance) return this.instance;
     }
@@ -49,11 +49,11 @@ class DatabaseClient {
       // its URL from `prisma.config.ts`, which still resolves DIRECT_URL first.
       const databaseUrl = process.env.DATABASE_URL || process.env.DIRECT_URL;
       if (!databaseUrl) {
-        logger.error('Neither DATABASE_URL nor DIRECT_URL environment variable is set');
-        throw new Error('Database connection URL not configured');
+        logger.error("Neither DATABASE_URL nor DIRECT_URL environment variable is set");
+        throw new Error("Database connection URL not configured");
       }
 
-      logger.info('Initializing database connection...', {
+      logger.info("Initializing database connection...", {
         hasUrl: !!databaseUrl,
         urlPrefix: databaseUrl.substring(0, 20),
         usingDatabaseUrl: !!process.env.DATABASE_URL,
@@ -68,7 +68,7 @@ class DatabaseClient {
       // due to connection timeout" in whichever suite lost the race. Configurable so an
       // environment can size the pool to its database — tests set `DATABASE_POOL_MAX`
       // small, production leaves it at the default.
-      const parsedPoolMax = Number.parseInt(process.env.DATABASE_POOL_MAX ?? '', 10);
+      const parsedPoolMax = Number.parseInt(process.env.DATABASE_POOL_MAX ?? "", 10);
       const poolMax = Number.isFinite(parsedPoolMax) && parsedPoolMax > 0 ? parsedPoolMax : 20;
 
       // Create PostgreSQL connection pool with optimized settings
@@ -82,7 +82,7 @@ class DatabaseClient {
       });
 
       // Lets the metrics scrape tell "database is awake anyway" from "scraping would wake it".
-      this.pool.on('acquire', markDbActivity);
+      this.pool.on("acquire", markDbActivity);
 
       // Create PostgreSQL adapter
       const adapter = new PrismaPg(this.pool);
@@ -90,33 +90,42 @@ class DatabaseClient {
       // Create Prisma Client with PostgreSQL adapter
       this.instance = new PrismaClient({
         adapter,
-        log: process.env.NODE_ENV === 'development'
-          ? ['query', 'info', 'warn', 'error']
-          : ['error', 'warn'],
+        log:
+          process.env.NODE_ENV === "development"
+            ? ["query", "info", "warn", "error"]
+            : ["error", "warn"],
       });
 
       // Note: Prisma middleware ($use) is not compatible with adapters
       // Retry logic and slow query detection can be implemented at the service layer if needed
 
-      // Connect with timeout
-      await Promise.race([
-        this.instance.$connect(),
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Database connection timeout after 30s')), 30000)
-        ),
-      ]);
+      // Connect with timeout. The timer is cleared either way: left pending, it keeps the process alive for 30 s.
+      let connectTimer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          this.instance.$connect(),
+          new Promise((_, reject) => {
+            connectTimer = setTimeout(
+              () => reject(new Error("Database connection timeout after 30s")),
+              30000,
+            );
+          }),
+        ]);
+      } finally {
+        clearTimeout(connectTimer);
+      }
 
       // Warmup query to ensure connection pool is ready
-      logger.info('Warming up database connection...');
+      logger.info("Warming up database connection...");
       await this.instance.$queryRaw`SELECT 1 as warmup`;
-      logger.info('Database connection warmed up');
+      logger.info("Database connection warmed up");
 
       this.connected = true;
-      logger.info('✅ Database connected successfully');
+      logger.info("✅ Database connected successfully");
 
       return this.instance;
     } catch (error: unknown) {
-      logger.error('❌ Database connection failed:', {
+      logger.error("❌ Database connection failed:", {
         error: error instanceof Error ? error.message : String(error),
         stack: error instanceof Error ? error.stack : undefined,
       });
@@ -139,7 +148,7 @@ class DatabaseClient {
 
   public static getInstance(): PrismaClient {
     if (!this.instance || !this.connected) {
-      throw new Error('Database not connected. Call connect() first.');
+      throw new Error("Database not connected. Call connect() first.");
     }
     return this.instance;
   }
@@ -149,7 +158,7 @@ class DatabaseClient {
       await this.instance.$disconnect();
       this.instance = null;
       this.connected = false;
-      logger.info('Database disconnected');
+      logger.info("Database disconnected");
     }
     if (this.pool) {
       await this.pool.end();
@@ -164,6 +173,8 @@ export default DatabaseClient;
 // Export prisma instance - will be initialized when connect() is called
 export const prisma = new Proxy({} as PrismaClient, {
   get(_, prop) {
+    // Handing out the client's own members through the proxy is the point of this lazy wrapper.
+    // eslint-disable-next-line @typescript-eslint/unbound-method
     return DatabaseClient.getInstance()[prop as keyof PrismaClient];
   },
 });

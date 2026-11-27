@@ -30,17 +30,11 @@ export interface ApiErrorResponse {
 
 export type ApiResponse<T = unknown> = ApiSuccessResponse<T> | ApiErrorResponse;
 
-export type UserRole = 'USER' | 'ADMIN' | 'MODERATOR';
+export type UserRole = "USER" | "ADMIN" | "MODERATOR";
 
 export type OrderStatus =
-  | 'PENDING'
-  | 'CONFIRMED'
-  | 'PROCESSING'
-  | 'SHIPPED'
-  | 'DELIVERED'
-  | 'CANCELLED'
-  | 'REFUNDED';
+  "PENDING" | "CONFIRMED" | "PROCESSING" | "SHIPPED" | "DELIVERED" | "CANCELLED" | "REFUNDED";
 
-export type PaymentMethod = 'COD' | 'BANK_TRANSFER' | 'PAYFAST_ONLINE';
+export type PaymentMethod = "COD" | "BANK_TRANSFER" | "PAYFAST_ONLINE";
 
-export type PaymentStatus = 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED';
+export type PaymentStatus = "PENDING" | "PAID" | "FAILED" | "REFUNDED";

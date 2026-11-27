@@ -27,7 +27,7 @@ import express from "express";
 import cookieParser from "cookie-parser";
 import request from "supertest";
 import { jest } from "@jest/globals";
-import { generateDisplayNumber } from '@utils/order-number.js';
+import { generateDisplayNumber } from "@utils/order-number.js";
 
 import {
   announceSkippedDbSuite,
@@ -43,8 +43,7 @@ announceSkippedDbSuite("xpay-intent-flow.http");
 process.env.XPAY_ENABLED = "true";
 
 const { XPAY_CONFIG } = await import("@config/xpay.js");
-const { XPAY_API_PATHS, XPAY_PI_STATUS } =
-  await import("@services/xpay.constants.js");
+const { XPAY_API_PATHS, XPAY_PI_STATUS } = await import("@services/xpay.constants.js");
 const { xpayBreaker } = await import("@services/xpay.client.js");
 const { resetXPayTransportForTests, setXPayTransportForTests } =
   await import("@services/xpay.service.js");
@@ -54,10 +53,8 @@ const { default: paymentRoutes } = await import("@routes/payment.routes.js");
 const { default: csrfRoutes } = await import("@routes/csrf.routes.js");
 const { default: webhookRoutes } = await import("@routes/webhook.routes.js");
 const { captureRawBody } = await import("@middleware/raw-body.middleware.js");
-const { errorHandler, notFoundHandler } =
-  await import("@middleware/error.middleware.js");
-const { requestIdMiddleware } =
-  await import("@middleware/logging.middleware.js");
+const { errorHandler, notFoundHandler } = await import("@middleware/error.middleware.js");
+const { requestIdMiddleware } = await import("@middleware/logging.middleware.js");
 
 const RUN = `xpayflow${Date.now()}`;
 const ORDER_PREFIX = `${RUN}-`;
@@ -204,11 +201,7 @@ const createOrderFixture = async () => {
 };
 
 /** The body the checkout panel sends for a guest order. */
-const intentBody = (fixture: {
-  orderId: string;
-  orderNumber: string;
-  guestEmail: string;
-}) => ({
+const intentBody = (fixture: { orderId: string; orderNumber: string; guestEmail: string }) => ({
   orderId: fixture.orderId,
   orderNumber: fixture.orderNumber,
   guestEmail: fixture.guestEmail,
@@ -263,8 +256,7 @@ afterAll(async () => {
   const leaked = await prisma.order.count({
     where: { orderNumber: { startsWith: ORDER_PREFIX } },
   });
-  if (leaked > 0)
-    throw new Error(`Cleanup left ${leaked} test order(s) behind`);
+  if (leaked > 0) throw new Error(`Cleanup left ${leaked} test order(s) behind`);
 
   await DatabaseClient.disconnect();
 }, 90_000);
@@ -276,10 +268,7 @@ describeDb("XPay endpoints with the provider answering (§14.2)", () => {
     const fixture = await createOrderFixture();
     const created: string[] = [];
     setXPayTransportForTests({
-      postSigned: postSignedReturning(
-        intentResponse("xpay_pi_flow_new"),
-        created,
-      ),
+      postSigned: postSignedReturning(intentResponse("xpay_pi_flow_new"), created),
     });
 
     const response = await postIntent(intentBody(fixture)).expect(200);
@@ -326,29 +315,19 @@ describeDb("XPay endpoints with the provider answering (§14.2)", () => {
     const asked: string[] = [];
     const created: string[] = [];
     setXPayTransportForTests({
-      getSigned: getSignedReturning(
-        { pi_status: XPAY_PI_STATUS.REQUIRES_ACTION },
-        asked,
-      ),
-      postSigned: postSignedReturning(
-        intentResponse("xpay_pi_never_used"),
-        created,
-      ),
+      getSigned: getSignedReturning({ pi_status: XPAY_PI_STATUS.REQUIRES_ACTION }, asked),
+      postSigned: postSignedReturning(intentResponse("xpay_pi_never_used"), created),
     });
     await tripBreaker();
 
     const response = await postIntent(intentBody(fixture)).expect(503);
 
-    expect(response.body.error.code).toBe(
-      ERROR_CODES.PAYMENT_GATEWAY_UNAVAILABLE,
-    );
+    expect(response.body.error.code).toBe(ERROR_CODES.PAYMENT_GATEWAY_UNAVAILABLE);
     // §14.2's "retryAfter": the customer is told when to come back rather than left to guess.
     expect(response.body.error.details).toEqual({
       retryAfter: expect.any(Number),
     });
-    expect(
-      (response.body.error.details as { retryAfter: number }).retryAfter,
-    ).toBeGreaterThan(0);
+    expect((response.body.error.details as { retryAfter: number }).retryAfter).toBeGreaterThan(0);
     // D2 holds on a 503 too — this is the response a frustrated customer quotes to support.
     expect(response.body.error.reference).toBeTruthy();
 
@@ -376,9 +355,7 @@ describeDb("XPay endpoints with the provider answering (§14.2)", () => {
       .query(statusProof(fixture))
       .expect(200);
     expect(status.body.data.orderId).toBe(fixture.orderId);
-    expect(status.body.data.piStatus).toBe(
-      XPAY_PI_STATUS.REQUIRES_PAYMENT_METHOD,
-    );
+    expect(status.body.data.piStatus).toBe(XPAY_PI_STATUS.REQUIRES_PAYMENT_METHOD);
   });
 
   it("applies a `succeeded` retrieve on ?refresh=1 — and fulfils the order", async () => {
@@ -419,9 +396,7 @@ describeDb("XPay endpoints with the provider answering (§14.2)", () => {
       .expect(200);
 
     // It asked the provider about *our* PaymentIntent, by the documented retrieve path.
-    expect(asked).toEqual([
-      XPAY_API_PATHS.RETRIEVE_INTENT(fixture.paymentIntentId),
-    ]);
+    expect(asked).toEqual([XPAY_API_PATHS.RETRIEVE_INTENT(fixture.paymentIntentId)]);
     expect(response.body.data.piStatus).toBe(XPAY_PI_STATUS.SUCCEEDED);
 
     // Applied to both records the next reader consults: the attempt ledger and the Payment pointer.
@@ -559,9 +534,7 @@ describeDb("XPay status reads repair a success we recorded but never applied (§
     const asked: string[] = [];
     const refuse = async (path: string): Promise<never> => {
       asked.push(path);
-      throw new Error(
-        "the status read must not call XPay to repair a recorded success",
-      );
+      throw new Error("the status read must not call XPay to repair a recorded success");
     };
     setXPayTransportForTests({
       getSigned: refuse as unknown as GetSigned,
@@ -569,10 +542,7 @@ describeDb("XPay status reads repair a success we recorded but never applied (§
     });
 
     const statusUrl = `${API}/payments/xpay/order/${fixture.orderId}/status`;
-    const response = await request(app)
-      .get(statusUrl)
-      .query(statusProof(fixture))
-      .expect(200);
+    const response = await request(app).get(statusUrl).query(statusProof(fixture)).expect(200);
 
     expect(asked).toEqual([]);
 
@@ -624,9 +594,7 @@ describeDb("XPay status reads repair a success we recorded but never applied (§
       .expect(200);
 
     expect(status.body.data.paymentStatus).toBe("PENDING");
-    expect(status.body.data.piStatus).toBe(
-      XPAY_PI_STATUS.REQUIRES_PAYMENT_METHOD,
-    );
+    expect(status.body.data.piStatus).toBe(XPAY_PI_STATUS.REQUIRES_PAYMENT_METHOD);
 
     const payment = await prisma.payment.findUniqueOrThrow({
       where: { id: fixture.paymentId },

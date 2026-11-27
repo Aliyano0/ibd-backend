@@ -6,15 +6,15 @@
  * served from a cache that is refreshed only when the database is already awake (or very stale).
  * The database is stubbed; time is controlled with fake timers.
  */
-import { jest, describe, it, expect, beforeAll, afterAll } from '@jest/globals';
+import { jest, describe, it, expect, beforeAll, afterAll } from "@jest/globals";
 
-jest.mock('@utils/logger.js');
+jest.mock("@utils/logger.js");
 
 let paymentValue = 3;
 const paymentCount = jest.fn(async (..._args: unknown[]) => paymentValue);
 const dbCall = jest.fn(async (..._args: unknown[]) => 0);
 
-jest.unstable_mockModule('@config/database.js', () => ({
+jest.unstable_mockModule("@config/database.js", () => ({
   prisma: {
     payment: { count: paymentCount },
     processedWebhookEvent: { count: dbCall },
@@ -23,8 +23,8 @@ jest.unstable_mockModule('@config/database.js', () => ({
   },
 }));
 
-const { renderMetrics } = await import('@utils/metrics.js');
-const { markDbActivity } = await import('@utils/db-activity.js');
+const { renderMetrics } = await import("@utils/metrics.js");
+const { markDbActivity } = await import("@utils/db-activity.js");
 
 const scrape = async (): Promise<string> => (await renderMetrics()).body;
 const pendingGauge = (body: string): number | undefined => {
@@ -33,18 +33,21 @@ const pendingGauge = (body: string): number | undefined => {
 };
 const queriesIssued = (): number => paymentCount.mock.calls.length;
 
-describe('database-derived gauges and Neon autosuspend', () => {
+describe("database-derived gauges and Neon autosuspend", () => {
   // One continuous clock for the whole file: the gauge cache is module state, so rewinding time
   // between tests would make an earlier test's cache look like it was written in the future.
   beforeAll(() => {
-    jest.useFakeTimers({ now: new Date('2026-10-20T00:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] });
+    jest.useFakeTimers({
+      now: new Date("2026-10-20T00:00:00Z"),
+      doNotFake: ["nextTick", "setImmediate"],
+    });
   });
 
   afterAll(() => {
     jest.useRealTimers();
   });
 
-  it('queries once on the first scrape and serves the value', async () => {
+  it("queries once on the first scrape and serves the value", async () => {
     const before = queriesIssued();
     const body = await scrape();
 
@@ -52,7 +55,7 @@ describe('database-derived gauges and Neon autosuspend', () => {
     expect(pendingGauge(body)).toBe(3);
   });
 
-  it('does not query again on scrapes while the database is idle', async () => {
+  it("does not query again on scrapes while the database is idle", async () => {
     await scrape();
     const before = queriesIssued();
 
@@ -64,7 +67,7 @@ describe('database-derived gauges and Neon autosuspend', () => {
     expect(queriesIssued()).toBe(before);
   });
 
-  it('refreshes opportunistically when the database was just used for real work', async () => {
+  it("refreshes opportunistically when the database was just used for real work", async () => {
     await scrape();
     paymentValue = 5;
     jest.advanceTimersByTime(90_000);
@@ -77,7 +80,7 @@ describe('database-derived gauges and Neon autosuspend', () => {
     expect(pendingGauge(body)).toBe(5);
   });
 
-  it('does not count its own refresh as activity, so it cannot sustain itself', async () => {
+  it("does not count its own refresh as activity, so it cannot sustain itself", async () => {
     await scrape();
     jest.advanceTimersByTime(90_000);
     markDbActivity();
@@ -92,7 +95,7 @@ describe('database-derived gauges and Neon autosuspend', () => {
     expect(queriesIssued()).toBe(before);
   });
 
-  it('re-checks a quiet database once the staleness bound passes', async () => {
+  it("re-checks a quiet database once the staleness bound passes", async () => {
     await scrape();
     const before = queriesIssued();
 
@@ -102,16 +105,16 @@ describe('database-derived gauges and Neon autosuspend', () => {
     expect(queriesIssued()).toBe(before + 1);
   });
 
-  it('keeps the last good value, rather than dropping the series, when a refresh fails', async () => {
+  it("keeps the last good value, rather than dropping the series, when a refresh fails", async () => {
     const lastGood = pendingGauge(await scrape());
     expect(lastGood).toBeDefined();
     jest.advanceTimersByTime(2 * 3600_000 + 1000);
-    paymentCount.mockRejectedValueOnce(new Error('connection terminated'));
+    paymentCount.mockRejectedValueOnce(new Error("connection terminated"));
 
     expect(pendingGauge(await scrape())).toBe(lastGood);
   });
 
-  it('reports how stale the cached gauges are', async () => {
+  it("reports how stale the cached gauges are", async () => {
     // Pin every gauge's refresh to "now" first (the previous test left one failed refresh behind).
     jest.advanceTimersByTime(2 * 3600_000 + 1000);
     await scrape();

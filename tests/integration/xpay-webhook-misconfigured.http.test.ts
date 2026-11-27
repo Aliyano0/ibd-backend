@@ -30,15 +30,12 @@ delete process.env.XPAY_API_WEBHOOK_SECRET;
 delete process.env.XPAY_WEBHOOK_HMAC_SECRET;
 
 const { XPAY_CONFIG } = await import("@config/xpay.js");
-const { XPAY_WEBHOOK_SIGNATURE_HEADER } =
-  await import("@services/xpay.constants.js");
+const { XPAY_WEBHOOK_SIGNATURE_HEADER } = await import("@services/xpay.constants.js");
 const { signXPayPayload } = await import("@services/xpay-signature.service.js");
 const { default: webhookRoutes } = await import("@routes/webhook.routes.js");
 const { captureRawBody } = await import("@middleware/raw-body.middleware.js");
-const { errorHandler, notFoundHandler } =
-  await import("@middleware/error.middleware.js");
-const { requestIdMiddleware } =
-  await import("@middleware/logging.middleware.js");
+const { errorHandler, notFoundHandler } = await import("@middleware/error.middleware.js");
+const { requestIdMiddleware } = await import("@middleware/logging.middleware.js");
 
 const API = "/api/v1";
 

@@ -14,23 +14,23 @@
  *     signing credentials. Every failure goes through `xpaySanitizeError` first.
  */
 
-import axios from 'axios';
-import { XPAY_CONFIG } from '@config/xpay.js';
-import { signXPayPayload } from '@services/xpay-signature.service.js';
-import { CircuitOpenError, createCircuitBreaker } from '@utils/circuit-breaker.js';
-import { alertOps } from '@services/ops-alert.service.js';
-import { runDetached } from '@utils/detached.js';
-import { Gauge } from '@prometheus-io/client';
-import { metricsRegistry } from '@utils/metrics.js';
-import { ERROR_CODES, HTTP_STATUS } from '@utils/constants.js';
-import logger from '@utils/logger.js';
-import { retryWithBackoff } from '@utils/retry.js';
-import { PaymentGatewayUnavailableError, PaymentProviderError } from '@utils/payment-errors.js';
+import axios from "axios";
+import { XPAY_CONFIG } from "@config/xpay.js";
+import { signXPayPayload } from "@services/xpay-signature.service.js";
+import { CircuitOpenError, createCircuitBreaker } from "@utils/circuit-breaker.js";
+import { alertOps } from "@services/ops-alert.service.js";
+import { runDetached } from "@utils/detached.js";
+import { Gauge } from "@prometheus-io/client";
+import { metricsRegistry } from "@utils/metrics.js";
+import { ERROR_CODES, HTTP_STATUS } from "@utils/constants.js";
+import logger from "@utils/logger.js";
+import { retryWithBackoff } from "@utils/retry.js";
+import { PaymentGatewayUnavailableError, PaymentProviderError } from "@utils/payment-errors.js";
 
 // ── Circuit breaker (one per process; §8.2) ──────────────────────────────────
 
 export const xpayBreaker = createCircuitBreaker({
-  name: 'xpay',
+  name: "xpay",
   ...XPAY_CONFIG.breaker,
   onStateChange: (from, to, name) => {
     logger.warn(`XPay circuit breaker ${from} → ${to}`, {
@@ -45,15 +45,15 @@ export const xpayBreaker = createCircuitBreaker({
     // minutes rather than from the morning report. Only OPEN is alerted: recovery is
     // already visible in the next successful payment and in the D5 digest, and a
     // two-email flap for every outage is noise, not information.
-    if (to === 'OPEN') {
-      runDetached('ops-alert.breaker-open', () =>
+    if (to === "OPEN") {
+      runDetached("ops-alert.breaker-open", () =>
         alertOps({
-          metric: 'xpay.breaker.state',
-          title: 'XPay circuit breaker OPEN — online payments are failing',
+          metric: "xpay.breaker.state",
+          title: "XPay circuit breaker OPEN — online payments are failing",
           details: [
             `transition: ${from} → ${to}`,
             `cooldownMs: ${XPAY_CONFIG.breaker.cooldownMs}`,
-            'checkout hides the online option while OPEN; COD and bank transfer still work',
+            "checkout hides the online option while OPEN; COD and bank transfer still work",
           ],
         }),
       );
@@ -70,12 +70,12 @@ export const xpayBreaker = createCircuitBreaker({
  * because the breaker lives here, and importing it from there would create a cycle.
  */
 new Gauge({
-  name: 'xpay_breaker_state',
-  help: 'Circuit breaker state: 0 = CLOSED, 1 = HALF_OPEN, 2 = OPEN (spec 041 §13)',
+  name: "xpay_breaker_state",
+  help: "Circuit breaker state: 0 = CLOSED, 1 = HALF_OPEN, 2 = OPEN (spec 041 §13)",
   registers: [metricsRegistry],
   collect() {
     const { state } = xpayBreaker.snapshot();
-    this.set(state === 'OPEN' ? 2 : state === 'HALF_OPEN' ? 1 : 0);
+    this.set(state === "OPEN" ? 2 : state === "HALF_OPEN" ? 1 : 0);
   },
 });
 
@@ -106,7 +106,7 @@ export const xpaySanitizeError = (error: unknown): Record<string, unknown> => {
     code: e?.code, // ECONNRESET / ETIMEDOUT / ECONNABORTED / …
     status: e?.status ?? e?.response?.status,
     xpayStatus: data?.responseStatus,
-    xpayMessage: typeof data?.message === 'string' ? data.message : undefined,
+    xpayMessage: typeof data?.message === "string" ? data.message : undefined,
   };
 };
 
@@ -121,7 +121,7 @@ interface XPayEnvelope<T> {
 
 export interface XPayRequestContext {
   path: string;
-  operation: 'create_intent' | 'retrieve_intent';
+  operation: "create_intent" | "retrieve_intent";
   orderId?: string;
   paymentIntentId?: string;
 }
@@ -129,7 +129,7 @@ export interface XPayRequestContext {
 // ── G1 — map a provider failure to a precise, actionable error ───────────────
 
 const textOf = (safe: Record<string, unknown>): string =>
-  `${String(safe.xpayStatus ?? '')} ${String(safe.xpayMessage ?? '')}`.toLowerCase();
+  `${String(safe.xpayStatus ?? "")} ${String(safe.xpayMessage ?? "")}`.toLowerCase();
 
 /**
  * Maps a transport/provider failure to the granular catalogue (§12.1).
@@ -145,29 +145,29 @@ export const mapProviderFailure = (error: unknown, context: XPayRequestContext):
   // Breaker short-circuit: the gateway was never called.
   if (error instanceof CircuitOpenError) {
     const retryAfterSeconds = Math.ceil(error.retryAfterMs / 1000);
-    logger.error('XPay request blocked: circuit open', { ...context, ...safe, retryAfterSeconds });
+    logger.error("XPay request blocked: circuit open", { ...context, ...safe, retryAfterSeconds });
     return new PaymentGatewayUnavailableError(undefined, retryAfterSeconds);
   }
 
   const status = safe.status as number | undefined;
-  const code = String(safe.code ?? '');
+  const code = String(safe.code ?? "");
   const details = { ...safe, operation: context.operation };
 
-  logger.error('XPay request failed', { ...context, ...safe });
+  logger.error("XPay request failed", { ...context, ...safe });
 
   // Transport-level failures first — they carry no HTTP status.
-  if (code === 'ECONNABORTED' || code === 'ETIMEDOUT') {
+  if (code === "ECONNABORTED" || code === "ETIMEDOUT") {
     return new PaymentProviderError(
       ERROR_CODES.PROVIDER_TIMEOUT,
-      'The payment gateway did not respond in time.',
+      "The payment gateway did not respond in time.",
       HTTP_STATUS.GATEWAY_TIMEOUT,
       details,
     );
   }
-  if (['ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EPIPE'].includes(code)) {
+  if (["ECONNRESET", "ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EPIPE"].includes(code)) {
     return new PaymentProviderError(
       ERROR_CODES.NETWORK_ERROR,
-      'We could not reach the payment gateway.',
+      "We could not reach the payment gateway.",
       HTTP_STATUS.BAD_GATEWAY,
       details,
     );
@@ -177,7 +177,7 @@ export const mapProviderFailure = (error: unknown, context: XPayRequestContext):
     // No status and no transport code: unexpected or truncated response.
     return new PaymentProviderError(
       ERROR_CODES.PROVIDER_RESPONSE_MALFORMED,
-      'The payment gateway returned an unexpected response.',
+      "The payment gateway returned an unexpected response.",
       HTTP_STATUS.BAD_GATEWAY,
       details,
     );
@@ -185,25 +185,25 @@ export const mapProviderFailure = (error: unknown, context: XPayRequestContext):
 
   switch (status) {
     case HTTP_STATUS.BAD_REQUEST: {
-      if (text.includes('amount')) {
+      if (text.includes("amount")) {
         return new PaymentProviderError(
           ERROR_CODES.AMOUNT_REJECTED_BY_PROVIDER,
-          'The payment amount was rejected.',
+          "The payment amount was rejected.",
           HTTP_STATUS.BAD_GATEWAY,
           details,
         );
       }
-      if (text.includes('method') || text.includes('gateway')) {
+      if (text.includes("method") || text.includes("gateway")) {
         return new PaymentProviderError(
           ERROR_CODES.PROVIDER_METHOD_NOT_ENABLED,
-          'That payment method is not enabled for this account.',
+          "That payment method is not enabled for this account.",
           HTTP_STATUS.BAD_GATEWAY,
           details,
         );
       }
       return new PaymentProviderError(
         ERROR_CODES.INVALID_REQUEST,
-        'The payment request was rejected.',
+        "The payment request was rejected.",
         HTTP_STATUS.BAD_GATEWAY,
         details,
       );
@@ -213,17 +213,17 @@ export const mapProviderFailure = (error: unknown, context: XPayRequestContext):
     case HTTP_STATUS.FORBIDDEN: {
       // Signature and credentials both surface as 401/403 but need different
       // runbooks: one is a dev fix in our serializer, the other an ops fix in XAP.
-      if (text.includes('signature') || text.includes('sign')) {
+      if (text.includes("signature") || text.includes("sign")) {
         return new PaymentProviderError(
           ERROR_CODES.INVALID_SIGNATURE,
-          'The payment request signature was rejected.',
+          "The payment request signature was rejected.",
           HTTP_STATUS.BAD_GATEWAY,
           details,
         );
       }
       return new PaymentProviderError(
         ERROR_CODES.INVALID_AUTHENTICATION,
-        'The payment gateway credentials were rejected.',
+        "The payment gateway credentials were rejected.",
         HTTP_STATUS.BAD_GATEWAY,
         details,
       );
@@ -232,7 +232,7 @@ export const mapProviderFailure = (error: unknown, context: XPayRequestContext):
     case HTTP_STATUS.NOT_FOUND:
       return new PaymentProviderError(
         ERROR_CODES.INVALID_PAYMENT_INTENT,
-        'The payment intent could not be found.',
+        "The payment intent could not be found.",
         HTTP_STATUS.NOT_FOUND,
         details,
       );
@@ -249,7 +249,7 @@ export const mapProviderFailure = (error: unknown, context: XPayRequestContext):
 
   return new PaymentProviderError(
     ERROR_CODES.INTERNAL_PAYMENT_ERROR,
-    'The payment could not be processed.',
+    "The payment could not be processed.",
     HTTP_STATUS.BAD_GATEWAY,
     details,
   );
@@ -260,7 +260,7 @@ export const mapProviderFailure = (error: unknown, context: XPayRequestContext):
 const malformed = (context: XPayRequestContext): PaymentProviderError =>
   new PaymentProviderError(
     ERROR_CODES.PROVIDER_RESPONSE_MALFORMED,
-    'The payment gateway returned an unexpected response.',
+    "The payment gateway returned an unexpected response.",
     HTTP_STATUS.BAD_GATEWAY,
     { operation: context.operation },
   );
@@ -276,46 +276,46 @@ const unwrapEnvelope = <T>(
   envelope: XPayEnvelope<T> | undefined,
   context: XPayRequestContext,
 ): T => {
-  if (!envelope || typeof envelope !== 'object') throw malformed(context);
+  if (!envelope || typeof envelope !== "object") throw malformed(context);
 
   if (envelope.success === false) {
-    const text = `${envelope.responseStatus ?? ''} ${envelope.message ?? ''}`.toLowerCase();
-    logger.error('XPay returned success:false', {
+    const text = `${envelope.responseStatus ?? ""} ${envelope.message ?? ""}`.toLowerCase();
+    logger.error("XPay returned success:false", {
       ...context,
       responseStatus: envelope.responseStatus,
     });
 
-    if (text.includes('sign')) {
+    if (text.includes("sign")) {
       throw new PaymentProviderError(
         ERROR_CODES.INVALID_SIGNATURE,
-        'The payment request signature was rejected.',
+        "The payment request signature was rejected.",
         HTTP_STATUS.BAD_GATEWAY,
       );
     }
-    if (text.includes('credential') || text.includes('authenticat') || text.includes('api key')) {
+    if (text.includes("credential") || text.includes("authenticat") || text.includes("api key")) {
       throw new PaymentProviderError(
         ERROR_CODES.INVALID_AUTHENTICATION,
-        'The payment gateway credentials were rejected.',
+        "The payment gateway credentials were rejected.",
         HTTP_STATUS.BAD_GATEWAY,
       );
     }
-    if (text.includes('amount')) {
+    if (text.includes("amount")) {
       throw new PaymentProviderError(
         ERROR_CODES.AMOUNT_REJECTED_BY_PROVIDER,
-        'The payment amount was rejected.',
+        "The payment amount was rejected.",
         HTTP_STATUS.BAD_GATEWAY,
       );
     }
-    if (text.includes('method')) {
+    if (text.includes("method")) {
       throw new PaymentProviderError(
         ERROR_CODES.PROVIDER_METHOD_NOT_ENABLED,
-        'That payment method is not enabled for this account.',
+        "That payment method is not enabled for this account.",
         HTTP_STATUS.BAD_GATEWAY,
       );
     }
     throw new PaymentProviderError(
       ERROR_CODES.INVALID_REQUEST,
-      'The payment request was rejected.',
+      "The payment request was rejected.",
       HTTP_STATUS.BAD_GATEWAY,
     );
   }
@@ -362,15 +362,15 @@ export const postSigned = async <T>(
   const serializedBody = JSON.stringify(payload); // ← serialized ONCE
   const signature = signXPayPayload(serializedBody); // ← sign THESE bytes
 
-  return execute<T>({ path, operation: 'create_intent', ...context }, () =>
+  return execute<T>({ path, operation: "create_intent", ...context }, () =>
     axios.request<XPayEnvelope<T>>({
       url: `${XPAY_CONFIG.apiBaseUrl}${path}`,
-      method: 'POST',
+      method: "POST",
       headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': XPAY_CONFIG.apiKey,
-        'x-account-id': XPAY_CONFIG.accountId,
-        'x-signature': signature,
+        "Content-Type": "application/json",
+        "x-api-key": XPAY_CONFIG.apiKey,
+        "x-account-id": XPAY_CONFIG.accountId,
+        "x-signature": signature,
       },
       data: serializedBody, // ← send THE SAME bytes we signed
       timeout: XPAY_CONFIG.timeoutMs,
@@ -394,17 +394,17 @@ export const getSigned = async <T>(
   path: string,
   context: { orderId?: string; paymentIntentId?: string } = {},
 ): Promise<T> => {
-  const requestContext: XPayRequestContext = { path, operation: 'retrieve_intent', ...context };
+  const requestContext: XPayRequestContext = { path, operation: "retrieve_intent", ...context };
 
   return retryWithBackoff(
     () =>
       execute<T>(requestContext, () =>
         axios.request<XPayEnvelope<T>>({
           url: `${XPAY_CONFIG.apiBaseUrl}${path}`,
-          method: 'GET',
+          method: "GET",
           headers: {
-            'x-api-key': XPAY_CONFIG.apiKey,
-            'x-account-id': XPAY_CONFIG.accountId,
+            "x-api-key": XPAY_CONFIG.apiKey,
+            "x-account-id": XPAY_CONFIG.accountId,
           },
           timeout: XPAY_CONFIG.retrieveTimeoutMs,
         }),
@@ -424,7 +424,7 @@ export const getSigned = async <T>(
           ERROR_CODES.PAYMENT_GATEWAY_UNAVAILABLE,
         ];
 
-        if (!retryableCodes.includes(code ?? '')) throw error;
+        if (!retryableCodes.includes(code ?? "")) throw error;
 
         logger.warn(`Retrying XPay retrieve (attempt ${attempt}/3)`, { code });
       },

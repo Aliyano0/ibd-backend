@@ -1,0 +1,141 @@
+# Backend CI (spec 051). Runs on every push and pull request. Where the GitHub plan offers branch protection for this
+# repository, require the jobs marked "required" below before a merge to main. Nothing here deploys: the owner starts
+# deploy-production.yml by hand, and it refuses a commit whose run of this workflow did not succeed.
+#
+# Modeled on the eventplanner CI: format, lint, typecheck, tests, build, then the supply-chain jobs (npm audit, gitleaks,
+# Semgrep) and a Docker build, because the Hugging Face Space builds this repository's Dockerfile and a failed Space
+# build has already happened once (a TypeScript error that jest, which is looser than tsc, let through).
+# Actions are pinned by commit SHA; Dependabot keeps the pins current.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A push to main may be followed by a deploy, so only pull-request runs are cancelled by a newer one.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: Format, lint, typecheck, unit tests, build (required)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # No database here: DB-backed suites detect this placeholder and skip (tests/helpers/db-availability.ts).
+      # They run in the `database` job below. Set explicitly so a runner can never pick up a real URL.
+      DATABASE_URL: postgresql://placeholder:placeholder@localhost:5432/not-configured
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # The Prisma Client is generated, not committed; lint's type-aware rules and the build both need its types.
+      - run: npx prisma generate
+      - run: npm run format:check
+      # Errors fail the build; warnings may not grow past the baseline in package.json (`lint:ci`).
+      - run: npm run lint:ci
+      - run: npm run typecheck
+      - run: npm test
+      # The same build the Docker image runs: tsc and tsc-alias.
+      - run: npm run build
+
+  database:
+    # The DB-backed suites against an empty PostgreSQL made for this job: every migration must apply to it, the result
+    # must match schema.prisma, and the whole test suite must pass. Required since 2026-11-26 (spec 051 §7).
+    name: Migrations on an empty database, drift, DB-backed tests (required)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ibd
+          POSTGRES_PASSWORD: ibd
+          POSTGRES_DB: ibd_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ibd -d ibd_ci" --health-interval 2s --health-timeout 3s --health-retries 30
+    # A throwaway service database made for this job; nothing here is a real secret.
+    env:
+      DATABASE_URL: postgresql://ibd:ibd@localhost:5432/ibd_ci
+      DIRECT_URL: postgresql://ibd:ibd@localhost:5432/ibd_ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - name: Apply every migration to the empty database
+        run: npx prisma migrate deploy
+      - name: The migrated database matches schema.prisma
+        run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+      - name: DB-backed test suites
+        run: npm test
+
+  audit:
+    name: npm audit (high and critical) (required)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: npm audit --audit-level=high
+
+  gitleaks:
+    name: gitleaks (pushed commits) (required)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks
+        run: |
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl -sSfL -o "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum --check --strict
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+      # Fails closed: the script checks that gitleaks read every commit in the range.
+      - name: Scan the commits this push or pull request adds
+        run: bash .github/scripts/gitleaks-scan.sh
+        env:
+          GITLEAKS: ${{ runner.temp }}/gitleaks
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+
+  semgrep:
+    name: Semgrep CE (TypeScript, Node.js, Express; fails on ERROR) (required)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: >-
+          docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:1.179.0
+          semgrep scan --config p/typescript --config p/nodejs --config p/expressjs
+          --severity ERROR --error --metrics off --disable-version-check
+
+  docker:
+    name: Docker image builds (required)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build --pull -t ibd-backend:ci .

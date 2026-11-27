@@ -3,27 +3,22 @@
  * Handles user registration, login, email verification, password reset
  */
 
-import bcrypt from 'bcryptjs';
-import crypto from 'crypto';
-import { prisma } from '@config/database.js';
-import { generateTokenPair } from '@config/jwt.js';
-import {
-  BadRequestError,
-  UnauthorizedError,
-  ConflictError,
-  NotFoundError,
-} from '@utils/errors.js';
-import type { AuthUser } from '@/src/types/express.js';
+import bcrypt from "bcryptjs";
+import crypto from "crypto";
+import { prisma } from "@config/database.js";
+import { generateTokenPair } from "@config/jwt.js";
+import { BadRequestError, UnauthorizedError, ConflictError, NotFoundError } from "@utils/errors.js";
+import type { AuthUser } from "@/src/types/express.js";
 import {
   sendVerificationEmail,
   sendPasswordResetEmail,
   sendWelcomeEmail,
-} from '@services/email.service.js';
+} from "@services/email.service.js";
 import {
   validateEmailForRegistration,
   isSuspiciousName,
   isSuspiciousPhoneNumber,
-} from '@utils/emailValidation.js';
+} from "@utils/emailValidation.js";
 
 const BCRYPT_ROUNDS = 12;
 const VERIFICATION_TOKEN_EXPIRY = 24 * 60 * 60 * 1000; // 24 hours
@@ -52,12 +47,12 @@ interface LoginData {
  * @returns Token string in format: token.timestamp.signature
  */
 const generateSecureToken = (): string => {
-  const token = crypto.randomBytes(32).toString('hex');
+  const token = crypto.randomBytes(32).toString("hex");
   const timestamp = Date.now().toString();
   const signature = crypto
-    .createHmac('sha256', process.env.JWT_SECRET!)
+    .createHmac("sha256", process.env.JWT_SECRET!)
     .update(`${token}:${timestamp}`)
-    .digest('hex');
+    .digest("hex");
 
   return `${token}.${timestamp}.${signature}`;
 };
@@ -69,7 +64,7 @@ const generateSecureToken = (): string => {
  */
 const verifyTokenSignature = (tokenString: string): boolean => {
   try {
-    const parts = tokenString.split('.');
+    const parts = tokenString.split(".");
     if (parts.length !== 3) {
       return false;
     }
@@ -80,16 +75,13 @@ const verifyTokenSignature = (tokenString: string): boolean => {
     }
 
     const expectedSignature = crypto
-      .createHmac('sha256', process.env.JWT_SECRET!)
+      .createHmac("sha256", process.env.JWT_SECRET!)
       .update(`${token}:${timestamp}`)
-      .digest('hex');
+      .digest("hex");
 
     // Use timing-safe comparison to prevent timing attacks
-    return crypto.timingSafeEqual(
-      Buffer.from(signature),
-      Buffer.from(expectedSignature)
-    );
-  } catch (error) {
+    return crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expectedSignature));
+  } catch {
     return false;
   }
 };
@@ -104,13 +96,13 @@ const canSendVerificationEmail = async (email: string): Promise<void> => {
   const recentTokens = await prisma.verificationToken.count({
     where: {
       user: { email: email.toLowerCase() },
-      createdAt: { gte: oneHourAgo }
-    }
+      createdAt: { gte: oneHourAgo },
+    },
   });
 
   if (recentTokens >= VERIFICATION_EMAIL_RATE_LIMIT) {
     throw new BadRequestError(
-      `Too many verification emails requested. Please try again in an hour.`
+      `Too many verification emails requested. Please try again in an hour.`,
     );
   }
 };
@@ -125,14 +117,12 @@ const canSendPasswordResetEmail = async (email: string): Promise<void> => {
   const recentTokens = await prisma.passwordResetToken.count({
     where: {
       user: { email: email.toLowerCase() },
-      createdAt: { gte: oneDayAgo }
-    }
+      createdAt: { gte: oneDayAgo },
+    },
   });
 
   if (recentTokens >= PASSWORD_RESET_RATE_LIMIT) {
-    throw new BadRequestError(
-      `Too many password reset requests. Please try again tomorrow.`
-    );
+    throw new BadRequestError(`Too many password reset requests. Please try again tomorrow.`);
   }
 };
 
@@ -156,7 +146,7 @@ const comparePassword = async (password: string, hash: string): Promise<boolean>
 const isPasswordReused = async (userId: string, newPassword: string): Promise<boolean> => {
   const passwordHistory = await prisma.passwordHistory.findMany({
     where: { userId },
-    orderBy: { createdAt: 'desc' },
+    orderBy: { createdAt: "desc" },
     take: PASSWORD_HISTORY_LIMIT,
   });
 
@@ -184,7 +174,7 @@ const addToPasswordHistory = async (userId: string, passwordHash: string): Promi
   // Keep only last 3 passwords
   const allHistory = await prisma.passwordHistory.findMany({
     where: { userId },
-    orderBy: { createdAt: 'desc' },
+    orderBy: { createdAt: "desc" },
   });
 
   if (allHistory.length > PASSWORD_HISTORY_LIMIT) {
@@ -208,17 +198,17 @@ export const register = async (data: RegisterData) => {
   // Bot protection: Validate email domain
   const emailValidation = validateEmailForRegistration(email);
   if (!emailValidation.valid) {
-    throw new BadRequestError(emailValidation.reason || 'Invalid email address');
+    throw new BadRequestError(emailValidation.reason || "Invalid email address");
   }
 
   // Bot protection: Validate full name
   if (isSuspiciousName(fullName)) {
-    throw new BadRequestError('Please provide a valid name');
+    throw new BadRequestError("Please provide a valid name");
   }
 
   // Bot protection: Validate phone number
   if (phoneNumber && isSuspiciousPhoneNumber(phoneNumber)) {
-    throw new BadRequestError('Please provide a valid phone number');
+    throw new BadRequestError("Please provide a valid phone number");
   }
 
   // Check if user already exists
@@ -231,7 +221,7 @@ export const register = async (data: RegisterData) => {
     if (!existingUser.emailVerified) {
       await canSendVerificationEmail(email);
     }
-    throw new ConflictError('User with this email already exists');
+    throw new ConflictError("User with this email already exists");
   }
 
   // Hash password
@@ -245,7 +235,7 @@ export const register = async (data: RegisterData) => {
       fullName,
       phoneNumber: phoneNumber || null,
       emailVerified: false,
-      role: 'USER',
+      role: "USER",
     },
   });
 
@@ -275,7 +265,7 @@ export const register = async (data: RegisterData) => {
       role: user.role,
       emailVerified: user.emailVerified,
     },
-    message: 'Registration successful. Please check your email to verify your account.',
+    message: "Registration successful. Please check your email to verify your account.",
   };
 };
 
@@ -285,13 +275,13 @@ export const register = async (data: RegisterData) => {
 export const verifyEmail = async (token: string) => {
   // Verify token signature first (prevents tampered tokens from hitting database)
   if (!verifyTokenSignature(token)) {
-    throw new BadRequestError('Invalid verification token');
+    throw new BadRequestError("Invalid verification token");
   }
 
   // Extract the actual token part (before first dot) for database lookup
-  const parts = token.split('.');
+  const parts = token.split(".");
   if (parts.length !== 3 || !parts[0]) {
-    throw new BadRequestError('Invalid verification token');
+    throw new BadRequestError("Invalid verification token");
   }
   const tokenPart: string = parts[0];
 
@@ -299,14 +289,14 @@ export const verifyEmail = async (token: string) => {
   const verificationToken = await prisma.verificationToken.findFirst({
     where: {
       token: {
-        startsWith: tokenPart
-      }
+        startsWith: tokenPart,
+      },
     },
     include: { user: true },
   });
 
   if (!verificationToken) {
-    throw new BadRequestError('Invalid or expired verification token');
+    throw new BadRequestError("Invalid or expired verification token");
   }
 
   // Check if token expired
@@ -314,7 +304,7 @@ export const verifyEmail = async (token: string) => {
     await prisma.verificationToken.delete({
       where: { id: verificationToken.id },
     });
-    throw new BadRequestError('Verification token has expired. Please request a new one.');
+    throw new BadRequestError("Verification token has expired. Please request a new one.");
   }
 
   // Update user email verification status
@@ -332,7 +322,7 @@ export const verifyEmail = async (token: string) => {
   await sendWelcomeEmail(updatedUser.email, updatedUser.fullName);
 
   return {
-    message: 'Email verified successfully. You can now log in.',
+    message: "Email verified successfully. You can now log in.",
   };
 };
 
@@ -345,11 +335,11 @@ export const resendVerificationEmail = async (email: string) => {
   });
 
   if (!user) {
-    throw new NotFoundError('User not found');
+    throw new NotFoundError("User not found");
   }
 
   if (user.emailVerified) {
-    throw new BadRequestError('Email is already verified');
+    throw new BadRequestError("Email is already verified");
   }
 
   // Check rate limit before proceeding
@@ -359,7 +349,7 @@ export const resendVerificationEmail = async (email: string) => {
   await prisma.verificationToken.deleteMany({
     where: {
       userId: user.id,
-      expiresAt: { lt: new Date() }
+      expiresAt: { lt: new Date() },
     },
   });
 
@@ -379,7 +369,7 @@ export const resendVerificationEmail = async (email: string) => {
   await sendVerificationEmail(user.email, verificationToken);
 
   return {
-    message: 'Verification email sent. Please check your inbox.',
+    message: "Verification email sent. Please check your inbox.",
   };
 };
 
@@ -395,13 +385,13 @@ export const login = async (data: LoginData) => {
   });
 
   if (!user) {
-    throw new UnauthorizedError('Invalid email or password');
+    throw new UnauthorizedError("Invalid email or password");
   }
 
   // Check if user registered via Google OAuth (no password set)
   if (!user.password) {
     throw new UnauthorizedError(
-      'This account was created using Google Sign-In. Please use "Sign in with Google" to log in.'
+      'This account was created using Google Sign-In. Please use "Sign in with Google" to log in.',
     );
   }
 
@@ -409,7 +399,7 @@ export const login = async (data: LoginData) => {
   if (user.lockedUntil && user.lockedUntil > new Date()) {
     const remainingTime = Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60000);
     throw new UnauthorizedError(
-      `Account is locked due to too many failed login attempts. Please try again in ${remainingTime} minutes.`
+      `Account is locked due to too many failed login attempts. Please try again in ${remainingTime} minutes.`,
     );
   }
 
@@ -435,21 +425,21 @@ export const login = async (data: LoginData) => {
 
     if (failedAttempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
       throw new UnauthorizedError(
-        'Account locked due to too many failed login attempts. Please try again in 15 minutes.'
+        "Account locked due to too many failed login attempts. Please try again in 15 minutes.",
       );
     }
 
-    throw new UnauthorizedError('Invalid email or password');
+    throw new UnauthorizedError("Invalid email or password");
   }
 
   // Check if email is verified (skip in development for testing)
-  if (!user.emailVerified && process.env.NODE_ENV !== 'development') {
-    throw new UnauthorizedError('Please verify your email before logging in');
+  if (!user.emailVerified && process.env.NODE_ENV !== "development") {
+    throw new UnauthorizedError("Please verify your email before logging in");
   }
 
   // Check if account is active
   if (!user.isActive) {
-    throw new UnauthorizedError('Account is deactivated. Please contact support.');
+    throw new UnauthorizedError("Account is deactivated. Please contact support.");
   }
 
   // Reset failed login attempts
@@ -503,7 +493,7 @@ export const refreshAccessToken = async (refreshToken: string) => {
   });
 
   if (!session) {
-    throw new UnauthorizedError('Invalid refresh token');
+    throw new UnauthorizedError("Invalid refresh token");
   }
 
   // Check if token expired
@@ -511,12 +501,12 @@ export const refreshAccessToken = async (refreshToken: string) => {
     await prisma.session.delete({
       where: { id: session.id },
     });
-    throw new UnauthorizedError('Refresh token has expired. Please log in again.');
+    throw new UnauthorizedError("Refresh token has expired. Please log in again.");
   }
 
   // Check if user is still active
   if (!session.user.isActive) {
-    throw new UnauthorizedError('Account is deactivated');
+    throw new UnauthorizedError("Account is deactivated");
   }
 
   // Generate new access token
@@ -542,7 +532,7 @@ export const logout = async (refreshToken: string) => {
   });
 
   return {
-    message: 'Logged out successfully',
+    message: "Logged out successfully",
   };
 };
 
@@ -555,7 +545,7 @@ export const logoutAll = async (userId: string) => {
   });
 
   return {
-    message: 'Logged out from all devices successfully',
+    message: "Logged out from all devices successfully",
   };
 };
 
@@ -570,7 +560,7 @@ export const requestPasswordReset = async (email: string) => {
   // Don't reveal if user exists or not (security best practice)
   if (!user) {
     return {
-      message: 'If an account exists with this email, a password reset link has been sent.',
+      message: "If an account exists with this email, a password reset link has been sent.",
     };
   }
 
@@ -581,7 +571,7 @@ export const requestPasswordReset = async (email: string) => {
   await prisma.passwordResetToken.deleteMany({
     where: {
       userId: user.id,
-      expiresAt: { lt: new Date() }
+      expiresAt: { lt: new Date() },
     },
   });
 
@@ -601,7 +591,7 @@ export const requestPasswordReset = async (email: string) => {
   await sendPasswordResetEmail(user.email, resetToken);
 
   return {
-    message: 'If an account exists with this email, a password reset link has been sent.',
+    message: "If an account exists with this email, a password reset link has been sent.",
   };
 };
 
@@ -611,13 +601,13 @@ export const requestPasswordReset = async (email: string) => {
 export const resetPassword = async (token: string, newPassword: string) => {
   // Verify token signature first (prevents tampered tokens from hitting database)
   if (!verifyTokenSignature(token)) {
-    throw new BadRequestError('Invalid reset token');
+    throw new BadRequestError("Invalid reset token");
   }
 
   // Extract the actual token part (before first dot) for database lookup
-  const parts = token.split('.');
+  const parts = token.split(".");
   if (parts.length !== 3 || !parts[0]) {
-    throw new BadRequestError('Invalid reset token');
+    throw new BadRequestError("Invalid reset token");
   }
   const tokenPart: string = parts[0];
 
@@ -625,14 +615,14 @@ export const resetPassword = async (token: string, newPassword: string) => {
   const resetToken = await prisma.passwordResetToken.findFirst({
     where: {
       token: {
-        startsWith: tokenPart
-      }
+        startsWith: tokenPart,
+      },
     },
     include: { user: true },
   });
 
   if (!resetToken) {
-    throw new BadRequestError('Invalid or expired reset token');
+    throw new BadRequestError("Invalid or expired reset token");
   }
 
   // Check if token expired
@@ -640,13 +630,13 @@ export const resetPassword = async (token: string, newPassword: string) => {
     await prisma.passwordResetToken.delete({
       where: { id: resetToken.id },
     });
-    throw new BadRequestError('Reset token has expired. Please request a new one.');
+    throw new BadRequestError("Reset token has expired. Please request a new one.");
   }
 
   // Check if password was used before
   const isReused = await isPasswordReused(resetToken.userId, newPassword);
   if (isReused) {
-    throw new BadRequestError('Cannot reuse any of your last 3 passwords');
+    throw new BadRequestError("Cannot reuse any of your last 3 passwords");
   }
 
   // Hash new password
@@ -676,7 +666,7 @@ export const resetPassword = async (token: string, newPassword: string) => {
   });
 
   return {
-    message: 'Password reset successfully. Please log in with your new password.',
+    message: "Password reset successfully. Please log in with your new password.",
   };
 };
 
@@ -686,7 +676,7 @@ export const resetPassword = async (token: string, newPassword: string) => {
 export const changePassword = async (
   userId: string,
   currentPassword: string,
-  newPassword: string
+  newPassword: string,
 ) => {
   // Get user
   const user = await prisma.user.findUnique({
@@ -694,26 +684,26 @@ export const changePassword = async (
   });
 
   if (!user) {
-    throw new NotFoundError('User not found');
+    throw new NotFoundError("User not found");
   }
 
   // Check if user registered via OAuth (no password)
   if (!user.password) {
     throw new BadRequestError(
-      'Cannot change password for OAuth accounts. Your account was created using Google Sign-In.'
+      "Cannot change password for OAuth accounts. Your account was created using Google Sign-In.",
     );
   }
 
   // Verify current password
   const isPasswordValid = await comparePassword(currentPassword, user.password);
   if (!isPasswordValid) {
-    throw new UnauthorizedError('Current password is incorrect');
+    throw new UnauthorizedError("Current password is incorrect");
   }
 
   // Check if password was used before
   const isReused = await isPasswordReused(userId, newPassword);
   if (isReused) {
-    throw new BadRequestError('Cannot reuse any of your last 3 passwords');
+    throw new BadRequestError("Cannot reuse any of your last 3 passwords");
   }
 
   // Hash new password
@@ -733,7 +723,7 @@ export const changePassword = async (
   // For now, we'll keep all sessions active
 
   return {
-    message: 'Password changed successfully',
+    message: "Password changed successfully",
   };
 };
 
@@ -751,17 +741,17 @@ export const deleteAccount = async (userId: string, password?: string) => {
   });
 
   if (!user) {
-    throw new NotFoundError('User not found');
+    throw new NotFoundError("User not found");
   }
 
   // If user has a password (not OAuth), verify it
   if (user.password && password) {
     const isPasswordValid = await comparePassword(password, user.password);
     if (!isPasswordValid) {
-      throw new UnauthorizedError('Password is incorrect');
+      throw new UnauthorizedError("Password is incorrect");
     }
   } else if (user.password && !password) {
-    throw new BadRequestError('Password is required to delete your account');
+    throw new BadRequestError("Password is required to delete your account");
   }
 
   // Soft delete: set isActive to false
@@ -776,7 +766,7 @@ export const deleteAccount = async (userId: string, password?: string) => {
   });
 
   return {
-    message: 'Account deleted successfully',
+    message: "Account deleted successfully",
     ordersCount: user.orders.length,
   };
 };

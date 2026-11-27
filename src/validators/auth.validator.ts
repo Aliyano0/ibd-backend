@@ -3,7 +3,7 @@
  * Using Zod for runtime validation
  */
 
-import { z } from 'zod';
+import { z } from "zod";
 
 /**
  * Password validation requirements:
@@ -15,16 +15,16 @@ import { z } from 'zod';
  */
 const passwordSchema = z
   .string()
-  .min(8, 'Password must be at least 8 characters')
-  .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
-  .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
-  .regex(/[0-9]/, 'Password must contain at least one number')
-  .regex(/[^A-Za-z0-9]/, 'Password must contain at least one special character');
+  .min(8, "Password must be at least 8 characters")
+  .regex(/[A-Z]/, "Password must contain at least one uppercase letter")
+  .regex(/[a-z]/, "Password must contain at least one lowercase letter")
+  .regex(/[0-9]/, "Password must contain at least one number")
+  .regex(/[^A-Za-z0-9]/, "Password must contain at least one special character");
 
 /**
  * Email validation
  */
-const emailSchema = z.email('Invalid email format');
+const emailSchema = z.email("Invalid email format");
 
 /**
  * Register validation schema
@@ -32,7 +32,7 @@ const emailSchema = z.email('Invalid email format');
 export const registerSchema = z.object({
   email: emailSchema,
   password: passwordSchema,
-  fullName: z.string().min(2, 'Full name must be at least 2 characters').max(100),
+  fullName: z.string().min(2, "Full name must be at least 2 characters").max(100),
   phoneNumber: z.string().optional(),
 });
 
@@ -41,14 +41,14 @@ export const registerSchema = z.object({
  */
 export const loginSchema = z.object({
   email: emailSchema,
-  password: z.string().min(1, 'Password is required'),
+  password: z.string().min(1, "Password is required"),
 });
 
 /**
  * Verify email validation schema
  */
 export const verifyEmailSchema = z.object({
-  token: z.string().min(1, 'Verification token is required'),
+  token: z.string().min(1, "Verification token is required"),
 });
 
 /**
@@ -62,7 +62,7 @@ export const requestPasswordResetSchema = z.object({
  * Reset password validation schema
  */
 export const resetPasswordSchema = z.object({
-  token: z.string().min(1, 'Reset token is required'),
+  token: z.string().min(1, "Reset token is required"),
   password: passwordSchema,
 });
 
@@ -70,13 +70,13 @@ export const resetPasswordSchema = z.object({
  * Refresh token validation schema
  */
 export const refreshTokenSchema = z.object({
-  refreshToken: z.string().min(1, 'Refresh token is required'),
+  refreshToken: z.string().min(1, "Refresh token is required"),
 });
 
 /**
  * Change password validation schema (for authenticated users)
  */
 export const changePasswordSchema = z.object({
-  currentPassword: z.string().min(1, 'Current password is required'),
+  currentPassword: z.string().min(1, "Current password is required"),
   newPassword: passwordSchema,
 });

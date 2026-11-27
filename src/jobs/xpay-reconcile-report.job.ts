@@ -10,12 +10,12 @@
  * without a database and its wording is reviewable in one place.
  */
 
-import { prisma } from '@config/database.js';
-import { XPAY_CONFIG } from '@config/xpay.js';
-import { sendXPayReconcileReportEmail } from '@services/email.service.js';
-import { describeError } from '@utils/describe-error.js';
-import { xpayMetrics } from '@utils/metrics.js';
-import logger from '@utils/logger.js';
+import { prisma } from "@config/database.js";
+import { XPAY_CONFIG } from "@config/xpay.js";
+import { sendXPayReconcileReportEmail } from "@services/email.service.js";
+import { describeError } from "@utils/describe-error.js";
+import { xpayMetrics } from "@utils/metrics.js";
+import logger from "@utils/logger.js";
 
 export interface ReportRow {
   label: string;
@@ -25,7 +25,7 @@ export interface ReportRow {
 export interface ReportSection {
   title: string;
   /** `clean` = nothing found · `findings` = needs a human · `untracked` = no data source */
-  status: 'clean' | 'findings' | 'untracked';
+  status: "clean" | "findings" | "untracked";
   summary: string;
   rows: ReportRow[];
 }
@@ -41,8 +41,8 @@ export interface ReconcileReportInput {
 
 const section = (title: string, rows: ReportRow[], cleanSummary: string): ReportSection =>
   rows.length > 0
-    ? { title, status: 'findings', summary: `${rows.length} to review`, rows }
-    : { title, status: 'clean', summary: cleanSummary, rows: [] };
+    ? { title, status: "findings", summary: `${rows.length} to review`, rows }
+    : { title, status: "clean", summary: cleanSummary, rows: [] };
 
 /**
  * Builds the digest from already-queried rows.
@@ -55,56 +55,48 @@ export const buildReconcileReport = (
 ): { subject: string; html: string; hasFindings: boolean; sections: ReportSection[] } => {
   const sections: ReportSection[] = [
     section(
-      'Non-terminal PaymentIntents older than 1 h',
+      "Non-terminal PaymentIntents older than 1 h",
       input.strandedIntents,
-      '0 — clean (every attempt has reached a final state)',
+      "0 — clean (every attempt has reached a final state)",
     ),
-    section('AMOUNT_MISMATCH — refund owed', input.amountMismatches, '0 — clean'),
+    section("AMOUNT_MISMATCH — refund owed", input.amountMismatches, "0 — clean"),
+    section("PAID_AFTER_CANCEL — refund or re-fulfil decision", input.paidAfterCancel, "0 — clean"),
+    section("ORDER_TOTAL_CHANGED — review before shipping", input.orderTotalChanged, "0 — clean"),
     section(
-      'PAID_AFTER_CANCEL — refund or re-fulfil decision',
-      input.paidAfterCancel,
-      '0 — clean',
-    ),
-    section(
-      'ORDER_TOTAL_CHANGED — review before shipping',
-      input.orderTotalChanged,
-      '0 — clean',
-    ),
-    section(
-      'Dead-lettered webhook events (never applied)',
+      "Dead-lettered webhook events (never applied)",
       input.deadLettered,
-      '0 — clean (every delivered event was applied)',
+      "0 — clean (every delivered event was applied)",
     ),
     section(
-      'Accepted-but-unapplied webhook events',
+      "Accepted-but-unapplied webhook events",
       input.acceptedUnapplied,
-      '0 — clean (nothing queued)',
+      "0 — clean (nothing queued)",
     ),
     {
-      title: 'Out-of-order webhook anomalies (xpay.webhook.out_of_order)',
-      status: 'untracked',
+      title: "Out-of-order webhook anomalies (xpay.webhook.out_of_order)",
+      status: "untracked",
       summary:
-        'not tracked by this report (it has no queryable source) — it is counted by the ' +
-        'metrics endpoint instead: query `increase(xpay_webhook_out_of_order_total[1d])` ' +
-        'in Grafana. The log line (`metric: xpay.webhook.out_of_order`) stays the forensic ' +
-        'record.',
+        "not tracked by this report (it has no queryable source) — it is counted by the " +
+        "metrics endpoint instead: query `increase(xpay_webhook_out_of_order_total[1d])` " +
+        "in Grafana. The log line (`metric: xpay.webhook.out_of_order`) stays the forensic " +
+        "record.",
       rows: [],
     },
   ];
 
-  const attention = sections.filter((entry) => entry.status === 'findings');
+  const attention = sections.filter((entry) => entry.status === "findings");
   const bodyRows = sections
     .map((entry) => {
       const badge =
-        entry.status === 'findings' ? '⚠️ NEEDS REVIEW' : entry.status === 'clean' ? '✅' : 'ℹ️';
+        entry.status === "findings" ? "⚠️ NEEDS REVIEW" : entry.status === "clean" ? "✅" : "ℹ️";
 
       const rows = entry.rows
-        .map((row) => `<li>${row.label}${row.detail ? ` — <code>${row.detail}</code>` : ''}</li>`)
-        .join('');
+        .map((row) => `<li>${row.label}${row.detail ? ` — <code>${row.detail}</code>` : ""}</li>`)
+        .join("");
 
-      return `<h3>${badge} ${entry.title}</h3><p>${entry.summary}</p>${rows ? `<ul>${rows}</ul>` : ''}`;
+      return `<h3>${badge} ${entry.title}</h3><p>${entry.summary}</p>${rows ? `<ul>${rows}</ul>` : ""}`;
     })
-    .join('');
+    .join("");
 
   const generatedAt = new Date().toISOString();
   const day = generatedAt.slice(0, 10);
@@ -124,8 +116,8 @@ export const buildReconcileReport = (
     html:
       `<h2>XPay daily reconciliation report</h2><p>Generated ${generatedAt}</p>` +
       (attention.length > 0
-        ? `<p><strong>Needs review: ${attention.map((entry) => entry.title).join(' · ')}</strong></p>`
-        : '<p>No money is unaccounted for.</p>') +
+        ? `<p><strong>Needs review: ${attention.map((entry) => entry.title).join(" · ")}</strong></p>`
+        : "<p>No money is unaccounted for.</p>") +
       bodyRows,
     hasFindings: attention.length > 0,
     sections,
@@ -141,24 +133,24 @@ const collectReportInput = async (): Promise<ReconcileReportInput> => {
     await Promise.all([
       prisma.xPayPaymentAttempt.findMany({
         where: {
-          piStatus: { in: ['requires_payment_method', 'requires_action', 'requires_capture'] },
+          piStatus: { in: ["requires_payment_method", "requires_action", "requires_capture"] },
           createdAt: { lt: hourAgo },
         },
         take,
         select: { xpayPaymentIntentId: true, orderId: true, piStatus: true, createdAt: true },
       }),
       prisma.payment.findMany({
-        where: { xpayReviewFlag: 'AMOUNT_MISMATCH' },
+        where: { xpayReviewFlag: "AMOUNT_MISMATCH" },
         take,
         select: { orderId: true, xpayAmountSent: true, xpayFailureMessage: true },
       }),
       prisma.payment.findMany({
-        where: { xpayReviewFlag: 'PAID_AFTER_CANCEL' },
+        where: { xpayReviewFlag: "PAID_AFTER_CANCEL" },
         take,
         select: { orderId: true, xpayAmountSent: true },
       }),
       prisma.payment.findMany({
-        where: { xpayReviewFlag: 'ORDER_TOTAL_CHANGED' },
+        where: { xpayReviewFlag: "ORDER_TOTAL_CHANGED" },
         take,
         select: { orderId: true },
       }),
@@ -195,13 +187,13 @@ const collectReportInput = async (): Promise<ReconcileReportInput> => {
     orderTotalChanged: totalChanged.map((payment) => ({ label: `order=${payment.orderId}` })),
     deadLettered: deadLettered.map((event) => ({
       label: event.eventKey,
-      detail: `${event.eventType} order=${event.orderId ?? 'n/a'} attempts=${event.attempts} err=${
-        event.lastError ?? 'n/a'
+      detail: `${event.eventType} order=${event.orderId ?? "n/a"} attempts=${event.attempts} err=${
+        event.lastError ?? "n/a"
       }`,
     })),
     acceptedUnapplied: unapplied.map((event) => ({
       label: event.eventKey,
-      detail: `${event.eventType} order=${event.orderId ?? 'n/a'} attempts=${event.attempts}`,
+      detail: `${event.eventType} order=${event.orderId ?? "n/a"} attempts=${event.attempts}`,
     })),
   };
 };
@@ -215,7 +207,7 @@ const collectReportInput = async (): Promise<ReconcileReportInput> => {
  */
 export const sendXPayReconciliationReport = async (): Promise<void> => {
   if (!XPAY_CONFIG.reconcileReport.enabled) {
-    logger.info('[XPayReport] Daily reconciliation report disabled');
+    logger.info("[XPayReport] Daily reconciliation report disabled");
     return;
   }
 
@@ -225,7 +217,7 @@ export const sendXPayReconciliationReport = async (): Promise<void> => {
 
   if (recipients.length === 0) {
     logger.error(
-      '[XPayReport] No recipients configured (XPAY_RECONCILE_REPORT_RECIPIENTS / ADMIN_EMAIL)',
+      "[XPayReport] No recipients configured (XPAY_RECONCILE_REPORT_RECIPIENTS / ADMIN_EMAIL)",
     );
     return;
   }
@@ -234,9 +226,9 @@ export const sendXPayReconciliationReport = async (): Promise<void> => {
     const report = buildReconcileReport(await collectReportInput());
 
     if (report.hasFindings) {
-      logger.error('[XPayReport] Reconciliation report needs review', {
+      logger.error("[XPayReport] Reconciliation report needs review", {
         sections: report.sections
-          .filter((entry) => entry.status === 'findings')
+          .filter((entry) => entry.status === "findings")
           .map((entry) => `${entry.title}: ${entry.summary}`),
       });
     }
@@ -245,17 +237,17 @@ export const sendXPayReconciliationReport = async (): Promise<void> => {
       await sendXPayReconcileReportEmail(recipient, report.subject, report.html);
     }
 
-    logger.info('[XPayReport] Daily reconciliation report sent', {
+    logger.info("[XPayReport] Daily reconciliation report sent", {
       recipients: recipients.length,
       hasFindings: report.hasFindings,
-      metric: 'xpay.reconcile_report.sent',
+      metric: "xpay.reconcile_report.sent",
     });
     // §13 (D5) alerts on the **absence** of an increase in this counter, so every sent
     // report increments it — findings or not. A report with nothing to say is exactly
     // the healthy case that must still be visible.
     xpayMetrics.reportSent.inc();
   } catch (error) {
-    logger.error('[XPayReport] Daily reconciliation report failed', {
+    logger.error("[XPayReport] Daily reconciliation report failed", {
       error: describeError(error),
     });
 

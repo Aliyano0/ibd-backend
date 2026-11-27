@@ -1,5 +1,5 @@
-import { Router } from 'express';
-import { provideCsrfToken } from '@middleware/csrf.middleware.js';
+import { Router } from "express";
+import { provideCsrfToken } from "@middleware/csrf.middleware.js";
 
 const router = Router();
 
@@ -11,6 +11,6 @@ const router = Router();
  * GET /api/v1/csrf-token
  * Provides CSRF token for frontend
  */
-router.get('/csrf-token', provideCsrfToken);
+router.get("/csrf-token", provideCsrfToken);
 
 export default router;

@@ -42,7 +42,7 @@ class SimpleCache {
 
   // Delete keys matching pattern
   deletePattern(pattern: string): void {
-    const regex = new RegExp(pattern.replace('*', '.*'));
+    const regex = new RegExp(pattern.replace("*", ".*"));
     for (const key of this.cache.keys()) {
       if (regex.test(key)) {
         this.cache.delete(key);
@@ -85,10 +85,14 @@ class SimpleCache {
 // Singleton instance
 export const cache = new SimpleCache();
 
-// Auto-cleanup every 5 minutes
-setInterval(() => {
-  cache.cleanExpired();
-}, 5 * 60 * 1000);
+// Auto-cleanup every 5 minutes. `unref`: housekeeping must never be what keeps the process alive (the HTTP server
+// does that), or a test run that imports this module never exits.
+setInterval(
+  () => {
+    cache.cleanExpired();
+  },
+  5 * 60 * 1000,
+).unref();
 
 // Helper function to generate cache keys
 export const cacheKeys = {
@@ -102,7 +106,7 @@ export const cacheKeys = {
 
 // Helper to invalidate product-related caches
 export const invalidateProductCache = (productId?: string) => {
-  cache.deletePattern('products:list:*');
+  cache.deletePattern("products:list:*");
   cache.delete(cacheKeys.topSellers());
 
   if (productId) {
@@ -113,6 +117,6 @@ export const invalidateProductCache = (productId?: string) => {
 
 // Helper to invalidate category-related caches
 export const invalidateCategoryCache = () => {
-  cache.deletePattern('categories:*');
-  cache.deletePattern('products:list:*'); // Products are filtered by category
+  cache.deletePattern("categories:*");
+  cache.deletePattern("products:list:*"); // Products are filtered by category
 };

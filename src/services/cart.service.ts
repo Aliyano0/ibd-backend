@@ -1,8 +1,14 @@
-import { prisma } from '@config/database.js';
-import { BadRequestError, NotFoundError } from '@utils/errors.js';
-import type { Prisma } from '@prisma/client';
-import type { AddToCartData, UpdateCartItemData } from '@validators/cart.validator.js';
-import { assertGiftWrapAllowed, getGiftWrapContext, isWrapStillAllowed, feeForLine } from '@services/gift-wrap.service.js';
+import { prisma } from "@config/database.js";
+import { BadRequestError, NotFoundError } from "@utils/errors.js";
+import type { Prisma } from "@prisma/client";
+import type { AddToCartData, UpdateCartItemData } from "@validators/cart.validator.js";
+import {
+  assertGiftWrapAllowed,
+  getGiftWrapContext,
+  isWrapStillAllowed,
+  feeForLine,
+} from "@services/gift-wrap.service.js";
+import { variantRequiredError } from "./variant-selection.js";
 
 // ============================================
 // CART SERVICES
@@ -28,7 +34,7 @@ export const getOrCreateCart = async (userId: string) => {
               giftWrapAvailable: true,
               images: {
                 take: 1,
-                orderBy: { displayOrder: 'asc' },
+                orderBy: { displayOrder: "asc" },
               },
               categories: {
                 take: 1,
@@ -64,7 +70,7 @@ export const getOrCreateCart = async (userId: string) => {
                 giftWrapAvailable: true,
                 images: {
                   take: 1,
-                  orderBy: { displayOrder: 'asc' },
+                  orderBy: { displayOrder: "asc" },
                 },
                 categories: {
                   take: 1,
@@ -117,7 +123,7 @@ export const getCart = async (userId: string) => {
             isActive: true,
             images: {
               take: 1,
-              orderBy: { displayOrder: 'asc' },
+              orderBy: { displayOrder: "asc" },
             },
           },
         });
@@ -146,19 +152,21 @@ export const getCart = async (userId: string) => {
           price: Number(item.product.price),
           categories: item.product.categories, // Explicitly preserve categories
         },
-        variant: variant ? {
-          id: variant.id,
-          name: variant.name,
-          price: Number(variant.price),
-          attributes: variant.attributes,
-          stockQuantity: variant.stockQuantity,
-          isActive: variant.isActive,
-          images: variant.images,
-        } : null,
+        variant: variant
+          ? {
+              id: variant.id,
+              name: variant.name,
+              price: Number(variant.price),
+              attributes: variant.attributes,
+              stockQuantity: variant.stockQuantity,
+              isActive: variant.isActive,
+              images: variant.images,
+            }
+          : null,
         itemTotal,
         effectivePrice: price,
       };
-    })
+    }),
   );
 
   return {
@@ -187,18 +195,26 @@ export const addToCart = async (userId: string, data: AddToCartData) => {
   });
 
   if (!product) {
-    throw new NotFoundError('Product not found');
+    throw new NotFoundError("Product not found");
   }
 
   if (!product.isActive) {
-    throw new BadRequestError('Product is not available');
+    throw new BadRequestError("Product is not available");
+  }
+
+  // Spec 051 §7.6: a product with sizes or colours cannot go in the cart without one
+  if (!data.variantId) {
+    const options = await prisma.productVariant.count({
+      where: { productId: product.id, isActive: true },
+    });
+    if (options > 0) {
+      throw variantRequiredError(product, "Pick one before adding it to your cart.");
+    }
   }
 
   // Check stock availability
   if (product.stockQuantity < data.quantity) {
-    throw new BadRequestError(
-      `Insufficient stock. Only ${product.stockQuantity} items available`,
-    );
+    throw new BadRequestError(`Insufficient stock. Only ${product.stockQuantity} items available`);
   }
 
   // Gift wrap (spec 047): refuse clearly when the feature is off or the product does not allow it
@@ -212,11 +228,11 @@ export const addToCart = async (userId: string, data: AddToCartData) => {
     });
 
     if (!variant || variant.productId !== data.productId) {
-      throw new NotFoundError('Product variant not found');
+      throw new NotFoundError("Product variant not found");
     }
 
     if (!variant.isActive) {
-      throw new BadRequestError('Product variant is not available');
+      throw new BadRequestError("Product variant is not available");
     }
 
     if (variant.stockQuantity < data.quantity) {
@@ -309,7 +325,7 @@ export const updateCartItem = async (
   });
 
   if (!cartItem) {
-    throw new NotFoundError('Cart item not found');
+    throw new NotFoundError("Cart item not found");
   }
 
   // Check stock availability (only when the quantity is changing)
@@ -320,7 +336,7 @@ export const updateCartItem = async (
       });
 
       if (!variant) {
-        throw new NotFoundError('Product variant not found');
+        throw new NotFoundError("Product variant not found");
       }
 
       if (variant.stockQuantity < data.quantity) {
@@ -377,7 +393,7 @@ export const removeFromCart = async (userId: string, cartItemId: string) => {
   });
 
   if (!cartItem) {
-    throw new NotFoundError('Cart item not found');
+    throw new NotFoundError("Cart item not found");
   }
 
   await prisma.cartItem.delete({
@@ -401,7 +417,7 @@ export const clearCart = async (userId: string) => {
   });
 
   return {
-    message: 'Cart cleared successfully',
+    message: "Cart cleared successfully",
   };
 };
 

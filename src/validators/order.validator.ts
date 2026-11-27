@@ -1,5 +1,5 @@
-import { z } from 'zod';
-import { giftMessageSchema } from '@utils/gift-wrap.js';
+import { z } from "zod";
+import { giftMessageSchema } from "@utils/gift-wrap.js";
 
 // ═══════════════════════════════════════════════════════════════
 // Phone Number Normalization
@@ -14,13 +14,13 @@ import { giftMessageSchema } from '@utils/gift-wrap.js';
  */
 const normalizePhone = (phone: string): string => {
   // Remove all non-digit characters
-  let digits = phone.replace(/\D/g, '');
+  const digits = phone.replace(/\D/g, "");
 
   // Handle Pakistani numbers
-  if (digits.startsWith('92')) {
+  if (digits.startsWith("92")) {
     // Already has country code
     return `+${digits}`;
-  } else if (digits.startsWith('0')) {
+  } else if (digits.startsWith("0")) {
     // Remove leading 0, add country code
     return `+92${digits.substring(1)}`;
   } else if (digits.length === 10) {
@@ -33,107 +33,116 @@ const normalizePhone = (phone: string): string => {
 
 // Order Validators
 
-export const createOrderSchema = z.object({
-  shippingAddress: z.object({
-    fullName: z.string().min(1, 'Full name is required'),
-    phoneNumber: z.string()
-      .transform(normalizePhone)
-      .refine(
-        (val) => /^\+92[0-9]{10}$/.test(val),
-        'Invalid Pakistani phone number'
-      ),
-    addressLine1: z.string().min(1, 'Address line 1 is required'),
-    addressLine2: z.string().optional(),
-    city: z.string().min(1, 'City is required'),
-    state: z.string().min(1, 'State is required'),
-    postalCode: z.string().min(1, 'Postal code is required'),
-    country: z.string().default('Pakistan'),
-  }),
-  billingAddress: z
-    .object({
-      fullName: z.string().min(1, 'Full name is required'),
-      phoneNumber: z.string()
+export const createOrderSchema = z
+  .object({
+    shippingAddress: z.object({
+      fullName: z.string().min(1, "Full name is required"),
+      phoneNumber: z
+        .string()
         .transform(normalizePhone)
-        .refine(
-          (val) => /^\+92[0-9]{10}$/.test(val),
-          'Invalid Pakistani phone number'
-        ),
-      addressLine1: z.string().min(1, 'Address line 1 is required'),
+        .refine((val) => /^\+92[0-9]{10}$/.test(val), "Invalid Pakistani phone number"),
+      addressLine1: z.string().min(1, "Address line 1 is required"),
       addressLine2: z.string().optional(),
-      city: z.string().min(1, 'City is required'),
-      state: z.string().min(1, 'State is required'),
-      postalCode: z.string().min(1, 'Postal code is required'),
-      country: z.string().default('Pakistan'),
-    })
-    .optional(),
-  paymentMethod: z.enum(['COD', 'BANK_TRANSFER', 'XPAY_ONLINE'], {
-    message: 'Payment method must be COD, BANK_TRANSFER or XPAY_ONLINE',
-  }),
-  // Bank transfer fields (required when paymentMethod is BANK_TRANSFER — enforced via superRefine)
-  paymentAccountSelected: z.enum(['bank', 'easypaisa', 'jazzcash', 'nayapay']).optional(),
-  receiptToken: z.string().min(1, 'Receipt token is required for bank transfer').optional(),
-  notes: z.string().optional(),
-  sameAsShipping: z.boolean().optional().default(false),
+      city: z.string().min(1, "City is required"),
+      state: z.string().min(1, "State is required"),
+      postalCode: z.string().min(1, "Postal code is required"),
+      country: z.string().default("Pakistan"),
+    }),
+    billingAddress: z
+      .object({
+        fullName: z.string().min(1, "Full name is required"),
+        phoneNumber: z
+          .string()
+          .transform(normalizePhone)
+          .refine((val) => /^\+92[0-9]{10}$/.test(val), "Invalid Pakistani phone number"),
+        addressLine1: z.string().min(1, "Address line 1 is required"),
+        addressLine2: z.string().optional(),
+        city: z.string().min(1, "City is required"),
+        state: z.string().min(1, "State is required"),
+        postalCode: z.string().min(1, "Postal code is required"),
+        country: z.string().default("Pakistan"),
+      })
+      .optional(),
+    paymentMethod: z.enum(["COD", "BANK_TRANSFER", "XPAY_ONLINE"], {
+      message: "Payment method must be COD, BANK_TRANSFER or XPAY_ONLINE",
+    }),
+    // Bank transfer fields (required when paymentMethod is BANK_TRANSFER — enforced via superRefine)
+    paymentAccountSelected: z.enum(["bank", "easypaisa", "jazzcash", "nayapay"]).optional(),
+    receiptToken: z.string().min(1, "Receipt token is required for bank transfer").optional(),
+    notes: z.string().optional(),
+    sameAsShipping: z.boolean().optional().default(false),
 
-  // Guest checkout fields
-  guestEmail: z.string().email('Valid email is required').optional(),
-  guestPhone: z.string()
-    .transform(normalizePhone)
-    .refine(
-      (val) => /^\+92[0-9]{10}$/.test(val),
-      'Invalid Pakistani phone number'
-    )
-    .optional(),
-  guestFullName: z.string().min(1, 'Full name is required').optional(),
+    // Guest checkout fields
+    guestEmail: z.string().email("Valid email is required").optional(),
+    guestPhone: z
+      .string()
+      .transform(normalizePhone)
+      .refine((val) => /^\+92[0-9]{10}$/.test(val), "Invalid Pakistani phone number")
+      .optional(),
+    guestFullName: z.string().min(1, "Full name is required").optional(),
 
-  // Cart items for guest orders (no DB cart)
-  items: z.array(z.object({
-    productId: z.string().min(1, 'Product ID is required'),
-    variantId: z.string().optional(),
-    quantity: z.number().int().positive('Quantity must be positive'),
-    // Optional gift wrap for this line (spec 047) — the fee is applied by the server
-    giftWrap: z.boolean().optional(),
-    giftMessage: giftMessageSchema,
-  })).optional(),
+    // Cart items for guest orders (no DB cart)
+    items: z
+      .array(
+        z.object({
+          productId: z.string().min(1, "Product ID is required"),
+          variantId: z.string().optional(),
+          quantity: z.number().int().positive("Quantity must be positive"),
+          // Optional gift wrap for this line (spec 047) — the fee is applied by the server
+          giftWrap: z.boolean().optional(),
+          giftMessage: giftMessageSchema,
+        }),
+      )
+      .optional(),
 
-  // Optional account creation during checkout
-  createAccount: z.boolean().optional().default(false),
-  password: z.string().min(8, 'Password must be at least 8 characters').optional(),
+    // Optional account creation during checkout
+    createAccount: z.boolean().optional().default(false),
+    password: z.string().min(8, "Password must be at least 8 characters").optional(),
 
-  // Shipping and promo code (for security validation)
-  shippingMethodId: z.string().optional(), // Will become required in next phase
-  promoCode: z.string().max(50).optional(),
-  expectedTotal: z.number().positive().optional(), // For price verification
+    // Shipping and promo code (for security validation)
+    shippingMethodId: z.string().optional(), // Will become required in next phase
+    promoCode: z.string().max(50).optional(),
+    expectedTotal: z.number().positive().optional(), // For price verification
 
-  // Honeypot field for bot detection
-  _honeypot: z.string().optional(),
-})
-// Bank transfer orders must carry an account selection and a pre-uploaded receipt token
-.superRefine((data, ctx) => {
-  if (data.paymentMethod === 'BANK_TRANSFER') {
-    if (!data.paymentAccountSelected) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['paymentAccountSelected'],
-        message: 'Bank transfer requires selecting an account (bank, easypaisa, jazzcash, nayapay)',
-      });
+    // Honeypot field for bot detection
+    _honeypot: z.string().optional(),
+  })
+  // Bank transfer orders must carry an account selection and a pre-uploaded receipt token
+  .superRefine((data, ctx) => {
+    if (data.paymentMethod === "BANK_TRANSFER") {
+      if (!data.paymentAccountSelected) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["paymentAccountSelected"],
+          message:
+            "Bank transfer requires selecting an account (bank, easypaisa, jazzcash, nayapay)",
+        });
+      }
+      if (!data.receiptToken) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["receiptToken"],
+          message: "Bank transfer requires an uploaded payment receipt",
+        });
+      }
     }
-    if (!data.receiptToken) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['receiptToken'],
-        message: 'Bank transfer requires an uploaded payment receipt',
-      });
-    }
-  }
-});
+  });
 
 export const updateOrderStatusSchema = z.object({
   status: z.enum(
-    ['PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'REFUNDED', 'PAYMENT_REJECTED'],
+    [
+      "PENDING",
+      "CONFIRMED",
+      "PROCESSING",
+      "SHIPPED",
+      "DELIVERED",
+      "CANCELLED",
+      "REFUNDED",
+      "PAYMENT_REJECTED",
+    ],
     {
       message:
-        'Status must be one of: PENDING, CONFIRMED, PROCESSING, SHIPPED, DELIVERED, CANCELLED, REFUNDED, PAYMENT_REJECTED',
+        "Status must be one of: PENDING, CONFIRMED, PROCESSING, SHIPPED, DELIVERED, CANCELLED, REFUNDED, PAYMENT_REJECTED",
     },
   ),
   notes: z.string().optional(),
@@ -145,7 +154,7 @@ export const markItemWrappedSchema = z.object({
 });
 
 export const cancelOrderSchema = z.object({
-  reason: z.string().min(1, 'Cancellation reason is required'),
+  reason: z.string().min(1, "Cancellation reason is required"),
 });
 
 /**
@@ -154,8 +163,8 @@ export const cancelOrderSchema = z.object({
  * verification flow instead (spec 023).
  */
 export const updateOrderPaymentStatusSchema = z.object({
-  paymentStatus: z.enum(['PAID', 'REFUNDED'], {
-    message: 'Payment status must be one of: PAID, REFUNDED',
+  paymentStatus: z.enum(["PAID", "REFUNDED"], {
+    message: "Payment status must be one of: PAID, REFUNDED",
   }),
 });
 
@@ -163,15 +172,24 @@ export const orderQuerySchema = z.object({
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(10),
   status: z
-    .enum(['PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'REFUNDED', 'PAYMENT_REJECTED'])
+    .enum([
+      "PENDING",
+      "CONFIRMED",
+      "PROCESSING",
+      "SHIPPED",
+      "DELIVERED",
+      "CANCELLED",
+      "REFUNDED",
+      "PAYMENT_REJECTED",
+    ])
     .optional(),
   userId: z.string().optional(),
   /** `pending` = a gift-wrapped line still to wrap; `any` = has gift wrap at all, done or not (spec 047) */
-  giftWrap: z.enum(['pending', 'any']).optional(),
+  giftWrap: z.enum(["pending", "any"]).optional(),
   startDate: z.coerce.date().optional(),
   endDate: z.coerce.date().optional(),
-  sortBy: z.string().optional().default('createdAt'),
-  sortOrder: z.enum(['asc', 'desc']).optional().default('desc'),
+  sortBy: z.string().optional().default("createdAt"),
+  sortOrder: z.enum(["asc", "desc"]).optional().default("desc"),
 });
 
 // Type exports
@@ -182,8 +200,8 @@ export type CancelOrderData = z.infer<typeof cancelOrderSchema>;
 export type OrderQueryData = z.infer<typeof orderQuerySchema>;
 
 export const trackOrderSchema = z.object({
-  email: z.string().email('Valid email is required'),
-  orderNumber: z.string().min(1, 'Order number is required'),
+  email: z.string().email("Valid email is required"),
+  orderNumber: z.string().min(1, "Order number is required"),
 });
 
 export type TrackOrderData = z.infer<typeof trackOrderSchema>;

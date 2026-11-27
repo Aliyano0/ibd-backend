@@ -15,7 +15,7 @@
  * type checker keeps this table and the database in step.
  */
 
-import type { PaymentStatus } from '@prisma/client';
+import type { PaymentStatus } from "@prisma/client";
 
 export type InternalPaymentStatus = PaymentStatus;
 
@@ -27,9 +27,9 @@ export type InternalPaymentStatus = PaymentStatus;
  * anomaly to log, never a state change to apply.
  */
 const LEGAL_TRANSITIONS: Record<InternalPaymentStatus, readonly InternalPaymentStatus[]> = {
-  PENDING: ['PAID', 'FAILED'],
-  PAID: ['REFUNDED'],
-  FAILED: ['PENDING', 'PAID'], // a retry may legitimately succeed — as a NEW attempt
+  PENDING: ["PAID", "FAILED"],
+  PAID: ["REFUNDED"],
+  FAILED: ["PENDING", "PAID"], // a retry may legitimately succeed — as a NEW attempt
   REFUNDED: [],
 };
 
@@ -42,20 +42,18 @@ export class IllegalStateTransitionError extends Error {
   ) {
     super(
       `Illegal payment state transition ${from} → ${to}` +
-        (reason ? ` (${reason})` : '') +
-        '. The event was NOT applied.',
+        (reason ? ` (${reason})` : "") +
+        ". The event was NOT applied.",
     );
-    this.name = 'IllegalStateTransitionError';
+    this.name = "IllegalStateTransitionError";
   }
 }
 
-export const canTransition = (
-  from: InternalPaymentStatus,
-  to: InternalPaymentStatus,
-): boolean => LEGAL_TRANSITIONS[from].includes(to);
+export const canTransition = (from: InternalPaymentStatus, to: InternalPaymentStatus): boolean =>
+  LEGAL_TRANSITIONS[from].includes(to);
 
 export const isTerminalStatus = (status: InternalPaymentStatus): boolean =>
-  status === 'PAID' || status === 'REFUNDED';
+  status === "PAID" || status === "REFUNDED";
 
 /**
  * Asserts a transition is legal. Callers that can legitimately race (two workers

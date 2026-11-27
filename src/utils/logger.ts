@@ -1,9 +1,9 @@
-import winston from 'winston';
-import path from 'path';
-import fs from 'fs';
+import winston from "winston";
+import path from "path";
+import fs from "fs";
 
-const logLevel = process.env.LOG_LEVEL || 'info';
-const logFilePath = process.env.LOG_FILE_PATH || './logs';
+const logLevel = process.env.LOG_LEVEL || "info";
+const logFilePath = process.env.LOG_FILE_PATH || "./logs";
 
 // Ensure logs directory exists
 if (!fs.existsSync(logFilePath)) {
@@ -20,11 +20,11 @@ const customLevels = {
     debug: 4,
   },
   colors: {
-    error: 'red',
-    warn: 'yellow',
-    info: 'green',
-    http: 'magenta',
-    debug: 'blue',
+    error: "red",
+    warn: "yellow",
+    info: "green",
+    http: "magenta",
+    debug: "blue",
   },
 };
 
@@ -37,15 +37,15 @@ winston.addColors(customLevels.colors);
 const pktTimestamp = winston.format((info) => {
   const date = new Date();
   // Convert to PKT (UTC+5)
-  const pktDate = new Date(date.getTime() + (5 * 60 * 60 * 1000));
+  const pktDate = new Date(date.getTime() + 5 * 60 * 60 * 1000);
 
   const year = pktDate.getUTCFullYear();
-  const month = String(pktDate.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(pktDate.getUTCDate()).padStart(2, '0');
-  const hours = String(pktDate.getUTCHours()).padStart(2, '0');
-  const minutes = String(pktDate.getUTCMinutes()).padStart(2, '0');
-  const seconds = String(pktDate.getUTCSeconds()).padStart(2, '0');
-  const milliseconds = String(pktDate.getUTCMilliseconds()).padStart(3, '0');
+  const month = String(pktDate.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(pktDate.getUTCDate()).padStart(2, "0");
+  const hours = String(pktDate.getUTCHours()).padStart(2, "0");
+  const minutes = String(pktDate.getUTCMinutes()).padStart(2, "0");
+  const seconds = String(pktDate.getUTCSeconds()).padStart(2, "0");
+  const milliseconds = String(pktDate.getUTCMilliseconds()).padStart(3, "0");
 
   info.timestamp = `${year}-${month}-${day} ${hours}:${minutes}:${seconds}.${milliseconds} PKT`;
   return info;
@@ -63,7 +63,7 @@ const pktTimestamp = winston.format((info) => {
  * careless `logger.error('...', { error })` can no longer leak credentials.
  * The key match is deliberately broad — over-redacting is the safe failure mode.
  */
-const REDACTED = '[REDACTED]';
+const REDACTED = "[REDACTED]";
 
 /**
  * Credential-shaped **and personal-data** key names.
@@ -91,7 +91,7 @@ const SENSITIVE_KEY =
   /(auth|secret|password|passwd|token|cookie|credential|apikey|signature|databaseurl|directurl|dsn|email|phone)/i;
 
 /** Normalise before testing — see the note on SENSITIVE_KEY. */
-const isSensitiveKey = (key: string): boolean => SENSITIVE_KEY.test(key.replace(/[^a-z0-9]/gi, ''));
+const isSensitiveKey = (key: string): boolean => SENSITIVE_KEY.test(key.replace(/[^a-z0-9]/gi, ""));
 
 /**
  * Node's `req.rawHeaders` shape: `['x-api-key', '…', 'host', '…']` — a flat,
@@ -112,15 +112,15 @@ const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/;
 const isAlternatingPairs = (value: unknown[]): boolean =>
   value.length >= 2 &&
   value.length % 2 === 0 &&
-  value.every((item) => typeof item === 'string' && (item as string).length > 0) &&
+  value.every((item) => typeof item === "string" && item.length > 0) &&
   value.every((item, index) => index % 2 !== 0 || HEADER_NAME.test(item as string));
 
 /** `{ name: string, value: … }` — the shape `Headers.entries()` produces. */
 const isNameValuePair = (item: unknown): boolean =>
   !!item &&
-  typeof item === 'object' &&
-  typeof (item as { name?: unknown }).name === 'string' &&
-  Object.prototype.hasOwnProperty.call(item, 'value');
+  typeof item === "object" &&
+  typeof (item as { name?: unknown }).name === "string" &&
+  Object.prototype.hasOwnProperty.call(item, "value");
 
 /**
  * Value shapes that are credentials **or personal data** even under an
@@ -159,11 +159,11 @@ const redactString = (value: string): string => {
 };
 
 const redactValue = (value: unknown, depth = 0, seen = new WeakSet<object>()): unknown => {
-  if (depth > 8) return '[Truncated]';
-  if (typeof value === 'string') return redactString(value);
-  if (value === null || typeof value !== 'object') return value;
+  if (depth > 8) return "[Truncated]";
+  if (typeof value === "string") return redactString(value);
+  if (value === null || typeof value !== "object") return value;
 
-  if (seen.has(value)) return '[Circular]';
+  if (seen.has(value)) return "[Circular]";
   seen.add(value);
 
   if (Array.isArray(value)) {
@@ -173,7 +173,9 @@ const redactValue = (value: unknown, depth = 0, seen = new WeakSet<object>()): u
     // Verified leaking before this handling existed.
     if (isAlternatingPairs(value)) {
       return value.map((item, index) =>
-        index % 2 === 1 && typeof value[index - 1] === 'string' && isSensitiveKey(value[index - 1] as string)
+        index % 2 === 1 &&
+        typeof value[index - 1] === "string" &&
+        isSensitiveKey(value[index - 1] as string)
           ? REDACTED
           : redactValue(item, depth + 1, seen),
       );
@@ -203,7 +205,7 @@ const redactValue = (value: unknown, depth = 0, seen = new WeakSet<object>()): u
       stack: value.stack,
     };
     for (const [key, nested] of Object.entries(extra)) {
-      if (key === 'name' || key === 'message' || key === 'stack') continue;
+      if (key === "name" || key === "message" || key === "stack") continue;
       out[key] = isSensitiveKey(key) ? REDACTED : redactValue(nested, depth + 1, seen);
     }
     return out;
@@ -221,7 +223,7 @@ const redactSecrets = winston.format((info) => {
   try {
     const record = info as unknown as Record<string, unknown>;
     for (const key of Object.keys(record)) {
-      if (key === 'level') continue; // colorize() already decorated this one
+      if (key === "level") continue; // colorize() already decorated this one
       record[key] = redactValue(record[key]);
     }
   } catch {
@@ -245,7 +247,7 @@ const consoleFormat = winston.format.combine(
   winston.format.colorize({ all: true }),
   pktTimestamp(),
   winston.format.printf(({ timestamp, level, message, ...meta }) => {
-    const metaString = Object.keys(meta).length ? JSON.stringify(meta, null, 2) : '';
+    const metaString = Object.keys(meta).length ? JSON.stringify(meta, null, 2) : "";
     return `${timestamp} [${level}]: ${message} ${metaString}`;
   }),
 );
@@ -259,37 +261,47 @@ const productionConsoleFormat = winston.format.combine(
     const levelLabel = `[${level.toUpperCase()}]`.padEnd(7);
 
     // Format metadata for better readability
-    let metaString = '';
+    let metaString = "";
     if (Object.keys(meta).length > 0) {
       // Special handling for common metadata structures
-      const { service, environment, version, error, ...otherMeta } = meta;
+      const {
+        service: _service,
+        environment: _environment,
+        version: _version,
+        error,
+        ...otherMeta
+      } = meta;
 
-      if (error && typeof error === 'object') {
+      if (error && typeof error === "object") {
         const err = error as { name?: string; message?: string; stack?: string };
         // Format error details on separate lines
-        metaString += `\n  ❌ Error: ${err.name || 'Error'}: ${err.message || 'Unknown error'}`;
+        metaString += `\n  ❌ Error: ${err.name || "Error"}: ${err.message || "Unknown error"}`;
         if (err.stack) {
           // Indent stack trace for readability
-          const stackLines = err.stack.split('\n');
-          const indentedStack = stackLines.map(line => `    ${line}`).join('\n');
+          const stackLines = err.stack.split("\n");
+          const indentedStack = stackLines.map((line) => `    ${line}`).join("\n");
           metaString += `\n  Stack:\n${indentedStack}`;
         }
       }
 
       if (Object.keys(otherMeta).length > 0) {
         // Format other metadata as key-value pairs
-        metaString += '\n  📋 Details:';
+        metaString += "\n  📋 Details:";
         Object.entries(otherMeta).forEach(([key, value]) => {
-          const formattedValue = typeof value === 'object'
-            ? JSON.stringify(value, null, 2).split('\n').map((line, i) => i === 0 ? line : `      ${line}`).join('\n')
-            : value;
+          const formattedValue =
+            typeof value === "object"
+              ? JSON.stringify(value, null, 2)
+                  .split("\n")
+                  .map((line, i) => (i === 0 ? line : `      ${line}`))
+                  .join("\n")
+              : value;
           metaString += `\n    • ${key}: ${formattedValue}`;
         });
       }
     }
 
     // Add visual separator for errors and warnings
-    const separator = (level === 'error' || level === 'warn') ? '\n' + '─'.repeat(80) : '';
+    const separator = level === "error" || level === "warn" ? "\n" + "─".repeat(80) : "";
 
     return `${separator}\n⏰ ${timestamp} ${levelLabel} ${message}${metaString}\n`;
   }),
@@ -301,9 +313,9 @@ const logger = winston.createLogger({
   level: logLevel,
   format: fileFormat,
   defaultMeta: {
-    service: 'ibd-backend',
-    environment: process.env.NODE_ENV || 'development',
-    version: process.env.npm_package_version || '1.0.0',
+    service: "ibd-backend",
+    environment: process.env.NODE_ENV || "development",
+    version: process.env.npm_package_version || "1.0.0",
   },
   // Each file transport renders through the shared format so every log file has
   // an identical pipeline. (Redaction is NOT relied on here: it happens at the
@@ -314,8 +326,8 @@ const logger = winston.createLogger({
     // Error logs
     new winston.transports.File({
       format: fileFormat,
-      filename: path.join(logFilePath, 'error.log'),
-      level: 'error',
+      filename: path.join(logFilePath, "error.log"),
+      level: "error",
       maxsize: 5242880, // 5MB
       maxFiles: 5,
       tailable: true,
@@ -323,8 +335,8 @@ const logger = winston.createLogger({
     // Warning logs
     new winston.transports.File({
       format: fileFormat,
-      filename: path.join(logFilePath, 'warn.log'),
-      level: 'warn',
+      filename: path.join(logFilePath, "warn.log"),
+      level: "warn",
       maxsize: 5242880, // 5MB
       maxFiles: 3,
       tailable: true,
@@ -332,8 +344,8 @@ const logger = winston.createLogger({
     // HTTP access logs
     new winston.transports.File({
       format: fileFormat,
-      filename: path.join(logFilePath, 'http.log'),
-      level: 'http',
+      filename: path.join(logFilePath, "http.log"),
+      level: "http",
       maxsize: 10485760, // 10MB
       maxFiles: 7,
       tailable: true,
@@ -341,7 +353,7 @@ const logger = winston.createLogger({
     // Combined logs (all levels)
     new winston.transports.File({
       format: fileFormat,
-      filename: path.join(logFilePath, 'combined.log'),
+      filename: path.join(logFilePath, "combined.log"),
       maxsize: 10485760, // 10MB
       maxFiles: 5,
       tailable: true,
@@ -351,7 +363,7 @@ const logger = winston.createLogger({
   exceptionHandlers: [
     new winston.transports.File({
       format: fileFormat,
-      filename: path.join(logFilePath, 'exceptions.log'),
+      filename: path.join(logFilePath, "exceptions.log"),
       maxsize: 5242880, // 5MB
       maxFiles: 3,
     }),
@@ -359,7 +371,7 @@ const logger = winston.createLogger({
   rejectionHandlers: [
     new winston.transports.File({
       format: fileFormat,
-      filename: path.join(logFilePath, 'rejections.log'),
+      filename: path.join(logFilePath, "rejections.log"),
       maxsize: 5242880, // 5MB
       maxFiles: 3,
     }),
@@ -367,12 +379,12 @@ const logger = winston.createLogger({
 });
 
 // Console logging based on environment
-if (process.env.NODE_ENV === 'production') {
+if (process.env.NODE_ENV === "production") {
   // Production: structured console logs
   logger.add(
     new winston.transports.Console({
       format: productionConsoleFormat,
-      level: 'info', // Only info and above in production console
+      level: "info", // Only info and above in production console
     }),
   );
 } else {
@@ -380,7 +392,7 @@ if (process.env.NODE_ENV === 'production') {
   logger.add(
     new winston.transports.Console({
       format: consoleFormat,
-      level: 'debug', // Show all logs in development
+      level: "debug", // Show all logs in development
     }),
   );
 }
@@ -398,7 +410,7 @@ if (process.env.NODE_ENV === 'production') {
  * guarantee independent of format ordering and transport configuration.
  */
 const redactArg = (value: unknown): unknown =>
-  typeof value === 'string' ? redactString(value) : redactValue(value);
+  typeof value === "string" ? redactString(value) : redactValue(value);
 
 const LEVEL_NAMES = Object.keys(customLevels.levels) as Array<keyof typeof logger>;
 
@@ -406,10 +418,7 @@ for (const level of LEVEL_NAMES) {
   const original = logger[level].bind(logger);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (logger as any)[level] = (message: unknown, ...meta: unknown[]) =>
-    original(
-      redactArg(message) as never,
-      ...(meta.map(redactArg) as never[]),
-    );
+    original(redactArg(message), ...(meta.map(redactArg) as never[]));
 }
 
 // `logger.log(level, …)` bypasses the level helpers, so wrap it too.
@@ -428,7 +437,7 @@ for (const level of LEVEL_NAMES) {
 const originalLog = logger.log.bind(logger);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 (logger as any).log = (level: unknown, message?: unknown, ...meta: unknown[]) => {
-  if (message === undefined && level !== null && typeof level === 'object') {
+  if (message === undefined && level !== null && typeof level === "object") {
     return originalLog(redactValue(level) as never);
   }
   return originalLog(
@@ -459,7 +468,7 @@ logger.logError = (error: Error, meta?: Record<string, unknown>) => {
 };
 
 // Extend logger type
-declare module 'winston' {
+declare module "winston" {
   interface Logger {
     logRequest: (method: string, path: string, meta?: Record<string, unknown>) => void;
     logPerformance: (operation: string, duration: number, meta?: Record<string, unknown>) => void;

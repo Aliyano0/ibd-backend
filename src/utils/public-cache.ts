@@ -25,9 +25,9 @@
  * manual edit in the database).
  */
 
-import type { NextFunction, Request, Response } from 'express';
-import { cache as innerCache } from '@utils/cache.js';
-import logger from '@utils/logger.js';
+import type { NextFunction, Request, Response } from "express";
+import { cache as innerCache } from "@utils/cache.js";
+import logger from "@utils/logger.js";
 
 /** Default lifetime for catalogue answers, in seconds. Writes clear the cache long before this. */
 export const PUBLIC_CACHE_TTL_SECONDS = 3600;
@@ -56,10 +56,10 @@ export const publicCacheSize = (): number => entries.size;
 export const invalidatePublicCache = (reason: string): void => {
   const dropped = entries.size;
   entries.clear();
-  innerCache.deletePattern('products:*');
-  innerCache.deletePattern('categories:*');
+  innerCache.deletePattern("products:*");
+  innerCache.deletePattern("categories:*");
   if (dropped > 0) {
-    logger.debug('[PublicCache] cleared', { reason, dropped });
+    logger.debug("[PublicCache] cleared", { reason, dropped });
   }
 };
 
@@ -95,7 +95,7 @@ const store = (key: string, body: unknown, ttlSeconds: number | null): void => {
 export const cachePublicResponse =
   (ttlSeconds: number | null = PUBLIC_CACHE_TTL_SECONDS) =>
   (req: Request, res: Response, next: NextFunction): void => {
-    if (req.method !== 'GET' || req.headers.authorization) {
+    if (req.method !== "GET" || req.headers.authorization) {
       next();
       return;
     }
@@ -103,7 +103,7 @@ export const cachePublicResponse =
     const key = req.originalUrl;
     const hit = read(key);
     if (hit) {
-      res.set('X-Cache', 'HIT');
+      res.set("X-Cache", "HIT");
       res.status(200).json(hit.body);
       return;
     }
@@ -113,7 +113,7 @@ export const cachePublicResponse =
       if (res.statusCode === 200) {
         store(key, body, ttlSeconds);
       }
-      res.set('X-Cache', 'MISS');
+      res.set("X-Cache", "MISS");
       return send(body);
     };
 
@@ -126,18 +126,18 @@ export const cachePublicResponse =
  * Everything else that writes — admin screens, orders (stock), reviews, webhooks — clears it.
  */
 const NON_CATALOGUE_WRITE_PREFIXES = [
-  '/auth',
-  '/csrf-token',
-  '/users',
-  '/cart',
-  '/orders/draft',
-  '/orders/track',
-  '/promo-codes/validate',
-  '/inquiries',
-  '/webhooks/brevo',
+  "/auth",
+  "/csrf-token",
+  "/users",
+  "/cart",
+  "/orders/draft",
+  "/orders/track",
+  "/promo-codes/validate",
+  "/inquiries",
+  "/webhooks/brevo",
 ];
 
-const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 const isCatalogueWrite = (method: string, path: string, apiPrefix: string): boolean => {
   if (READ_METHODS.has(method)) return false;
@@ -157,7 +157,7 @@ const isCatalogueWrite = (method: string, path: string, apiPrefix: string): bool
 export const clearPublicCacheOnWrite =
   (apiPrefix: string) =>
   (req: Request, res: Response, next: NextFunction): void => {
-    const path = req.originalUrl.split('?')[0] ?? '';
+    const path = req.originalUrl.split("?")[0] ?? "";
     if (!isCatalogueWrite(req.method, path, apiPrefix)) {
       next();
       return;
