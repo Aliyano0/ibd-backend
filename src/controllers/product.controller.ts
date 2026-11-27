@@ -766,6 +766,8 @@ export const checkStock = async (
     sendSuccess(res, {
       available: product.stockQuantity,
       inStock: product.stockQuantity > 0,
+      // Spec 051 §7.6: true when a size or colour must be chosen first
+      requiresOption: product.variantOptions !== null,
     });
   } catch (error) {
     next(error);

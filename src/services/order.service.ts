@@ -14,6 +14,7 @@ import {
   sendAdminOrderNotification,
   sendOrderDeliveredEmail,
 } from "./email.service.js";
+import { variantRequiredError } from "./variant-selection.js";
 import { validatePromoCode } from "./promoCode.service.js";
 import { buildOrderReceiptData } from "./order-email.service.js";
 import logger from "@utils/logger.js";
@@ -62,6 +63,8 @@ const ORDER_PAYMENT_SELECT: Prisma.PaymentSelect = {
 /**
  * Create order from user's cart (authenticated) or request body (guest)
  */
+
+const ORDER_OPTION_ADVICE = "Remove it from your cart, then add it again with the size or colour.";
 
 /**
  * Addresses are stored as a JSON *string* by `createOrder`, but a row written some other way (fixtures, scripts)
@@ -124,7 +127,8 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
           where: { id: item.variantId },
         });
 
-        if (!variant || !variant.isActive) {
+        // The variant must be this product's own: its price is what gets charged (spec 051 §7.6).
+        if (!variant || variant.productId !== product.id || !variant.isActive) {
           throw new BadRequestError(`Variant for ${product.name} is not available`);
         }
 
@@ -145,6 +149,9 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
           variantAttributes = null;
         }
       } else {
+        if (product.variants.some((option) => option.isActive)) {
+          throw variantRequiredError(product, ORDER_OPTION_ADVICE);
+        }
         if (product.stockQuantity < item.quantity) {
           throw new BadRequestError(
             `Insufficient stock for "${product.name}". Only ${product.stockQuantity} available`,
@@ -183,7 +190,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
       include: {
         items: {
           include: {
-            product: true,
+            product: { include: { variants: { where: { isActive: true }, select: { id: true } } } },
           },
         },
       },
@@ -215,6 +222,10 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
         if (!variant) {
           throw new NotFoundError("Product variant not found");
         }
+        // Checked when the line was added; repeated because the price comes from it.
+        if (variant.productId !== item.productId) {
+          throw new BadRequestError(`Variant for ${item.product.name} is not available`);
+        }
         if (!variant.isActive) {
           throw new BadRequestError(`Variant "${variant.name}" is no longer available`);
         }
@@ -235,6 +246,10 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
           variantAttributes = null;
         }
       } else {
+        // A cart saved before the product got options, or before this rule.
+        if (item.product.variants.length > 0) {
+          throw variantRequiredError(item.product, ORDER_OPTION_ADVICE);
+        }
         if (item.product.stockQuantity < item.quantity) {
           throw new BadRequestError(
             `Insufficient stock for "${item.product.name}". Only ${item.product.stockQuantity} available`,

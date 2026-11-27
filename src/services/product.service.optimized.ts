@@ -12,6 +12,11 @@ import { prisma } from "@config/database.js";
 import { cache, cacheKeys, invalidateProductCache } from "@utils/cache.js";
 import type { Prisma } from "@prisma/client";
 import type { ProductQuery } from "@validators/product.validator.js";
+import {
+  activeVariantPrices,
+  summarizeVariantOptions,
+  withVariantOptions,
+} from "@services/variant-selection.js";
 
 // Cache TTLs (in seconds)
 const CACHE_TTL = {
@@ -274,6 +279,8 @@ export const getProductsOptimized = async (query: ProductQuery) => {
             displayOrder: true,
           },
         },
+        // Only to summarise the choices; the rows are not returned (spec 051 §7.6)
+        variants: activeVariantPrices,
         // Count variants and reviews
         _count: {
           select: {
@@ -287,7 +294,7 @@ export const getProductsOptimized = async (query: ProductQuery) => {
   ]);
 
   const result = {
-    products,
+    products: products.map(withVariantOptions),
     pagination: {
       total,
       page,
@@ -407,10 +414,12 @@ export const getProductBySlugOptimized = async (slug: string) => {
     return null;
   }
 
-  // Cache the result
-  cache.set(cacheKey, product, CACHE_TTL.PRODUCT_DETAIL);
+  const answer = { ...product, variantOptions: summarizeVariantOptions(product.variants) };
 
-  return product;
+  // Cache the result
+  cache.set(cacheKey, answer, CACHE_TTL.PRODUCT_DETAIL);
+
+  return answer;
 };
 
 /**

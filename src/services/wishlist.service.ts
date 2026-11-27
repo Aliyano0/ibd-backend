@@ -1,6 +1,7 @@
 import { prisma } from "@config/database.js";
 import { BadRequestError, NotFoundError } from "@utils/errors.js";
 import logger from "@utils/logger.js";
+import { activeVariantPrices, summarizeVariantOptions } from "@services/variant-selection.js";
 
 // ============================================
 // WISHLIST SERVICE (Spec 040 §4)
@@ -22,6 +23,8 @@ export interface WishlistProductItem {
   image: string | null;
   stockQuantity: number;
   hasVariants: boolean;
+  /** `null` when there is nothing to choose (spec 051 §7.6) */
+  variantOptions: { fromPrice: number; priceVaries: boolean } | null;
   /** False when the product exists but has been deactivated/removed from sale */
   available: boolean;
 }
@@ -46,7 +49,8 @@ export const getWishlist = async (userId: string): Promise<WishlistProductItem[]
           originalPrice: true,
           stockQuantity: true,
           isActive: true,
-          hasVariants: true,
+          // Whether there is anything to choose, and from what price (spec 051 §7.6)
+          variants: activeVariantPrices,
           images: { take: 1, orderBy: { displayOrder: "asc" }, select: { url: true } },
         },
       },
@@ -63,7 +67,8 @@ export const getWishlist = async (userId: string): Promise<WishlistProductItem[]
     originalPrice: item.product.originalPrice === null ? null : Number(item.product.originalPrice),
     image: item.product.images?.[0]?.url ?? null,
     stockQuantity: item.product.stockQuantity,
-    hasVariants: item.product.hasVariants,
+    hasVariants: item.product.variants.length > 0,
+    variantOptions: summarizeVariantOptions(item.product.variants),
     available: item.product.isActive,
   }));
 };

@@ -146,3 +146,47 @@ type check and build pass; lint 0 errors, 288 warnings (the new limit).
 After deploying, check on the storefront: from a product card, adding more than the stock of a product without
 variants is refused with a message.
 
+## Variant ownership and required options (2026-11-27, spec §7.6)
+`tests/unit/variant-selection.test.ts` (database, 20 cases) and one new case in `product-stock-check.test.ts`.
+
+| Area | Cases |
+|---|---|
+| Guest orders | Another product's variant refused, nothing written, no stock moved · no variant refused and the product named · one bad line refuses the whole order · inactive variant refused · chosen variant's price and stock used · products with nothing to choose accepted |
+| Carts and signed-in orders | Add without a variant refused · another product's refused · saved lines with no variant, or another product's, cannot be ordered |
+| Saved checkouts | Lines needing a variant dropped; a stale `hasVariants` flag ignored |
+| Answers | `variantOptions` on every product list, by ID, by slug and the wishlist; no variant rows in lists; inactive variants ignored; `requiresOption` on the stock check |
+
+Before the fix, 18 of the first 21 cases failed; the first showed the guest order with another product's variant
+**being accepted**. (A cart-only flag tried first was replaced by `requiresOption`, which also serves guests.)
+
+Local: new database, one worker: 66 suites, **1289 passed**. Without a database: 1062 passed, 227 skipped. Format,
+type check and build pass; lint 0 errors, 288 warnings.
+
+### Orders affected before the fix (read-only)
+Both queries were checked against a planted row in a rolled-back transaction on the local database.
+
+```sql
+-- Read-only. Orders affected by the two cart bugs fixed in spec 051 §7.6.
+
+-- 1. A line charged using ANOTHER product's option (price manipulation). Expect no rows.
+SELECT o."orderNumber", o."createdAt", o.status, oi."productName", oi."variantName", oi."unitPrice", oi.quantity
+FROM order_items oi
+JOIN orders o ON o.id = oi."orderId"
+JOIN product_variants v ON v.id = oi."variantId"
+WHERE v."productId" <> oi."productId"
+ORDER BY o."createdAt" DESC;
+
+-- 2. A product that has options now, ordered with none (check the size/colour and the price charged).
+--    Rows older than the product's first option are normal.
+SELECT o."orderNumber", o."createdAt", o.status, oi."productName", oi."unitPrice", oi.quantity,
+       (SELECT min(v.price) FROM product_variants v WHERE v."productId" = oi."productId" AND v."isActive") AS lowest_option_price,
+       (SELECT max(v.price) FROM product_variants v WHERE v."productId" = oi."productId" AND v."isActive") AS highest_option_price
+FROM order_items oi
+JOIN orders o ON o.id = oi."orderId"
+WHERE oi."variantId" IS NULL
+  AND EXISTS (SELECT 1 FROM product_variants v
+              WHERE v."productId" = oi."productId" AND v."isActive" AND v."createdAt" <= o."createdAt")
+ORDER BY o."createdAt" DESC;
+```
+
+After deploying, check on the storefront: frontend spec 048 test cases V1–V8.

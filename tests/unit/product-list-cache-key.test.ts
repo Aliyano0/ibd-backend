@@ -19,7 +19,8 @@ import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 // See tests/unit/xpay-sweep-containment.test.ts for why `unstable_mockModule` + a dynamic import
 // is the form that intercepts in this repo's ESM setup. The factory is self-contained on purpose.
 const findMany = jest.fn(async (args: { where: Record<string, unknown> }) => [
-  { id: "p1", marker: JSON.stringify(args.where) },
+  // Like the real query, each row carries its active variants (summarised into `variantOptions`).
+  { id: "p1", marker: JSON.stringify(args.where), variants: [] },
 ]);
 const count = jest.fn(async () => 1);
 

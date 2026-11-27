@@ -170,6 +170,40 @@ Fixed, with `tests/unit/product-stock-check.test.ts`. **Behaviour change:** addi
 now refused when adding to the cart. Order placement already refused it: it checks the same `stockQuantity` for an
 item without a variant, so nothing it accepts is newly blocked. The storefront needs no change.
 
+### 7.6 Sizes and colours: carts and orders must name this product's option (fixed 2026-11-27)
+Two faults, both on `main` when found.
+
+1. **Price manipulation (guest checkout).** Order placement looked a `variantId` up by its ID alone. It never checked
+   that the variant belonged to the item's product, and charged the variant's price. A request naming an expensive
+   product with another product's cheap variant was accepted at that price, and stock was taken from that other
+   variant. `expectedTotal` did not help: it compares the caller's total with the server's own calculation.
+2. **Products with options could be ordered without one.** Cards added them with no variant, so they were charged the
+   product's base price and the order did not say which size or colour.
+
+**The rule** (`src/services/variant-selection.ts`): a product with at least one **active** variant is sold by
+variant. `Product.hasVariants` is not trusted; it can be stale both ways.
+
+| Where | Now |
+|---|---|
+| Guest order | The variant must be the item's product's own; a missing one is refused |
+| Signed-in order | The same two checks on the saved cart lines |
+| `POST /cart/items` | Refuses a missing variant (another product's was already refused) |
+| Resuming a saved checkout | Lines needing a variant are dropped, going by the variants, not the flag |
+| `GET /products/:id/stock` | Adds `requiresOption` |
+| Product list, featured, new arrivals, locally made, category lists, by ID, by slug | Add `variantOptions`: `null`, or `{ fromPrice, priceVaries }`. List answers still carry no variant rows |
+| Wishlist | Adds `variantOptions`; `hasVariants` now follows the variants |
+
+The new error is `400 VARIANT_REQUIRED`, with `details.productId` and a message naming the product.
+
+**Rollout.** Backend first, storefront (frontend spec 048 §7) **straight after**: until then the old storefront's
+card button cannot order a product with options (checkout shows the message above). The storefront caches catalogue
+reads for a day and the cache survives a deployment, so save any product in the dashboard afterwards to refresh it.
+Orders already placed are not changed.
+
+**Finding affected orders** (read-only SQL; run against production by the owner): lines whose variant belongs to a
+different product, and lines with no variant for a product that had options when ordered. The queries are in the
+test-case file.
+
 ## 8. Later steps (not in this spec)
 Token revocation (`tokenVersion`) · rate limiting keyed by the signed visitor,
 backed by storage only where it does not cost Neon compute · idempotency keys · bot check on public forms.

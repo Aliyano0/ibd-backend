@@ -8,6 +8,7 @@ import {
   isWrapStillAllowed,
   feeForLine,
 } from "@services/gift-wrap.service.js";
+import { variantRequiredError } from "./variant-selection.js";
 
 // ============================================
 // CART SERVICES
@@ -199,6 +200,16 @@ export const addToCart = async (userId: string, data: AddToCartData) => {
 
   if (!product.isActive) {
     throw new BadRequestError("Product is not available");
+  }
+
+  // Spec 051 §7.6: a product with sizes or colours cannot go in the cart without one
+  if (!data.variantId) {
+    const options = await prisma.productVariant.count({
+      where: { productId: product.id, isActive: true },
+    });
+    if (options > 0) {
+      throw variantRequiredError(product, "Pick one before adding it to your cart.");
+    }
   }
 
   // Check stock availability

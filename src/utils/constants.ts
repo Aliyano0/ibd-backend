@@ -43,6 +43,8 @@ export const ERROR_CODES = {
 
   // Business Logic
   INSUFFICIENT_STOCK: "INSUFFICIENT_STOCK",
+  // Spec 051 §7.6: a product with sizes or colours was sent without one.
+  VARIANT_REQUIRED: "VARIANT_REQUIRED",
   ORDER_NOT_FOUND: "ORDER_NOT_FOUND",
   PRODUCT_UNAVAILABLE: "PRODUCT_UNAVAILABLE",
   CART_EMPTY: "CART_EMPTY",
