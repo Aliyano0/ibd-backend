@@ -764,8 +764,8 @@ export const checkStock = async (
     }
 
     sendSuccess(res, {
-      available: product.stock,
-      inStock: product.stock > 0,
+      available: product.stockQuantity,
+      inStock: product.stockQuantity > 0,
     });
   } catch (error) {
     next(error);

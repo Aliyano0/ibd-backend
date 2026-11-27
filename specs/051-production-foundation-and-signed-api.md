@@ -16,7 +16,7 @@ traffic that came through the storefront.
 | Dependencies | Updated to current releases. `nodemailer` 10 (security fixes; its only breaking change is Node 20+). `@types/node` follows Node 24 |
 | `effect` | Overridden to `3.22.5`: Prisma 7.10 pins a version with a high advisory (ReDoS). Remove the override once `@prisma/config` ships a patched one |
 | Held majors | Prisma 8 (release candidate), TypeScript 7, `googleapis` 174+, `dotenv` 17, `node-cron` 4, `@types/jest` 30, `@types/supertest` 7. Ignored in Dependabot until reviewed |
-| Lint | ESLint 10 flat config + typescript-eslint. Legacy findings are warnings with a ratchet: `lint:ci` allows at most 289 (297 until 2026-11-26). Lower the number as they are fixed; never raise it |
+| Lint | ESLint 10 flat config + typescript-eslint. Legacy findings are warnings with a ratchet: `lint:ci` allows at most 288 (297 until 2026-11-26, 289 until 2026-11-27). Lower the number as they are fixed; never raise it |
 | Format | Prettier, checked in CI (`endOfLine: auto`) |
 | CI (`ci.yml`) | `checks` (format, lint, typecheck, tests, build), `audit` (high/critical), `gitleaks`, `semgrep`, `docker`, and `database` (migrations on an empty Postgres, drift, the whole test suite), **required since 2026-11-26** (§7) |
 | Dependabot | Weekly, 14-day cooldown, minor and patch grouped, actions pinned by SHA |
@@ -159,6 +159,16 @@ tracking tokens and webhook signatures are not covered by it.
   unused image there.
 - Guest CSRF protection is skipped for any `Authorization: Bearer …` header, valid or not. Another website cannot
   add that header without CORS approval; a script can, but CSRF protection was never a defence against scripts.
+
+### 7.5 The add-to-cart stock check (fixed 2026-11-27)
+`GET /products/:id/stock` read `product.stock`; the field is `stockQuantity`. It answered `inStock: false` with no
+`available`, so the storefront's check for products without a selected variant (`components/Buttons.tsx`) compared
+against nothing and blocked nothing. In the code since 2026-08-10. A loosely typed helper (`[key: string]: any`) let
+the wrong name compile; lint had flagged the use only as one of its warnings.
+
+Fixed, with `tests/unit/product-stock-check.test.ts`. **Behaviour change:** adding more than the recorded stock is
+now refused when adding to the cart. Order placement already refused it: it checks the same `stockQuantity` for an
+item without a variant, so nothing it accepts is newly blocked. The storefront needs no change.
 
 ## 8. Later steps (not in this spec)
 Token revocation (`tokenVersion`) · rate limiting keyed by the signed visitor,
