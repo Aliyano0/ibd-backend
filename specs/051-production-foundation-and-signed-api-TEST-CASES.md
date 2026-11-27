@@ -136,3 +136,13 @@ All six jobs passed. Database job (PostgreSQL 17): migrations applied, no drift,
 `checks` job: 53 suites / **1062 passed**, 11 suites / 202 tests skipped. Docker build, npm audit, gitleaks and
 Semgrep passed.
 
+## Stock check fix (2026-11-27, spec §7.5)
+`tests/unit/product-stock-check.test.ts` (database): the quantity for a stocked product, zero for a sold-out one,
+`404` to a visitor for a removed or unknown product. The two quantity cases failed before the fix.
+
+Local: new database, one worker: 65 suites, **1268 passed**. Without a database: 1062 passed, 206 skipped. Format,
+type check and build pass; lint 0 errors, 288 warnings (the new limit).
+
+After deploying, check on the storefront: from a product card, adding more than the stock of a product without
+variants is refused with a message.
+

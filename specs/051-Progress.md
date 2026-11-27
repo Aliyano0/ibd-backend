@@ -16,6 +16,7 @@ Spec: [051-production-foundation-and-signed-api.md](./051-production-foundation-
 | 9. Database tests pass; `database` CI job required | ✅ done | 2026-11-27 | Spec §7.1; passed on GitHub (PostgreSQL 17, run 45883520515, commit `67c47eb`) |
 | 10. Route access tests; bugs they found fixed | ✅ done | 2026-11-26 | Spec §7.2–7.3 |
 | 11. Tests refuse a remote database; work merged into `chore/foundation-ci-lint-deps` | ✅ done, pushed | 2026-11-27 | Spec §7.1 |
+| 12. Add-to-cart stock check fixed; lint limit 289 → 288 | ✅ done | 2026-11-27 | Spec §7.5 |
 
 ## Owner steps
 1. Review and commit (nothing has been committed). Branch in both repos: `chore/foundation-ci-lint-deps`.
