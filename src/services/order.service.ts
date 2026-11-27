@@ -1,7 +1,7 @@
 import { prisma } from "@config/database.js";
 import { restockOrderItems } from "@services/order-stock.service.js";
-import { BadRequestError, NotFoundError, ForbiddenError } from "@utils/errors.js";
-import type { Prisma } from "@prisma/client";
+import { BadRequestError, NotFoundError, ForbiddenError, ConflictError } from "@utils/errors.js";
+import type { OrderStatus, Prisma } from "@prisma/client";
 import type {
   CreateOrderData,
   UpdateOrderStatusData,
@@ -976,6 +976,27 @@ export const getOrderById = async (orderId: string, userId?: string, isAdmin = f
 };
 
 /**
+ * Moves an order from the status the caller read to a new one, or refuses if it has moved since. The row stays locked
+ * until the transaction ends, so of two requests acting on the same status only one gets through (spec 051 §7.8).
+ */
+const claimStatusChange = async (
+  tx: Prisma.TransactionClient,
+  orderId: string,
+  from: OrderStatus,
+  to: OrderStatus,
+): Promise<void> => {
+  const claimed = await tx.order.updateMany({
+    where: { id: orderId, status: from },
+    data: { status: to },
+  });
+  if (claimed.count === 0) {
+    throw new ConflictError(
+      "This order was changed while you were updating it. Refresh and try again.",
+    );
+  }
+};
+
+/**
  * Update order status (admin only)
  */
 export const updateOrderStatus = async (orderId: string, data: UpdateOrderStatusData) => {
@@ -999,10 +1020,13 @@ export const updateOrderStatus = async (orderId: string, data: UpdateOrderStatus
     throw new BadRequestError(`Cannot update order with status ${order.status}`);
   }
 
-  // Prepare update data
-  const updateData: Prisma.OrderUpdateInput = {
-    status: data.status,
-  };
+  // The status itself is written by `claimStatusChange`; a notes-only save must not write it back,
+  // or it could undo a change made since the order was read
+  const updateData: Prisma.OrderUpdateInput = {};
+  const isCancellation = statusChanging && data.status === "CANCELLED";
+  if (isCancellation) {
+    updateData.cancelledAt = new Date();
+  }
 
   // Only touch adminNotes when the caller actually sent a notes value —
   // otherwise a status-only change would wipe an existing admin note.
@@ -1025,29 +1049,40 @@ export const updateOrderStatus = async (orderId: string, data: UpdateOrderStatus
    */
   const isFirstDelivery = statusChanging && data.status === "DELIVERED" && !order.deliveredAt;
 
-  const updatedOrder = await prisma.order.update({
-    where: { id: orderId },
-    data: updateData,
-    include: {
-      user: {
-        select: {
-          id: true,
-          email: true,
-          fullName: true,
+  const updatedOrder = await prisma.$transaction(async (tx) => {
+    if (statusChanging) {
+      await claimStatusChange(tx, orderId, order.status, data.status);
+    }
+
+    // Cancelling gives the stock back. The claim above is what makes this happen only once.
+    if (isCancellation) {
+      await restockOrderItems(tx, await tx.orderItem.findMany({ where: { orderId } }));
+    }
+
+    return tx.order.update({
+      where: { id: orderId },
+      data: updateData,
+      include: {
+        user: {
+          select: {
+            id: true,
+            email: true,
+            fullName: true,
+          },
         },
-      },
-      items: {
-        include: {
-          product: {
-            select: {
-              id: true,
-              name: true,
-              slug: true,
+        items: {
+          include: {
+            product: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+              },
             },
           },
         },
       },
-    },
+    });
   });
 
   // Fire the delivery email on the order's first DELIVERED transition only
@@ -1212,11 +1247,12 @@ export const cancelOrder = async (
 
   // Cancel order and restore stock
   const cancelledOrder = await prisma.$transaction(async (tx) => {
-    // Update order status
+    // Only the request that actually cancels the order may restock it
+    await claimStatusChange(tx, orderId, order.status, "CANCELLED");
+
     const updated = await tx.order.update({
       where: { id: orderId },
       data: {
-        status: "CANCELLED",
         cancelReason: data.reason,
         cancelledAt: new Date(),
       },
@@ -1237,7 +1273,7 @@ export const cancelOrder = async (
 
     // Restore stock for each item.
     // Shared with the abandoned-payment sweep (spec 041 §9.2) so the two restock
-    // paths cannot drift. The idempotency guard is the conditional update above.
+    // paths cannot drift. The idempotency guard is `claimStatusChange` above.
     await restockOrderItems(tx, order.items);
 
     return updated;
