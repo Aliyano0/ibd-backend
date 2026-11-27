@@ -63,6 +63,14 @@ Reachable since 2026-11-26.
 }
 ```
 
+## Delivery method (spec §7.7)
+`POST /api/v1/orders` requires `shippingMethodId`. Missing, empty or not text: `422` with
+`details: [{ "field": "shippingMethodId", "message": "Please select a delivery method" }]`.
+
+## Cancelling and order status (spec §7.8)
+`PUT /api/v1/admin/orders/:orderId/status` with `CANCELLED` now restores the order's stock and sets `cancelledAt`.
+This route and `/orders/:orderId/cancel` answer `409` when the order's status changed during the request.
+
 ## Errors that used to be 500
 | Request | Now |
 |---|---|

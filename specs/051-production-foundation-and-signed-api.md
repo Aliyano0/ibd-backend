@@ -204,6 +204,49 @@ Orders already placed are not changed.
 different product, and lines with no variant for a product that had options when ordered. The queries are in the
 test-case file.
 
+### 7.7 An order must name its delivery method (fixed 2026-11-27)
+Delivery cost comes from the chosen method, and `shippingMethodId` was optional: an order without it was accepted and
+charged **Rs. 0** delivery. Seen with a live test order and in the code (live and `main`). The storefront's checkout
+requires a method and sends it, so this affected hand-made requests.
+
+`createOrderSchema` now requires a non-empty `shippingMethodId` (`422`, "Please select a delivery method"). An
+unknown or inactive method was already refused. The check is in the request schema, the only way in over HTTP; the
+order service still treats a missing method as no delivery charge, so **any new caller of the service (for example a
+manual order screen) must require one itself**. If every delivery method is switched off, no order can be placed.
+
+`scripts/synthetic-checkout.mjs` does not send one either; its request already fails today's rules in other ways and
+needs rewriting before it is scheduled.
+
+### 7.8 Cancelling an order restores its stock, once (2026-11-27)
+Seen with a live test order: choosing **Cancelled** in the admin status menu (`PUT /admin/orders/:orderId/status`)
+changed the status and left the stock taken. A cancelled order cannot be changed again, so it stayed taken. Owner
+approved the fix for the 2026-12-01 release.
+
+Reading and testing the cancel paths found two ways the same stock could be restored twice:
+- Two cancel actions at the same moment (**present before this change**; reproduced by a test).
+- The abandoned online-payment sweep restocked even when the order had been cancelled after the sweep picked it
+  (reproduced by a test once the status menu restocked too).
+
+| Path | Now |
+|---|---|
+| Status menu → Cancelled | Restocks every line, sets `cancelledAt` |
+| Cancel action (`/orders/:orderId/cancel`) | Same as before, but only the request that cancels restocks |
+| Abandoned-payment sweep | Restocks only if it is the one that cancels the order |
+
+The status change is written only if the order still has the status the request read (`claimStatusChange`);
+otherwise `409`, "This order was changed while you were updating it. Refresh and try again." It applies to every
+status change. A notes-only save no longer writes the status, so it cannot undo a change made meanwhile.
+
+Stock returns to the option on the line, or to the product when the line has none, which is where it was taken from.
+
+**Not changed:** **Refunded** does not restock (whether the goods return is a separate decision). Cancelling a shipped
+order restocks at once, even if the parcel is not back yet, as the cancel action already did. Receipt verification
+still checks the status before writing, so verifying and cancelling the same bank order in the same instant is not
+guarded.
+
+**Earlier cancellations are not corrected automatically.** Only the old status menu cancelled without setting
+`cancelledAt`; the read-only query in the test cases lists those orders.
+
 ## 8. Later steps (not in this spec)
 Token revocation (`tokenVersion`) · rate limiting keyed by the signed visitor,
 backed by storage only where it does not cost Neon compute · idempotency keys · bot check on public forms.

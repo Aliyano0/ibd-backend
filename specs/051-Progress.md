@@ -20,6 +20,8 @@ Spec: [051-production-foundation-and-signed-api.md](./051-production-foundation-
 | 13. Variant ownership and required-option checks; option summaries for the storefront | ✅ done | 2026-11-27 | Spec §7.6 |
 | 14. Hotfix for §7.6 point 1 merged to `main` (`3f4f7a9`), then `main` merged back into this branch | ✅ done | 2026-11-27 | Not deployed by the merge |
 | 15. Secret scan: merge commits are now scanned, and no longer fail the job | ✅ done | 2026-11-27 | Test cases, last section |
+| 16. An order must name its delivery method (owner approved for the 2026-12-01 release) | ✅ done locally | 2026-11-27 | Spec §7.7; not run on GitHub (Actions limit) |
+| 17. Cancelling restores stock once (owner approved for the 2026-12-01 release) | ✅ done locally | 2026-11-27 | Spec §7.8; not run on GitHub (Actions limit) |
 
 ## Owner steps
 1. Review and commit (nothing has been committed). Branch in both repos: `chore/foundation-ci-lint-deps`.
