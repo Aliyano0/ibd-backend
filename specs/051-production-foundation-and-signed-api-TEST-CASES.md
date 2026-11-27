@@ -146,3 +146,101 @@ type check and build pass; lint 0 errors, 288 warnings (the new limit).
 After deploying, check on the storefront: from a product card, adding more than the stock of a product without
 variants is refused with a message.
 
+## Variant ownership and required options (2026-11-27, spec §7.6)
+`tests/unit/variant-selection.test.ts` (database, 20 cases) and one new case in `product-stock-check.test.ts`.
+
+| Area | Cases |
+|---|---|
+| Guest orders | Another product's variant refused, nothing written, no stock moved · no variant refused and the product named · one bad line refuses the whole order · inactive variant refused · chosen variant's price and stock used · products with nothing to choose accepted |
+| Carts and signed-in orders | Add without a variant refused · another product's refused · saved lines with no variant, or another product's, cannot be ordered |
+| Saved checkouts | Lines needing a variant dropped; a stale `hasVariants` flag ignored |
+| Answers | `variantOptions` on every product list, by ID, by slug and the wishlist; no variant rows in lists; inactive variants ignored; `requiresOption` on the stock check |
+
+Before the fix, 18 of the first 21 cases failed; the first showed the guest order with another product's variant
+**being accepted**. (A cart-only flag tried first was replaced by `requiresOption`, which also serves guests.)
+
+Local: new database, one worker: 66 suites, **1289 passed**. Without a database: 1062 passed, 227 skipped. Format,
+type check and build pass; lint 0 errors, 288 warnings.
+
+### Orders affected before the fix (read-only)
+Both queries were checked against a planted row in a rolled-back transaction on the local database.
+
+```sql
+-- Read-only. Orders affected by the two cart bugs fixed in spec 051 §7.6.
+
+-- 1. A line charged using ANOTHER product's option (price manipulation). Expect no rows.
+SELECT o."orderNumber", o."createdAt", o.status, oi."productName", oi."variantName", oi."unitPrice", oi.quantity
+FROM order_items oi
+JOIN orders o ON o.id = oi."orderId"
+JOIN product_variants v ON v.id = oi."variantId"
+WHERE v."productId" <> oi."productId"
+ORDER BY o."createdAt" DESC;
+
+-- 2. A product that has options now, ordered with none (check the size/colour and the price charged).
+--    Rows older than the product's first option are normal.
+SELECT o."orderNumber", o."createdAt", o.status, oi."productName", oi."unitPrice", oi.quantity,
+       (SELECT min(v.price) FROM product_variants v WHERE v."productId" = oi."productId" AND v."isActive") AS lowest_option_price,
+       (SELECT max(v.price) FROM product_variants v WHERE v."productId" = oi."productId" AND v."isActive") AS highest_option_price
+FROM order_items oi
+JOIN orders o ON o.id = oi."orderId"
+WHERE oi."variantId" IS NULL
+  AND EXISTS (SELECT 1 FROM product_variants v
+              WHERE v."productId" = oi."productId" AND v."isActive" AND v."createdAt" <= o."createdAt")
+ORDER BY o."createdAt" DESC;
+```
+
+After deploying, check on the storefront: frontend spec 048 test cases V1–V8.
+
+## Secret scan and merge commits (2026-11-27)
+The first push containing a merge failed (run 45929019973): `gitleaks scanned 1 of 2 commits`. No secret was found.
+Git shows no changes for a merge commit by default, so gitleaks never read one, while the script counted it. That also
+meant **a secret typed while resolving a conflict was not scanned**.
+
+`.github/scripts/gitleaks-scan.sh` now compares merges with their first parent, and expects exactly the commits that
+have text to read. Checked locally with gitleaks 8.30.1 (checksum as pinned in CI) on throwaway repositories, using a
+made-up token generated per run:
+
+| Case | Result |
+|---|---|
+| Secret in an ordinary commit · only in a merge resolution · added then removed on a merged branch | Found, job fails (the second was **missed** before) |
+| Clean merge · `--no-ff` release merge · merge changing nothing · deletion-only commit · empty commit | Passes (all failed before) |
+| A range Git cannot read | Fails |
+| The failed push, all CI-branch commits since `main`, a simulated release merge | Every commit read, no leaks |
+
+The storefront repository has the same script and needs the same change before it merges.
+
+## Delivery method required (2026-11-27, spec §7.7)
+`tests/unit/order-delivery-method.test.ts` (no database, 8 cases): required for cash on delivery, online payment,
+bank transfer and signed-in requests; cannot be empty, `null` or a number; accepted when named. 7 failed before the
+fix. Two older schema tests now send one. Local: 68 suites, **1299 passed**; without a database 1070 passed, 229
+skipped. Format, type check and build pass; lint 0 errors, 288 warnings. Checked through the real checkout screen
+with frontend spec 048 §8.
+
+## Not yet run on GitHub (2026-11-27)
+The two sections around this note were verified locally (PostgreSQL 18; CI uses 17). The push run for `f054857`
+(46017445912) started no job because the Actions limit was used up.
+
+## Cancelling restores stock once (2026-11-27, spec §7.8)
+`tests/integration/order-cancel-restock.db.test.ts` (9 cases, real orders): the status menu restores each line and
+sets `cancelledAt`, also after confirmed and shipped; a later note restores nothing; no second cancel or reopening;
+other status changes leave stock alone; simultaneous cancellations (menu, cancel action, one of each; 5 rounds
+each) restore once; a status change racing a cancellation never leaves a live order with restored stock.
+`tests/integration/xpay-sweeps.db.test.ts`: one new case cancels an order after the sweep picked it.
+
+Before the fix the new tests failed; "two cancel actions" restored twice. With the order service fixed and the sweep
+not yet, the sweep case restored twice. After: the two files passed three runs in a row (16/16); full suite 69
+suites, **1309 passed**; format, type check and build pass; lint 0 errors, 288 warnings. Against the running local
+API: the shop's stock returned right after the status-menu cancel, a note changed nothing, reopening was refused.
+No storefront change.
+
+### Orders cancelled from the old status menu (read-only; run on production before correcting stock)
+Lists lines whose stock was not restored. Check each against stock already corrected by hand (the live test order
+IBD-SJ243 is listed too). Orders cancelled with the new code set `cancelledAt` and do not appear.
+
+```sql
+SELECT o.display_number, o."updatedAt", i."productName", i."variantName", i.quantity
+FROM orders o JOIN order_items i ON i."orderId" = o.id
+WHERE o.status = 'CANCELLED' AND o."cancelledAt" IS NULL
+ORDER BY o."updatedAt" DESC;
+```
+

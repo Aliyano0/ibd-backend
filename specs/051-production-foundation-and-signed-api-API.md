@@ -47,6 +47,30 @@ Reachable since 2026-11-26.
 | `PUT /api/v1/variants/bulk-update` | `{ "updates": [{ "variantId": "…", "data": { … } }] }`, at most 50 | `data.isDefault` answers 422: use `PATCH /api/v1/products/:productId/default-variant`. 404 if any variant is missing |
 | `DELETE /api/v1/variants/bulk-delete` | `{ "variantIds": ["…"] }`, at most 50 | Clears the product's default if it is deleted; clears `hasVariants` when none remain |
 
+## Sizes and colours (spec §7.6)
+| Endpoint | Change |
+|---|---|
+| `POST /api/v1/cart/items` | `400 VARIANT_REQUIRED` when the product has active variants and none is sent |
+| `POST /api/v1/orders` | `400 VARIANT_REQUIRED` for such a line (guest items, or saved cart lines); `400` when a `variantId` is not the product's own active variant (a saved cart line whose variant no longer exists stays `404`) |
+| `GET /api/v1/products/:id/stock` | `{ available, inStock, requiresOption }` |
+| Product lists, by ID, by slug, wishlist | Each product has `variantOptions`: `null` or `{ "fromPrice": 2500, "priceVaries": true }` |
+
+```json
+{
+  "success": false,
+  "message": "Choose an option for \"Whiteboard\". Remove it from your cart, then add it again with the size or colour.",
+  "error": { "code": "VARIANT_REQUIRED", "details": { "productId": "…" } }
+}
+```
+
+## Delivery method (spec §7.7)
+`POST /api/v1/orders` requires `shippingMethodId`. Missing, empty or not text: `422` with
+`details: [{ "field": "shippingMethodId", "message": "Please select a delivery method" }]`.
+
+## Cancelling and order status (spec §7.8)
+`PUT /api/v1/admin/orders/:orderId/status` with `CANCELLED` now restores the order's stock and sets `cancelledAt`.
+This route and `/orders/:orderId/cancel` answer `409` when the order's status changed during the request.
+
 ## Errors that used to be 500
 | Request | Now |
 |---|---|

@@ -7,6 +7,11 @@ import {
   presentPublicBrand,
   presentStaffBrand,
 } from "@services/product-brand.js";
+import {
+  activeVariantPrices,
+  summarizeVariantOptions,
+  withVariantOptions,
+} from "@services/variant-selection.js";
 import type { ProductForBadges } from "../types/common.js";
 import type {
   CreateCategoryData,
@@ -742,8 +747,9 @@ export const getProductById = async (id: string, includeInactive = false) => {
   // Attach calculated badges
   const topSellerIds = await getTopSellerIds();
   // `includeInactive` is true for staff, who edit the product from this answer.
-  const answer = includeInactive ? presentStaffBrand(product) : presentPublicBrand(product);
-  return attachBadgesToProduct(answer, topSellerIds);
+  const branded = includeInactive ? presentStaffBrand(product) : presentPublicBrand(product);
+  const variantOptions = summarizeVariantOptions(product.variants);
+  return attachBadgesToProduct({ ...branded, variantOptions }, topSellerIds);
 };
 
 export const getProductBySlug = async (slug: string) => {
@@ -1509,6 +1515,8 @@ export const getFeaturedProducts = async (limit: number = 10) => {
         orderBy: { displayOrder: "asc" },
         take: 1,
       },
+      // Only to summarise the choices; the rows are not returned (spec 051 §7.6)
+      variants: activeVariantPrices,
       _count: {
         select: {
           variants: true,
@@ -1520,7 +1528,9 @@ export const getFeaturedProducts = async (limit: number = 10) => {
 
   // Attach calculated badges to all products
   const topSellerIds = await getTopSellerIds();
-  return products.map((product) => attachBadgesToProduct(product, topSellerIds));
+  return products.map((product) =>
+    attachBadgesToProduct(withVariantOptions(product), topSellerIds),
+  );
 };
 
 /**
@@ -1550,6 +1560,8 @@ export const getNewArrivals = async (limit: number = 10) => {
         orderBy: { displayOrder: "asc" },
         take: 1,
       },
+      // Only to summarise the choices; the rows are not returned (spec 051 §7.6)
+      variants: activeVariantPrices,
       _count: {
         select: {
           variants: true,
@@ -1561,7 +1573,9 @@ export const getNewArrivals = async (limit: number = 10) => {
 
   // Attach calculated badges to all products
   const topSellerIds = await getTopSellerIds();
-  return products.map((product) => attachBadgesToProduct(product, topSellerIds));
+  return products.map((product) =>
+    attachBadgesToProduct(withVariantOptions(product), topSellerIds),
+  );
 };
 
 /**
@@ -1591,6 +1605,8 @@ export const getLocallyManufacturedProducts = async (limit: number = 10) => {
         orderBy: { displayOrder: "asc" },
         take: 1,
       },
+      // Only to summarise the choices; the rows are not returned (spec 051 §7.6)
+      variants: activeVariantPrices,
       _count: {
         select: {
           variants: true,
@@ -1602,7 +1618,9 @@ export const getLocallyManufacturedProducts = async (limit: number = 10) => {
 
   // Attach calculated badges to all products
   const topSellerIds = await getTopSellerIds();
-  return products.map((product) => attachBadgesToProduct(product, topSellerIds));
+  return products.map((product) =>
+    attachBadgesToProduct(withVariantOptions(product), topSellerIds),
+  );
 };
 
 /**
@@ -1662,6 +1680,8 @@ export const getProductsByCategory = async (
           orderBy: { displayOrder: "asc" },
           take: 1,
         },
+        // Only to summarise the choices; the rows are not returned (spec 051 §7.6)
+        variants: activeVariantPrices,
         _count: {
           select: {
             variants: true,
@@ -1685,7 +1705,7 @@ export const getProductsByCategory = async (
   // Attach calculated badges to all products
   const topSellerIds = await getTopSellerIds();
   const productsWithBadges = products.map((product) =>
-    attachBadgesToProduct(product, topSellerIds),
+    attachBadgesToProduct(withVariantOptions(product), topSellerIds),
   );
 
   return {
@@ -1757,6 +1777,8 @@ export const getProductsByCategorySlug = async (
           orderBy: { displayOrder: "asc" },
           take: 1,
         },
+        // Only to summarise the choices; the rows are not returned (spec 051 §7.6)
+        variants: activeVariantPrices,
         _count: {
           select: {
             variants: true,
@@ -1780,7 +1802,7 @@ export const getProductsByCategorySlug = async (
   // Attach calculated badges to all products
   const topSellerIds = await getTopSellerIds();
   const productsWithBadges = products.map((product) =>
-    attachBadgesToProduct(product, topSellerIds),
+    attachBadgesToProduct(withVariantOptions(product), topSellerIds),
   );
 
   return {

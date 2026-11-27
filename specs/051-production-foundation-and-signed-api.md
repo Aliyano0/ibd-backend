@@ -170,6 +170,83 @@ Fixed, with `tests/unit/product-stock-check.test.ts`. **Behaviour change:** addi
 now refused when adding to the cart. Order placement already refused it: it checks the same `stockQuantity` for an
 item without a variant, so nothing it accepts is newly blocked. The storefront needs no change.
 
+### 7.6 Sizes and colours: carts and orders must name this product's option (fixed 2026-11-27)
+Two faults, both on `main` when found.
+
+1. **Price manipulation (guest checkout).** Order placement looked a `variantId` up by its ID alone. It never checked
+   that the variant belonged to the item's product, and charged the variant's price. A request naming an expensive
+   product with another product's cheap variant was accepted at that price, and stock was taken from that other
+   variant. `expectedTotal` did not help: it compares the caller's total with the server's own calculation.
+2. **Products with options could be ordered without one.** Cards added them with no variant, so they were charged the
+   product's base price and the order did not say which size or colour.
+
+**The rule** (`src/services/variant-selection.ts`): a product with at least one **active** variant is sold by
+variant. `Product.hasVariants` is not trusted; it can be stale both ways.
+
+| Where | Now |
+|---|---|
+| Guest order | The variant must be the item's product's own; a missing one is refused |
+| Signed-in order | The same two checks on the saved cart lines |
+| `POST /cart/items` | Refuses a missing variant (another product's was already refused) |
+| Resuming a saved checkout | Lines needing a variant are dropped, going by the variants, not the flag |
+| `GET /products/:id/stock` | Adds `requiresOption` |
+| Product list, featured, new arrivals, locally made, category lists, by ID, by slug | Add `variantOptions`: `null`, or `{ fromPrice, priceVaries }`. List answers still carry no variant rows |
+| Wishlist | Adds `variantOptions`; `hasVariants` now follows the variants |
+
+The new error is `400 VARIANT_REQUIRED`, with `details.productId` and a message naming the product.
+
+**Rollout.** Backend first, storefront (frontend spec 048 §7) **straight after**: until then the old storefront's
+card button cannot order a product with options (checkout shows the message above). The storefront caches catalogue
+reads for a day and the cache survives a deployment, so save any product in the dashboard afterwards to refresh it.
+Orders already placed are not changed.
+
+**Finding affected orders** (read-only SQL; run against production by the owner): lines whose variant belongs to a
+different product, and lines with no variant for a product that had options when ordered. The queries are in the
+test-case file.
+
+### 7.7 An order must name its delivery method (fixed 2026-11-27)
+Delivery cost comes from the chosen method, and `shippingMethodId` was optional: an order without it was accepted and
+charged **Rs. 0** delivery. Seen with a live test order and in the code (live and `main`). The storefront's checkout
+requires a method and sends it, so this affected hand-made requests.
+
+`createOrderSchema` now requires a non-empty `shippingMethodId` (`422`, "Please select a delivery method"). An
+unknown or inactive method was already refused. The check is in the request schema, the only way in over HTTP; the
+order service still treats a missing method as no delivery charge, so **any new caller of the service (for example a
+manual order screen) must require one itself**. If every delivery method is switched off, no order can be placed.
+
+`scripts/synthetic-checkout.mjs` does not send one either; its request already fails today's rules in other ways and
+needs rewriting before it is scheduled.
+
+### 7.8 Cancelling an order restores its stock, once (2026-11-27)
+Seen with a live test order: choosing **Cancelled** in the admin status menu (`PUT /admin/orders/:orderId/status`)
+changed the status and left the stock taken. A cancelled order cannot be changed again, so it stayed taken. Owner
+approved the fix for the 2026-12-01 release.
+
+Reading and testing the cancel paths found two ways the same stock could be restored twice:
+- Two cancel actions at the same moment (**present before this change**; reproduced by a test).
+- The abandoned online-payment sweep restocked even when the order had been cancelled after the sweep picked it
+  (reproduced by a test once the status menu restocked too).
+
+| Path | Now |
+|---|---|
+| Status menu → Cancelled | Restocks every line, sets `cancelledAt` |
+| Cancel action (`/orders/:orderId/cancel`) | Same as before, but only the request that cancels restocks |
+| Abandoned-payment sweep | Restocks only if it is the one that cancels the order |
+
+The status change is written only if the order still has the status the request read (`claimStatusChange`);
+otherwise `409`, "This order was changed while you were updating it. Refresh and try again." It applies to every
+status change. A notes-only save no longer writes the status, so it cannot undo a change made meanwhile.
+
+Stock returns to the option on the line, or to the product when the line has none, which is where it was taken from.
+
+**Not changed:** **Refunded** does not restock (whether the goods return is a separate decision). Cancelling a shipped
+order restocks at once, even if the parcel is not back yet, as the cancel action already did. Receipt verification
+still checks the status before writing, so verifying and cancelling the same bank order in the same instant is not
+guarded.
+
+**Earlier cancellations are not corrected automatically.** Only the old status menu cancelled without setting
+`cancelledAt`; the read-only query in the test cases lists those orders.
+
 ## 8. Later steps (not in this spec)
 Token revocation (`tokenVersion`) · rate limiting keyed by the signed visitor,
 backed by storage only where it does not cost Neon compute · idempotency keys · bot check on public forms.

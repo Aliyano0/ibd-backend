@@ -469,7 +469,7 @@ const sweepAbandonedOrdersImpl = async (): Promise<void> => {
         // do not restock. This is the A2 guard.
         if (transitioned.count === 0) return false;
 
-        await tx.order.updateMany({
+        const released = await tx.order.updateMany({
           where: { id: order.id, status: "PENDING" },
           data: {
             status: "CANCELLED",
@@ -478,6 +478,9 @@ const sweepAbandonedOrdersImpl = async (): Promise<void> => {
             cancelReason: "Payment not completed",
           },
         });
+
+        // Cancelled or moved on since it was picked: whoever cancelled it already restocked (spec 051 §7.8)
+        if (released.count === 0) return false;
 
         await restockOrderItems(tx, order.items);
         return true;

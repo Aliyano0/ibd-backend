@@ -48,12 +48,29 @@ describeDb("Product stock check", () => {
 
   it("answers with the quantity in stock", async () => {
     const response = await check(ids.stocked as string).expect(200);
-    expect(response.body.data).toEqual({ available: 5, inStock: true });
+    expect(response.body.data).toEqual({ available: 5, inStock: true, requiresOption: false });
   });
 
   it("answers zero for a sold-out product", async () => {
     const response = await check(ids.soldOut as string).expect(200);
-    expect(response.body.data).toEqual({ available: 0, inStock: false });
+    expect(response.body.data).toEqual({ available: 0, inStock: false, requiresOption: false });
+  });
+
+  // Spec 051 §7.6: the storefront's last check before it adds a product without a chosen option.
+  it("says when an option has to be chosen first", async () => {
+    const prisma = await DatabaseClient.connect();
+    await prisma.productVariant.create({
+      data: {
+        productId: ids.soldOut as string,
+        name: "Small",
+        sku: `STOCK-CHECK-VARIANT-${runId}`,
+        price: 100,
+        stockQuantity: 3,
+        attributes: "{}",
+      },
+    });
+    const response = await check(ids.soldOut as string).expect(200);
+    expect(response.body.data.requiresOption).toBe(true);
   });
 
   it.each(["removed", "unknown"])("answers 404 to a visitor for a %s product", async (key) => {

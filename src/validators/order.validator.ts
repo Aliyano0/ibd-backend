@@ -33,6 +33,8 @@ const normalizePhone = (phone: string): string => {
 
 // Order Validators
 
+const DELIVERY_REQUIRED = "Please select a delivery method";
+
 export const createOrderSchema = z
   .object({
     shippingAddress: z.object({
@@ -100,7 +102,8 @@ export const createOrderSchema = z
     password: z.string().min(8, "Password must be at least 8 characters").optional(),
 
     // Shipping and promo code (for security validation)
-    shippingMethodId: z.string().optional(), // Will become required in next phase
+    // Required: the delivery cost comes from it, so an order without one used to be charged Rs. 0 (spec 051 §7.7)
+    shippingMethodId: z.string({ message: DELIVERY_REQUIRED }).min(1, DELIVERY_REQUIRED),
     promoCode: z.string().max(50).optional(),
     expectedTotal: z.number().positive().optional(), // For price verification
 

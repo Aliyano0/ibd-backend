@@ -34,6 +34,7 @@ import {
   replayUnprocessedNotifications,
   sweepAbandonedOrders,
 } from "@jobs/xpay-reconciliation.job.js";
+import { updateOrderStatus } from "@services/order.service.js";
 import {
   announceSkippedDbSuite,
   dbTestsAvailable,
@@ -269,6 +270,44 @@ describeDb("sweepAbandonedOrders on real rows (spec 041 §8.3, §9.2)", () => {
     await sweepAbandonedOrders();
     expect(await stockOf()).toBe(stockBefore + 2);
     expect((await readOrder(fixture.orderId)).status).toBe("CANCELLED");
+  });
+
+  it("restores nothing for an order an admin cancelled after the sweep picked it (spec 051 §7.8)", async () => {
+    const fixture = await createAbandonedOrder({ quantity: 2 });
+    const before = await stockOf();
+    // As real orders store them: the status update reads the addresses back as JSON text
+    await prisma.order.update({
+      where: { id: fixture.orderId },
+      data: {
+        shippingAddress: JSON.stringify(address),
+        billingAddress: JSON.stringify(address),
+      },
+    });
+
+    // The sweep has read its candidates; the admin cancels just before its transaction starts.
+    // Swapped by hand (`jest.spyOn` does not work on the Prisma client), and on the real client:
+    // the exported `prisma` is a wrapper that ignores assignments.
+    const client = DatabaseClient.getInstance() as unknown as {
+      $transaction: (...args: unknown[]) => Promise<unknown>;
+    };
+    const real = client.$transaction;
+    let cancelledMidSweep = false;
+    client.$transaction = async (...args) => {
+      client.$transaction = real;
+      await updateOrderStatus(fixture.orderId, { status: "CANCELLED" });
+      cancelledMidSweep = true;
+      return real.apply(client, args);
+    };
+
+    try {
+      await sweepAbandonedOrders();
+    } finally {
+      client.$transaction = real;
+    }
+
+    expect(cancelledMidSweep).toBe(true);
+    expect((await readOrder(fixture.orderId)).status).toBe("CANCELLED");
+    expect(await stockOf()).toBe(before + fixture.quantity);
   });
 
   it("leaves an order alone while an attempt is still inside the grace window", async () => {

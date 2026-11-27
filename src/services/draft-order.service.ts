@@ -197,8 +197,8 @@ export const resumeDraft = async (token: string) => {
       }
       unitPrice = Number(variant.price);
       available = variant.stockQuantity >= item.quantity;
-    } else if (product.hasVariants) {
-      // Product moved to variants-only since the draft was saved
+    } else if (product.variants.some((variant) => variant.isActive)) {
+      // The product has options to choose and the saved line has none (spec 051 §7.6)
       changes.push({ type: "unavailable", productId: item.productId });
       continue;
     }

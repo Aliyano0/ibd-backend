@@ -19,6 +19,11 @@ import {
   presentStaffBrand,
 } from "@services/product-brand.js";
 import { parseBrandSlugs } from "@utils/brand-filter.js";
+import {
+  activeVariantPrices,
+  summarizeVariantOptions,
+  withVariantOptions,
+} from "@services/variant-selection.js";
 
 // Cache TTLs (in seconds)
 const CACHE_TTL = {
@@ -152,6 +157,8 @@ export const getProductsOptimized = async (query: ProductQuery) => {
             displayOrder: true,
           },
         },
+        // Only to summarise the choices; the rows are not returned (spec 051 §7.6)
+        variants: activeVariantPrices,
         // Count variants and reviews
         _count: {
           select: {
@@ -169,7 +176,7 @@ export const getProductsOptimized = async (query: ProductQuery) => {
   const staffList = query.includeInactive === "true";
   const result = {
     products: products.map((product) =>
-      staffList ? presentStaffBrand(product) : presentPublicBrand(product),
+      withVariantOptions(staffList ? presentStaffBrand(product) : presentPublicBrand(product)),
     ),
     pagination: {
       total,
@@ -292,7 +299,12 @@ export const getProductBySlugOptimized = async (slug: string) => {
   }
 
   // One cached answer serves shoppers and staff alike, so it has the public shape; the admin form reads by ID.
-  const answer = presentPublicBrand(product);
+  const answer = {
+    ...presentPublicBrand(product),
+    variantOptions: summarizeVariantOptions(product.variants),
+  };
+
+  // Cache the result
   cache.set(cacheKey, answer, CACHE_TTL.PRODUCT_DETAIL);
 
   return answer;
