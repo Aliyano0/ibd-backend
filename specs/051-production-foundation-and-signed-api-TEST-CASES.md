@@ -216,6 +216,10 @@ fix. Two older schema tests now send one. Local: 68 suites, **1299 passed**; wit
 skipped. Format, type check and build pass; lint 0 errors, 288 warnings. Checked through the real checkout screen
 with frontend spec 048 §8.
 
+## Not yet run on GitHub (2026-11-27)
+The two sections around this note were verified locally (PostgreSQL 18; CI uses 17). The push run for `f054857`
+(46017445912) started no job because the Actions limit was used up.
+
 ## Cancelling restores stock once (2026-11-27, spec §7.8)
 `tests/integration/order-cancel-restock.db.test.ts` (9 cases, real orders): the status menu restores each line and
 sets `cancelledAt`, also after confirmed and shipped; a later note restores nothing; no second cancel or reopening;
