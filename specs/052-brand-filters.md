@@ -80,7 +80,13 @@ model Brand {
   slugs match nothing.
 - Search also matches the name of a visible brand.
 - Public list and detail return `brand: { id, name, slug, type } | null`. A hidden brand is `null` and its `brandId`
-  is not returned. Staff reads also get `brandId` and the brand's `isActive`.
+  is not returned.
+- The admin reads (by ID with a staff token, and the list with `includeInactive=true`) and the create and update
+  answers also give `brandId` and the brand's `isActive`. The slug page always has the public shape, because one
+  cached answer serves shoppers and staff.
+- Other queries load whole product rows (cart, orders, wishlist, featured, category products), so the database
+  client hides `brandId` by default (`omit` in `src/config/database.ts`). The TypeScript types still list it: a new
+  query that needs it must ask with `select` or `omit: { brandId: false }`, or it gets `undefined`.
 
 ### 5.1 Traps in the current code
 - The controller serves the list and the slug page from **`product.service.optimized.ts`**. The admin edit form's
@@ -159,3 +165,13 @@ Each phase: tests first, then `format`, `lint:ci`, `typecheck`, tests (database 
 ## 11. Out of scope
 Logos, brand pages, an own-label brand, brands per variant, a third category level, brand filters on variant
 attributes.
+
+## 12. Seen while building, not changed
+**The add-to-cart stock check does nothing for products without variants.** `checkStock`
+(`src/controllers/product.controller.ts`) reads `product.stock`; the field is `stockQuantity`. `GET
+/products/:id/stock` therefore answers `inStock: false` with no `available`, and the storefront's comparison with
+`available` (`components/Buttons.tsx`) is never true, so it blocks nothing. In the code since 2026-08-10. Order
+placement checks `stockQuantity` itself (guest and signed-in paths in `src/services/order.service.ts`), so this does
+not let an order exceed the recorded stock: the customer only finds out at checkout instead of when adding to the
+cart. Not part of this feature; the owner decides.
+

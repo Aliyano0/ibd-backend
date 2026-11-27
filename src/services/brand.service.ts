@@ -7,6 +7,9 @@ import { prisma } from "@config/database.js";
 import { ConflictError, NotFoundError } from "@utils/errors.js";
 import { cache } from "@utils/cache.js";
 import { brandNameKey, brandSlug } from "@utils/brand-name.js";
+import { parseBrandSlugs } from "@utils/brand-filter.js";
+import { buildProductWhere } from "@services/product-filters.js";
+import type { BrandOptionsQuery } from "@validators/product.validator.js";
 import type {
   CreateBrandData,
   ReorderBrandsData,
@@ -69,6 +72,46 @@ const freeSlug = async (base: string): Promise<string> => {
 const assertBrandExists = async (id: string): Promise<void> => {
   const brand = await prisma.brand.findUnique({ where: { id }, select: { id: true } });
   if (!brand) throw new NotFoundError("Brand not found");
+};
+
+/**
+ * The storefront's brand filter (spec 052 §4.1): visible brands with how many active products match every filter
+ * except the brand itself. A selected brand stays listed at 0, so it can be unticked.
+ */
+export const listBrandOptions = async (query: BrandOptionsQuery) => {
+  // Fields are picked one by one: the raw query may carry others, and `includeInactive` must not get through.
+  const where = await buildProductWhere({
+    categoryId: query.categoryId,
+    categoryIds: query.categoryIds,
+    search: query.search,
+    isFeatured: query.isFeatured,
+    isNewArrival: query.isNewArrival,
+    locallyManufactured: query.locallyManufactured,
+    minPrice: query.minPrice,
+    maxPrice: query.maxPrice,
+    inStock: query.inStock,
+  });
+
+  const grouped = await prisma.product.groupBy({
+    by: ["brandId"],
+    where: { AND: [where, { brand: { is: { isActive: true } } }] },
+    _count: { _all: true },
+  });
+  const counts = new Map(grouped.map((group) => [group.brandId, group._count._all]));
+
+  const brands = await prisma.brand.findMany({
+    where: {
+      isActive: true,
+      OR: [
+        { id: { in: grouped.flatMap((group) => group.brandId ?? []) } },
+        { slug: { in: parseBrandSlugs(query.brand) ?? [] } },
+      ],
+    },
+    select: { id: true, name: true, slug: true, type: true },
+    orderBy: [{ displayOrder: "asc" }, { name: "asc" }],
+  });
+
+  return brands.map((brand) => ({ ...brand, count: counts.get(brand.id) ?? 0 }));
 };
 
 export const listBrandsForAdmin = async () => {

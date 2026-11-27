@@ -8,6 +8,20 @@ import type {
   UpdateBrandData,
 } from "@validators/brand.validator.js";
 
+export const listBrandOptions = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    // `validateQuery` has checked these; it leaves them as the raw strings.
+    const brands = await brandService.listBrandOptions(req.query);
+    sendSuccess(res, { brands });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const listBrandsForAdmin = async (
   _req: Request,
   res: Response,

@@ -1468,8 +1468,12 @@ All features are documented in the `specs/` directory:
 - A product can have one brand, or publisher for books (`Brand` model; `Product.brandId` is optional).
 - Admins create, rename, reorder, hide and restore brands under `/api/v1/admin/brands`. Removing a brand hides it
   and keeps its product links. A brand's slug never changes, so shared filter links keep working.
-- Still to come: assigning brands to products, filtering, search, the public brand list and the script for
-  existing products.
+- Products accept `brandId`. The list filters with `?brand=slug,slug`, search matches brand names, and
+  `GET /api/v1/brands` lists the filter options with product counts.
+- Shoppers never see a hidden brand. The database client hides `Product.brandId` by default; a query that needs it
+  must select it.
+- Still to come: the script that assigns brands to existing products, and the storefront and admin screens
+  (frontend spec 049).
 
 ---
 

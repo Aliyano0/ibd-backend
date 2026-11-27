@@ -67,6 +67,7 @@ const ACCESS = new Map<string, Level>([
     "GET /categories/slug/:slug/products",
     "GET /categories/:id",
     "GET /categories/:id/products",
+    "GET /brands",
     "GET /products",
     "GET /products/featured",
     "GET /products/new-arrivals",

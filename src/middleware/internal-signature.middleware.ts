@@ -38,6 +38,7 @@ export const UNSIGNED_PREFIXES = ["/health", "/webhooks/", "/auth/google/"] as c
 export const SERVICE_GET_PREFIXES = [
   "/products",
   "/categories",
+  "/brands",
   "/shipping-methods",
   "/store-settings",
   "/variants",

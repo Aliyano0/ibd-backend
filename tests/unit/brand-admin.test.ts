@@ -141,9 +141,11 @@ describeDb("Admin brand management", () => {
         .set("Authorization", bearer)
         .expect(200);
       expect(removed.body.data).toMatchObject({ id, isActive: false, productCount: 1 });
-      expect((await prisma.product.findUniqueOrThrow({ where: { id: productId } })).brandId).toBe(
-        id,
-      );
+      const stored = await prisma.product.findUniqueOrThrow({
+        where: { id: productId },
+        select: { brandId: true },
+      });
+      expect(stored.brandId).toBe(id);
       expect((await listOwn()).find((brand) => brand.id === id)?.isActive).toBe(false);
 
       // A hidden brand keeps its name: say how to get it back instead of only "already exists".
