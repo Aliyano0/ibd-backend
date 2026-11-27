@@ -106,14 +106,26 @@ Admin-only writes; validated input; parameterised Prisma queries only; the lengt
 capped (20) before querying; hidden brands are not exposed on public reads.
 
 ## 8. Assigning existing products
-A script, `scripts/assign-brands.ts`, with the approved list in it.
-- **Dry run by default**; `--apply` writes. It prints the database host first (never the connection string).
-- Matches products by slug. It reports unmatched and unlisted products instead of guessing.
-- Creates missing brands and sets `brandId` only where it is empty, so admin choices are never overwritten.
-- Also corrects "CTIFREE" to "Citifree" in the Citifree calculator's description.
+`scripts/assign-brands.ts` (command), with the approved list and the logic in `scripts/brand-assignments.ts`.
+
+```
+DIRECT_URL=postgresql://… npm run brands:assign                  # dry run: prints the plan, writes nothing
+DIRECT_URL=postgresql://… npm run brands:assign -- --apply       # writes to a local database
+… npm run brands:assign -- --apply --confirm-host=<host>         # writes to a database on another machine
+```
+- **It does not read `.env`**, which has pointed at the production database before. The database is named in the
+  shell. It prints the host and database name, never the connection string.
+- **Dry run by default.** Writing to a database on another machine also needs its host repeated. Other arguments are
+  refused, so a mistyped flag is not ignored.
+- Matches products by slug. It reports listed products it cannot find and active products that stay blank.
+- Creates missing brands and sets `brandId` only where it is empty. It keeps a brand an admin has already set, does
+  not assign a hidden brand and does not change an existing brand's type; each case is reported.
+- Corrects "CTIFREE" to "Citifree" in the Citifree calculator's description.
+- Writes in one transaction (all or nothing). Each update repeats its condition, so a dashboard edit made after the
+  plan was read is not overwritten. Running it again changes nothing.
+- Writes to the database directly, which does not clear caches. Afterwards, save any brand in the dashboard.
 - Runs on the local database during the build. **Production needs the owner's go-ahead**, after the list is compared
   with the production catalogue (the proposal came from a copy of the dev catalogue).
-- It writes to the database directly, which does not clear caches. Afterwards, save any brand in the dashboard.
 
 ### 8.1 Approved list (29 of 43 real products in the local copy)
 | Brand | Products |
@@ -159,19 +171,17 @@ Each phase: tests first, then `format`, `lint:ci`, `typecheck`, tests (database 
 ## 10. Rollout
 1. After spec 051 is live. Deploy this backend **before** the storefront: the new storefront needs `GET /brands` and
    its signed-read prefix. The migration is additive and the old storefront ignores the new fields.
-2. Compare §8.1 with production, run the dry run, get the owner's go-ahead, apply, then save any brand.
+2. With the direct (non-pooler) production URL in the shell, run the dry run. Compare its plan, and its lists of
+   missing and blank products, with §8.1. After the owner's go-ahead, apply with `--confirm-host`, then save any
+   brand in the dashboard. From WSL, a Neon `ETIMEDOUT` is fixed by
+   `NODE_OPTIONS=--network-family-autoselection-attempt-timeout=3000`.
 3. Rollback: redeploy the previous backend. The new table and column can stay; the old code does not read them.
 
 ## 11. Out of scope
 Logos, brand pages, an own-label brand, brands per variant, a third category level, brand filters on variant
 attributes.
 
-## 12. Seen while building, not changed
-**The add-to-cart stock check does nothing for products without variants.** `checkStock`
-(`src/controllers/product.controller.ts`) reads `product.stock`; the field is `stockQuantity`. `GET
-/products/:id/stock` therefore answers `inStock: false` with no `available`, and the storefront's comparison with
-`available` (`components/Buttons.tsx`) is never true, so it blocks nothing. In the code since 2026-08-10. Order
-placement checks `stockQuantity` itself (guest and signed-in paths in `src/services/order.service.ts`), so this does
-not let an order exceed the recorded stock: the customer only finds out at checkout instead of when adding to the
-cart. Not part of this feature; the owner decides.
-
+## 12. Found while building
+The add-to-cart stock check did nothing for products without variants (`checkStock` read a field that does not
+exist). The owner asked for the fix on 2026-11-27. It is on the foundation branch (spec 051 §7.5, `df7b4aa`) and
+merged into this branch.

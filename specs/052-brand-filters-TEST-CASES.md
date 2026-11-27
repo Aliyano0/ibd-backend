@@ -40,3 +40,31 @@ cache key (7 failed), hiding `brandId` by default (1), the visible-only rule in 
 | Lint | 0 errors, 289 warnings (the limit) |
 
 Not run on GitHub. Not tried from the storefront: its brand screens are not built yet.
+
+## Phase 3: assignment script (2026-11-27)
+| Suite | Covers |
+|---|---|
+| `tests/unit/brand-assignments.test.ts` | The approved list (22 brands, 1 publisher, 29 products, none twice, names the admin form accepts); planning: only needed brands created, order and slugs, reuse of an admin's brand, nothing overwritten, hidden brands skipped, missing and blank products, description fix; arguments; which database may be written (including a `?host=` override, and no password in messages). Database: dry plan writes nothing, apply, second run, a choice made after planning is kept |
+| `tests/unit/database-guard.test.ts` | Unchanged and passing after the host check moved to `src/utils/database-host.ts` |
+
+Run by hand with `npm run brands:assign`:
+| Case | Result |
+|---|---|
+| No database in the shell, with a `.env` present | Stops and asks for `DIRECT_URL` |
+| `--apply` to a made-up remote host, no confirmation | Refused, nothing written |
+| Dry run on `ibd_local` | Plan matches §8.1; 0 brands in the database afterwards |
+| Apply on `ibd_local`, then run again | 23 brands, 29 products; second run: nothing to do |
+
+Local server on `ibd_local` (background jobs, email and XPay off): `GET /brands` listed 23 options (Pencils: Dollar,
+Dux, Goldfish); `?brand=dollar,casio` returned 6 products; search "casio" found 3; the maths book showed Oxford as
+publisher without `brandId`; `/admin/brands` without sign-in answered 401.
+
+| Check | Result |
+|---|---|
+| Whole suite, new database, one worker | 69 suites, **1381 passed** |
+| Without a database | 56 suites, 1134 passed; 13 suites / 247 tests skipped |
+| Format, type check (app, and the two script files), build | Pass |
+| Lint | 0 errors, 289 warnings (the limit) |
+
+Not run on GitHub, dev or production.
+

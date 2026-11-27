@@ -1472,8 +1472,9 @@ All features are documented in the `specs/` directory:
   `GET /api/v1/brands` lists the filter options with product counts.
 - Shoppers never see a hidden brand. The database client hides `Product.brandId` by default; a query that needs it
   must select it.
-- Still to come: the script that assigns brands to existing products, and the storefront and admin screens
-  (frontend spec 049).
+- `npm run brands:assign` gives existing products their approved brands (spec 052 §8): a dry run unless `--apply`,
+  and it reads the database address from the shell only, never from `.env`.
+- Still to come: the storefront and admin screens (frontend spec 049).
 
 ---
 

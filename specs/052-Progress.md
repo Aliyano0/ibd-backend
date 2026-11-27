@@ -7,7 +7,7 @@ Spec: [052-brand-filters.md](./052-brand-filters.md) · Frontend: `ibd-frontend/
 | 0. Decisions and spec | Owner answers, approved assignment list | ✅ done | 2026-11-27 | |
 | 1. Brand model and admin API | Spec §3, §4 (admin routes) | ✅ done | 2026-11-27 | 1320 tests pass locally |
 | 2. Products, filtering, search, counts | Spec §4.1 (`GET /brands`), §5, §6, §7 | ✅ done | 2026-11-27 | 1357 tests pass locally |
-| 3. Assignment script | Spec §8; local database only | ⬜ not started | | |
+| 3. Assignment script | Spec §8; local database only | ✅ done | 2026-11-27 | Applied to `ibd_local`; 1381 tests pass locally |
 | 4. Production rollout | Spec §10 | ⬜ owner, after spec 051 is live (not before 2026-12-01) | | |
 
 ## 2026-11-27
@@ -20,4 +20,11 @@ Spec: [052-brand-filters.md](./052-brand-filters.md) · Frontend: `ibd-frontend/
 - Phase 2 done: `brandId` on create and update, `?brand=` filter and cache key, search by brand name, `GET /brands`
   with counts (signed-read prefix, public cache), brand in list and product page answers, `brandId` hidden by default.
 - Found an older stock-check bug (spec §12); left unchanged for the owner to decide.
+- Phase 2 committed as `acf8cf4` (not pushed).
+- Phase 3 done. On `ibd_local`: migration applied, then the script created 22 brands and 1 publisher and assigned
+  29 products; 14 real products and 2 test widgets stayed blank; a second run had nothing to do. No description
+  needed correcting there (already corrected by hand). Not run on dev or production.
+- The backend, started on `ibd_local`, answered the brand options, filter, search and product page requests.
+- For the owner: "M&G Writing Pencils" is not in the Pencils category in the local copy, so M&G does not appear when
+  filtering Pencils. Check the product's categories in production.
 
