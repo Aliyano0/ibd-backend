@@ -452,6 +452,7 @@ describe("bank transfer receipt gate (request schema)", () => {
     guestPhone: "+923005556667",
     guestFullName: "Gate Test Buyer",
     items: [{ productId: "gate-fixture-product", quantity: 1 }],
+    shippingMethodId: "gate-fixture-delivery",
   };
 
   it("rejects a bank transfer order with neither receipt nor account", () => {

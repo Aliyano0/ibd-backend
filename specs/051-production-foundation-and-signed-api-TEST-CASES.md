@@ -209,3 +209,38 @@ made-up token generated per run:
 
 The storefront repository has the same script and needs the same change before it merges.
 
+## Delivery method required (2026-11-27, spec §7.7)
+`tests/unit/order-delivery-method.test.ts` (no database, 8 cases): required for cash on delivery, online payment,
+bank transfer and signed-in requests; cannot be empty, `null` or a number; accepted when named. 7 failed before the
+fix. Two older schema tests now send one. Local: 68 suites, **1299 passed**; without a database 1070 passed, 229
+skipped. Format, type check and build pass; lint 0 errors, 288 warnings. Checked through the real checkout screen
+with frontend spec 048 §8.
+
+## Not yet run on GitHub (2026-11-27)
+The two sections around this note were verified locally (PostgreSQL 18; CI uses 17). The push run for `f054857`
+(46017445912) started no job because the Actions limit was used up.
+
+## Cancelling restores stock once (2026-11-27, spec §7.8)
+`tests/integration/order-cancel-restock.db.test.ts` (9 cases, real orders): the status menu restores each line and
+sets `cancelledAt`, also after confirmed and shipped; a later note restores nothing; no second cancel or reopening;
+other status changes leave stock alone; simultaneous cancellations (menu, cancel action, one of each; 5 rounds
+each) restore once; a status change racing a cancellation never leaves a live order with restored stock.
+`tests/integration/xpay-sweeps.db.test.ts`: one new case cancels an order after the sweep picked it.
+
+Before the fix the new tests failed; "two cancel actions" restored twice. With the order service fixed and the sweep
+not yet, the sweep case restored twice. After: the two files passed three runs in a row (16/16); full suite 69
+suites, **1309 passed**; format, type check and build pass; lint 0 errors, 288 warnings. Against the running local
+API: the shop's stock returned right after the status-menu cancel, a note changed nothing, reopening was refused.
+No storefront change.
+
+### Orders cancelled from the old status menu (read-only; run on production before correcting stock)
+Lists lines whose stock was not restored. Check each against stock already corrected by hand (the live test order
+IBD-SJ243 is listed too). Orders cancelled with the new code set `cancelledAt` and do not appear.
+
+```sql
+SELECT o.display_number, o."updatedAt", i."productName", i."variantName", i.quantity
+FROM orders o JOIN order_items i ON i."orderId" = o.id
+WHERE o.status = 'CANCELLED' AND o."cancelledAt" IS NULL
+ORDER BY o."updatedAt" DESC;
+```
+
