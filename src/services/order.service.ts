@@ -1367,6 +1367,9 @@ export const trackGuestOrder = async (email: string, orderNumber: string) => {
       id: item.id,
       productName: item.productName,
       sku: item.sku,
+      // The chosen size or colour, so the tracking page shows the same line as the emails (spec 051 §7.9)
+      variantName: item.variantName,
+      variantAttributes: item.variantAttributes,
       quantity: item.quantity,
       unitPrice: Number(item.unitPrice),
       totalPrice: Number(item.totalPrice),

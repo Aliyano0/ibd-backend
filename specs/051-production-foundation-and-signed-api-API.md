@@ -71,6 +71,10 @@ Reachable since 2026-11-26.
 `PUT /api/v1/admin/orders/:orderId/status` with `CANCELLED` now restores the order's stock and sets `cancelledAt`.
 This route and `/orders/:orderId/cancel` answer `409` when the order's status changed during the request.
 
+## Guest order tracking (spec §7.9)
+`POST /api/v1/orders/track` now returns `variantName` and `variantAttributes` on each line, the same fields the
+receipt emails use. `product` still carries `slug`, which is what the storefront must link to (`/product/<slug>`).
+
 ## Errors that used to be 500
 | Request | Now |
 |---|---|

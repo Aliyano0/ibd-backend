@@ -244,3 +244,12 @@ WHERE o.status = 'CANCELLED' AND o."cancelledAt" IS NULL
 ORDER BY o."updatedAt" DESC;
 ```
 
+### Guest tracking shows the chosen option (spec §7.9)
+`tests/unit/order-tracking.test.ts`: one case plants a line with `variantName: "Green"`,
+`variantAttributes: { colour: "Green" }` and a product slug, then reads the tracking answer back and checks all three
+are present. Before the fix the case failed on `variantName`. `tests/unit/internal-signature.test.ts` was not changed.
+
+Local without a database after the fix: 74 suites, 1427 total (1143 passed, 284 skipped); format, types and build
+pass; lint 0 errors, 288 warnings. The storefront's matching unit test is `tests/unit/order-item.test.ts`.
+
+

@@ -247,6 +247,15 @@ guarded.
 **Earlier cancellations are not corrected automatically.** Only the old status menu cancelled without setting
 `cancelledAt`; the read-only query in the test cases lists those orders.
 
+### 7.9 Guest tracking did not show the chosen option (2026-11-29)
+A live order for the ORO Inventer Rollerball Pen in Green printed "Green" in both emails, but the guest tracking
+answer left `variantName` out: `trackGuestOrder` mapped only a fixed set of item fields, unlike every other order
+answer. The mapping now carries `variantName` and `variantAttributes`; the product's `slug` was already there.
+
+The storefront's order screens were also linking with `productId` (frontend spec 048 §9). `/product/[slug]` resolves
+by slug only, so those links returned 404. The screens now link with `product.slug` and show plain text when the
+product no longer exists.
+
 ## 8. Later steps (not in this spec)
 Token revocation (`tokenVersion`) · rate limiting keyed by the signed visitor,
 backed by storage only where it does not cost Neon compute · idempotency keys · bot check on public forms.
