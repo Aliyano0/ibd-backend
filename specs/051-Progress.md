@@ -20,12 +20,14 @@ Spec: [051-production-foundation-and-signed-api.md](./051-production-foundation-
 | 13. Variant ownership and required-option checks; option summaries for the storefront | ✅ done | 2026-11-27 | Spec §7.6 |
 | 14. Hotfix for §7.6 point 1 merged to `main` (`3f4f7a9`), then `main` merged back into this branch | ✅ done, deployed | 2026-11-27 | The merge deploys nothing; deployed to the Space the same day with the owner's approval (live: `3f4f7a9`) |
 | 15. Secret scan: merge commits are now scanned, and no longer fail the job | ✅ done | 2026-11-27 | Test cases, last section |
-| 16. An order must name its delivery method (owner approved for the 2026-12-01 release) | ✅ pushed, not on `main` | 2026-11-27 | Spec §7.7; commit `3bfbd8b` |
-| 17. Cancelling restores stock once (owner approved for the 2026-12-01 release) | ✅ pushed, not on `main` | 2026-11-27 | Spec §7.8; commit `5a17e3c` |
+| 16. An order must name its delivery method (owner approved for the 2026-12-01 release) | ✅ done, on `main` since 2026-11-29 | 2026-11-27 | Spec §7.7; commit `3bfbd8b` |
+| 17. Cancelling restores stock once (owner approved for the 2026-12-01 release) | ✅ done, on `main` since 2026-11-29 | 2026-11-27 | Spec §7.8; commit `5a17e3c` |
 | 18. GitHub CI for phases 16–17 | ✅ done | 2026-11-29 | Local before merging: 69 suites, 1309 passed; format, types, build; lint 288 warnings. Merged into `main` (`33c8a99`) and pushed; CI run 46287694223 green, database job included |
 | 19. Release step 1: branch on `main` | ✅ done | 2026-11-29 | The repos are public now, so the Actions limit no longer applies. `main` holds phases 16–17 with a passing CI run |
 | 20. Production deploy (release step 3) | ✅ done | 2026-11-29 | Actions run 46288243086 from `main` `34f8441`. Migration applied to `ep-raspy-hill` (10 migrations found), Space `RUNNING` on `34f8441`, `GET /api/v1/health` 200 |
 | 21. Storefront branch merged and deployed (release steps 2 and 4) | ✅ done | 2026-11-29 | Frontend `chore/foundation-ci-lint-deps` CI rerun green on `6ea634a`, merged into `main` as `5661174` (kept `72fe16a`), CI run 46289324060 green, deployed by Vercel to `https://iqbalbookdepot.com`. The new storefront signs: its calls left no `internal signature check failed`, an unsigned call logged `missing_signature` |
+| 22. Tracking answer carries the chosen option (spec §7.9) | ⏳ to deploy | 2026-11-29 | Reported from the live Green pen order: emails showed the colour, the tracking page did not. `tests/unit/order-tracking.test.ts` covers it. Bundled with the spec 052 rollout |
+| 23. Spec 052 merged into `main` | ⏳ to deploy | 2026-11-29 | `feat/brand-filters` merged cleanly into `main` with the §7.9 fix |
 
 ## Release on 2026-12-01
 Live now: API `34f8441` (Space); storefront `main` `5661174` (Vercel, `https://iqbalbookdepot.com`).

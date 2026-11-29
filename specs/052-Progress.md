@@ -8,7 +8,7 @@ Spec: [052-brand-filters.md](./052-brand-filters.md) · Frontend: `ibd-frontend/
 | 1. Brand model and admin API | Spec §3, §4 (admin routes) | ✅ done | 2026-11-27 | 1320 tests pass locally |
 | 2. Products, filtering, search, counts | Spec §4.1 (`GET /brands`), §5, §6, §7 | ✅ done | 2026-11-27 | 1357 tests pass locally |
 | 3. Assignment script | Spec §8; local database only | ✅ done | 2026-11-27 | Applied to `ibd_local`; 1381 tests pass locally |
-| 4. Production rollout | Spec §10 | ⬜ owner, after spec 051 is live (not before 2026-12-01) | | |
+| 4. Production rollout | Spec §10 | ⏳ code merged 2026-11-29; assignment script needs owner go-ahead | | The migration is additive; `brands:assign` on production must wait for the owner's review of the assignments |
 
 ## 2026-11-27
 - Branch `feat/brand-filters` created from the CI-passed foundation branch.
@@ -27,6 +27,11 @@ Spec: [052-brand-filters.md](./052-brand-filters.md) · Frontend: `ibd-frontend/
 - The backend, started on `ibd_local`, answered the brand options, filter, search and product page requests.
 - For the owner: "M&G Writing Pencils" is not in the Pencils category in the local copy, so M&G does not appear when
   filtering Pencils. Check the product's categories in production.
+
+## 2026-11-29
+- Spec 051 was released earlier today; the branch merged cleanly into `main` with the spec 051 §7.9 tracking fix.
+- Production deploy includes the `20261127000544_brands` migration. `brands:assign` is **not** run on production:
+  the owner has to review the assignments first (see 2026-11-28 above).
 
 ## 2026-11-28
 - Owner confirmed that Euro Pen and Garden are brands.
