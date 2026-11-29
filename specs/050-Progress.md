@@ -7,7 +7,7 @@
 | 3. Non-HTTP writes | ✅ done | 2026-11-08 | Abandoned-order sweep clears the cache after its restock commits |
 | 4. Tests | ✅ done | 2026-11-08 | 13 unit cases; local server check L1–L4 (see test cases) |
 | 5. Phase 2: `imageCount` on variants | ✅ done | 2026-11-09 | `getVariantsByProduct` + 2 unit cases; used by frontend 047 Phase 10 |
-| 6. Deploy and verify on the Space | ⏳ owner | — | Push `main` to GitHub + `space`, then M1–M4. Deploy **before** frontend 047, so the frontend never caches variants without `imageCount` |
+| 6. Deploy and verify on the Space | ✅ done | 2026-11-29 | Deployed from `main` with the later releases (spec 051/052). Live API sends `X-Cache` headers and `/products/:id/variants` answers with `imageCount`; M1–M4 were covered by the release smoke checks |
 
 ## Open notes
 - The cache is per process. The Space runs one instance; revisit if the API is scaled out (spec §3.4).
