@@ -8,7 +8,7 @@ Spec: [052-brand-filters.md](./052-brand-filters.md) · Frontend: `ibd-frontend/
 | 1. Brand model and admin API | Spec §3, §4 (admin routes) | ✅ done | 2026-11-27 | 1320 tests pass locally |
 | 2. Products, filtering, search, counts | Spec §4.1 (`GET /brands`), §5, §6, §7 | ✅ done | 2026-11-27 | 1357 tests pass locally |
 | 3. Assignment script | Spec §8; local database only | ✅ done | 2026-11-27 | Applied to `ibd_local`; 1381 tests pass locally |
-| 4. Production rollout | Spec §10 | ⏳ code merged 2026-11-29; assignment script needs owner go-ahead | | The migration is additive; `brands:assign` on production must wait for the owner's review of the assignments |
+| 4. Production rollout | Spec §10 | ✅ code deployed 2026-11-29; assignment script needs owner go-ahead | 2026-11-29 | Migration `20261127000544_brands` applied on `ep-raspy-hill` by deploy run 46295043081; `GET /brands` answers 200 with an empty list until `brands:assign` runs |
 
 ## 2026-11-27
 - Branch `feat/brand-filters` created from the CI-passed foundation branch.
@@ -30,8 +30,9 @@ Spec: [052-brand-filters.md](./052-brand-filters.md) · Frontend: `ibd-frontend/
 
 ## 2026-11-29
 - Spec 051 was released earlier today; the branch merged cleanly into `main` with the spec 051 §7.9 tracking fix.
-- Production deploy includes the `20261127000544_brands` migration. `brands:assign` is **not** run on production:
-  the owner has to review the assignments first (see 2026-11-28 above).
+- Production deploy (run 46295043081) applied the `20261127000544_brands` migration and left the Space on `419c34d`,
+  health 200. `GET /api/v1/brands` answers 200 with an empty list.
+- `brands:assign` is **not** run on production: the owner has to review the assignments first (see 2026-11-28 above).
 
 ## 2026-11-28
 - Owner confirmed that Euro Pen and Garden are brands.

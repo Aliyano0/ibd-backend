@@ -26,8 +26,8 @@ Spec: [051-production-foundation-and-signed-api.md](./051-production-foundation-
 | 19. Release step 1: branch on `main` | ✅ done | 2026-11-29 | The repos are public now, so the Actions limit no longer applies. `main` holds phases 16–17 with a passing CI run |
 | 20. Production deploy (release step 3) | ✅ done | 2026-11-29 | Actions run 46288243086 from `main` `34f8441`. Migration applied to `ep-raspy-hill` (10 migrations found), Space `RUNNING` on `34f8441`, `GET /api/v1/health` 200 |
 | 21. Storefront branch merged and deployed (release steps 2 and 4) | ✅ done | 2026-11-29 | Frontend `chore/foundation-ci-lint-deps` CI rerun green on `6ea634a`, merged into `main` as `5661174` (kept `72fe16a`), CI run 46289324060 green, deployed by Vercel to `https://iqbalbookdepot.com`. The new storefront signs: its calls left no `internal signature check failed`, an unsigned call logged `missing_signature` |
-| 22. Tracking answer carries the chosen option (spec §7.9) | ⏳ to deploy | 2026-11-29 | Reported from the live Green pen order: emails showed the colour, the tracking page did not. `tests/unit/order-tracking.test.ts` covers it. Bundled with the spec 052 rollout |
-| 23. Spec 052 merged into `main` | ⏳ to deploy | 2026-11-29 | `feat/brand-filters` merged cleanly into `main` with the §7.9 fix |
+| 22. Tracking answer carries the chosen option (spec §7.9) | ✅ done, deployed | 2026-11-29 | Reported from the live Green pen order: emails showed the colour, the tracking page did not. `tests/unit/order-tracking.test.ts` covers it. Live on Space `419c34d` |
+| 23. Spec 052 merged into `main` and deployed | ✅ done | 2026-11-29 | `feat/brand-filters` merged cleanly into `main` (`419c34d`), CI run 46294877448 green, deploy run 46295043081: 11 migrations applied (`20261127000544_brands`), Space `RUNNING`, health 200 |
 
 ## Release on 2026-12-01
 Live now: API `34f8441` (Space); storefront `main` `5661174` (Vercel, `https://iqbalbookdepot.com`).
