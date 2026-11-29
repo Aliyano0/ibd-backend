@@ -22,14 +22,15 @@ Spec: [051-production-foundation-and-signed-api.md](./051-production-foundation-
 | 15. Secret scan: merge commits are now scanned, and no longer fail the job | ✅ done | 2026-11-27 | Test cases, last section |
 | 16. An order must name its delivery method (owner approved for the 2026-12-01 release) | ✅ pushed, not on `main` | 2026-11-27 | Spec §7.7; commit `3bfbd8b` |
 | 17. Cancelling restores stock once (owner approved for the 2026-12-01 release) | ✅ pushed, not on `main` | 2026-11-27 | Spec §7.8; commit `5a17e3c` |
-| 18. GitHub CI for phases 16–17 | ⏳ not run | 2026-11-27 | Run 46017445912 (`f054857`): no job started, Actions limit used up (resets 2026-12-01). Local before pushing: 69 suites, 1309 passed; format, types, build; lint 288 warnings. A trial merge into `main` was clean and equal to this branch |
+| 18. GitHub CI for phases 16–17 | ✅ done | 2026-11-29 | Local before merging: 69 suites, 1309 passed; format, types, build; lint 288 warnings. Merged into `main` (`33c8a99`) and pushed; CI run 46287694223 green, database job included |
+| 19. Release step 1: branch on `main` | ✅ done | 2026-11-29 | The repos are public now, so the Actions limit no longer applies. `main` holds phases 16–17 with a passing CI run |
 
 ## Release on 2026-12-01
 Live now: API `3f4f7a9` (Space); storefront `main` `72fe16a` (Vercel, guest checkout fix released early, spec 048 §8).
-`main` here is `2ac2ab4` and does **not** hold phases 16–17 yet.
+`main` here is `33c8a99` and holds phases 16–17, with CI run 46287694223 green.
 
-1. Merge `chore/foundation-ci-lint-deps` into `main` and push. Wait until that exact `main` commit has a passing CI
-   run (re-run it if it was pushed while the Actions limit was used up).
+1. ✅ Merge `chore/foundation-ci-lint-deps` into `main` and push. Wait until that exact `main` commit has a passing CI
+   run (re-run it if it was pushed while the Actions limit was used up). **Done 2026-11-29, `33c8a99`.**
 2. Get a passing CI run on the latest commit of the storefront's `chore/foundation-ci-lint-deps`.
 3. Actions → Deploy production from `main` (type `deploy`). The log must show database host `ep-raspy-hill`.
 4. Straight after, merge the storefront branch into its `main` (a normal merge: it must keep `72fe16a`). Vercel
