@@ -112,6 +112,30 @@ model Category {
 }
 
 /// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+enum BrandType {
+  BRAND
+  PUBLISHER
+}
+
+/// A product's maker or publisher, managed from the admin dashboard (spec 052). Removing one hides it
+/// (`isActive = false`), so its products keep the link and it can be restored.
+model Brand {
+  id           String    @id @default(cuid())
+  name         String
+  /// Trimmed, single-spaced, lower-cased name: "Dollar" and " dollar" are the same brand.
+  nameKey      String    @unique
+  /// Made on create and never changed, so shared filter links keep working after a rename.
+  slug         String    @unique
+  type         BrandType @default(BRAND)
+  displayOrder Int       @default(0)
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  products     Product[]
+
+  @@map("brands")
+}
+
 model Product {
   id                  String                 @id @default(cuid())
   name                String
@@ -136,6 +160,9 @@ model Product {
   defaultVariantId    String?
   /// Can customers add gift wrap to this product? On by default; switched off for bulky/cheap items (spec 047).
   giftWrapAvailable   Boolean                @default(true) @map("gift_wrap_available")
+  /// The maker, or the publisher of a book; empty for unbranded products (spec 052).
+  brandId             String?
+  brand               Brand?                 @relation(fields: [brandId], references: [id], onDelete: Restrict)
   cartItems           CartItem[]
   inventoryLogs       InventoryLog[]
   orderItems          OrderItem[]
@@ -159,6 +186,7 @@ model Product {
   @@index([isNewArrival], map: "idx_products_is_new", where: raw("(\"isNewArrival\" = true)"))
   @@index([sku], map: "idx_products_sku")
   @@index([defaultVariantId])
+  @@index([brandId])
   @@map("products")
 }
 

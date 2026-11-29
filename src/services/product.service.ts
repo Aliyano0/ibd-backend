@@ -3,6 +3,11 @@ import { BadRequestError, ConflictError, NotFoundError } from "@utils/errors.js"
 import { invalidateProductCache, invalidateCategoryCache } from "@utils/cache.js";
 import type { Prisma } from "@prisma/client";
 import {
+  productBrandSelect,
+  presentPublicBrand,
+  presentStaffBrand,
+} from "@services/product-brand.js";
+import {
   activeVariantPrices,
   summarizeVariantOptions,
   withVariantOptions,
@@ -463,6 +468,20 @@ export const deleteCategory = async (id: string) => {
 // PRODUCT SERVICES
 // ============================================
 
+/** An unknown brand is refused, and so is a hidden one unless the product already has it (spec 052 §5). */
+const assertBrandCanBeAssigned = async (brandId: string, currentBrandId?: string | null) => {
+  const brand = await prisma.brand.findUnique({
+    where: { id: brandId },
+    select: { isActive: true },
+  });
+  if (!brand) {
+    throw new NotFoundError("Brand not found");
+  }
+  if (!brand.isActive && brandId !== currentBrandId) {
+    throw new BadRequestError("This brand is hidden. Restore it before adding products to it.");
+  }
+};
+
 export const createProduct = async (data: CreateProductData) => {
   // Check if product with slug already exists
   const existingProduct = await prisma.product.findUnique({
@@ -491,6 +510,10 @@ export const createProduct = async (data: CreateProductData) => {
     throw new NotFoundError("One or more categories not found");
   }
 
+  if (data.brandId) {
+    await assertBrandCanBeAssigned(data.brandId);
+  }
+
   const product = await prisma.product.create({
     data: {
       name: data.name,
@@ -508,6 +531,7 @@ export const createProduct = async (data: CreateProductData) => {
       locallyManufactured: data.locallyManufactured,
       giftWrapAvailable: data.giftWrapAvailable,
       isActive: data.isActive,
+      ...(data.brandId ? { brand: { connect: { id: data.brandId } } } : {}),
       categories: {
         create: data.categoryIds.map((categoryId) => ({
           categoryId,
@@ -515,6 +539,7 @@ export const createProduct = async (data: CreateProductData) => {
       },
     },
     include: {
+      brand: { select: productBrandSelect },
       categories: {
         include: {
           category: {
@@ -535,7 +560,7 @@ export const createProduct = async (data: CreateProductData) => {
   // Clear product cache after creating new product
   invalidateProductCache();
 
-  return attachBadgesToProduct(product, topSellerIds);
+  return attachBadgesToProduct(presentStaffBrand(product), topSellerIds);
 };
 
 export const getProducts = async (query: ProductQuery) => {
@@ -690,6 +715,7 @@ export const getProductById = async (id: string, includeInactive = false) => {
   const product = await prisma.product.findUnique({
     where: { id },
     include: {
+      brand: { select: productBrandSelect },
       categories: {
         include: {
           category: true,
@@ -720,8 +746,10 @@ export const getProductById = async (id: string, includeInactive = false) => {
 
   // Attach calculated badges
   const topSellerIds = await getTopSellerIds();
+  // `includeInactive` is true for staff, who edit the product from this answer.
+  const branded = includeInactive ? presentStaffBrand(product) : presentPublicBrand(product);
   const variantOptions = summarizeVariantOptions(product.variants);
-  return attachBadgesToProduct({ ...product, variantOptions }, topSellerIds);
+  return attachBadgesToProduct({ ...branded, variantOptions }, topSellerIds);
 };
 
 export const getProductBySlug = async (slug: string) => {
@@ -761,7 +789,7 @@ export const getProductBySlug = async (slug: string) => {
 };
 
 export const updateProduct = async (id: string, data: UpdateProductData) => {
-  const product = await prisma.product.findUnique({ where: { id } });
+  const product = await prisma.product.findUnique({ where: { id }, omit: { brandId: false } });
 
   if (!product) {
     throw new NotFoundError("Product not found");
@@ -800,8 +828,16 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
     }
   }
 
+  // Checked before the category links are replaced below, so a refused brand changes nothing.
+  if (data.brandId) {
+    await assertBrandCanBeAssigned(data.brandId, product.brandId);
+  }
+
   // Build update data with only defined fields
   const updateData: Prisma.ProductUpdateInput = {};
+  if (data.brandId !== undefined) {
+    updateData.brand = data.brandId ? { connect: { id: data.brandId } } : { disconnect: true };
+  }
   if (data.name !== undefined) updateData.name = data.name;
   if (data.slug !== undefined) updateData.slug = data.slug;
   if (data.description !== undefined) updateData.description = data.description;
@@ -838,6 +874,7 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
     where: { id },
     data: updateData,
     include: {
+      brand: { select: productBrandSelect },
       categories: {
         include: {
           category: {
@@ -858,7 +895,7 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
   // Clear product cache after updating
   invalidateProductCache(id);
 
-  return attachBadgesToProduct(updatedProduct, topSellerIds);
+  return attachBadgesToProduct(presentStaffBrand(updatedProduct), topSellerIds);
 };
 
 export const deleteProduct = async (id: string) => {

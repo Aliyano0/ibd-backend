@@ -32,6 +32,7 @@
     "typecheck": "tsc --noEmit",
     "create-admin": "tsx scripts/create-admin.ts",
     "seed-categories": "tsx scripts/seed-categories.ts",
+    "brands:assign": "tsx scripts/assign-brands.ts",
     "cleanup:bots": "tsx scripts/cleanup-bots.ts",
     "cleanup:bots:dry-run": "tsx scripts/cleanup-bots.ts -- --dry-run",
     "cleanup:bots:execute": "tsx scripts/cleanup-bots.ts -- --execute",

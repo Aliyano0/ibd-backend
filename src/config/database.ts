@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 import logger from "@utils/logger.js";
@@ -88,13 +89,20 @@ class DatabaseClient {
       const adapter = new PrismaPg(this.pool);
 
       // Create Prisma Client with PostgreSQL adapter
-      this.instance = new PrismaClient({
+      // Typed as the general options so the client keeps the plain `PrismaClient` type used across the app. The
+      // types therefore still list `brandId` on a product: a query that needs it must ask (`select` or
+      // `omit: { brandId: false }`), or it gets `undefined`.
+      const clientOptions: Prisma.PrismaClientOptions = {
         adapter,
+        // Spec 052: product rows are returned by cart, order, wishlist and other queries; a hidden brand must not
+        // show through them. Queries that need the brand select the relation (src/services/product-brand.ts).
+        omit: { product: { brandId: true } },
         log:
           process.env.NODE_ENV === "development"
             ? ["query", "info", "warn", "error"]
             : ["error", "warn"],
-      });
+      };
+      this.instance = new PrismaClient(clientOptions);
 
       // Note: Prisma middleware ($use) is not compatible with adapters
       // Retry logic and slow query detection can be implemented at the service layer if needed

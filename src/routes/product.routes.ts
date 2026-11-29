@@ -1,5 +1,6 @@
 import { Router } from "express";
 import * as productController from "@controllers/product.controller.js";
+import * as brandController from "@controllers/brand.controller.js";
 import * as bulkOpsController from "@controllers/bulk-operations.controller.js";
 import { authenticate, requireAdmin, optionalAuthenticate } from "@middleware/auth.middleware.js";
 import { validateBody, validateQuery } from "@middleware/validate.middleware.js";
@@ -21,6 +22,7 @@ import {
   updateSpecificationSchema,
   addInventoryLogSchema,
   productQuerySchema,
+  brandOptionsQuerySchema,
   categoryQuerySchema,
   bulkCreateVariantsSchema,
   bulkUpdateVariantsSchema,
@@ -117,6 +119,14 @@ router.delete("/categories/:id", authenticate, requireAdmin, productController.d
 // ============================================
 // PRODUCT ROUTES
 // ============================================
+
+// Brand filter options with product counts (spec 052). Visible brands and active products only, for everyone.
+router.get(
+  "/brands",
+  cachePublicResponse(),
+  validateQuery(brandOptionsQuerySchema),
+  brandController.listBrandOptions,
+);
 
 // Public routes
 // `optionalAuthenticate`: visitors browse as before; an admin's token unlocks `includeInactive`.

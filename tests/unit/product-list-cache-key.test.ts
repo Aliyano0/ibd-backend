@@ -77,4 +77,23 @@ describe("product list cache key", () => {
 
     expect(findMany).toHaveBeenCalledTimes(1);
   });
+
+  // Spec 052: a missing brand in the key would serve one brand's products for another.
+  it("keeps each brand selection apart", async () => {
+    await getProductsOptimized(base);
+    await getProductsOptimized({ ...base, brand: "dollar" });
+    await getProductsOptimized({ ...base, brand: "piano" });
+    await getProductsOptimized({ ...base, brand: "dollar,piano" });
+    // Nothing usable in it still means "filtered": it must not read the unfiltered entry.
+    await getProductsOptimized({ ...base, brand: "%%" });
+
+    expect(findMany).toHaveBeenCalledTimes(5);
+  });
+
+  it("uses one entry for the same brands in another order or case", async () => {
+    await getProductsOptimized({ ...base, brand: "dollar,piano" });
+    await getProductsOptimized({ ...base, brand: "Piano,dollar,piano" });
+
+    expect(findMany).toHaveBeenCalledTimes(1);
+  });
 });

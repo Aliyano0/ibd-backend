@@ -252,6 +252,7 @@ describe("enforce mode — storefront service calls", () => {
     "/api/v1/products?page=1&search=blue%20pen",
     "/api/v1/products/slug/dollar-pen",
     "/api/v1/categories/tree-view",
+    "/api/v1/brands?categoryIds=abc",
     "/api/v1/shipping-methods",
     "/api/v1/store-settings",
     "/api/v1/variants/v1/images",
@@ -269,6 +270,7 @@ describe("enforce mode — storefront service calls", () => {
   it.each([
     "/api/v1/cart",
     "/api/v1/admin/users",
+    "/api/v1/admin/brands",
     "/api/v1/orders/abc",
     "/api/v1/shipping-methods/admin/all",
     "/api/v1/productsx",

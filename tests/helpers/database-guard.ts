@@ -5,29 +5,9 @@
  * To use a remote test database on purpose, name its host in the shell for that one command:
  *   ALLOW_REMOTE_TEST_DATABASE_HOST=<host> npm test
  */
+import { databaseHosts, isLocalHost } from "../../src/utils/database-host.js";
+
 export const OPT_OUT_VARIABLE = "ALLOW_REMOTE_TEST_DATABASE_HOST";
-
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
-const UNREADABLE = "(unreadable address)";
-
-/** A path is a Unix socket, which cannot leave the machine. */
-const isLocal = (host: string): boolean => LOCAL_HOSTS.has(host) || host.startsWith("/");
-
-/** Every host a connection string can send the client to. */
-const hostsOf = (connectionString: string): string[] => {
-  try {
-    const url = new URL(connectionString);
-    // `?host=` replaces the address before the path, so `@localhost/db?host=elsewhere` goes elsewhere.
-    const overrides = [...url.searchParams]
-      .filter(([key]) => key === "host" || key === "hostaddr")
-      .map(([, value]) => value.toLowerCase());
-    if (overrides.length > 0) return overrides;
-    // No host at all would leave the choice to PGHOST.
-    return [decodeURIComponent(url.hostname).toLowerCase() || UNREADABLE];
-  } catch {
-    return [UNREADABLE];
-  }
-};
 
 /**
  * Throws when `DATABASE_URL` or `DIRECT_URL` leads off this machine. Both are checked: the app prefers the first,
@@ -40,8 +20,8 @@ export const assertSafeTestDatabase = (
   const refused = (["DATABASE_URL", "DIRECT_URL"] as const).flatMap((name) => {
     const value = env[name];
     if (!value) return [];
-    return hostsOf(value)
-      .filter((host) => !isLocal(host) && host !== allowedHost?.trim().toLowerCase())
+    return databaseHosts(value)
+      .filter((host) => !isLocalHost(host) && host !== allowedHost?.trim().toLowerCase())
       .map((host) => `${name} -> ${host}`);
   });
   if (refused.length === 0) return;

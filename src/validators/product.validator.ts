@@ -67,6 +67,8 @@ export const createProductSchema = z.object({
   isActive: z.boolean().default(true),
   // Can customers add gift wrap to this product? (spec 047)
   giftWrapAvailable: z.boolean().default(true),
+  // Brand or publisher (spec 052). `null` means none.
+  brandId: z.string().min(1).nullable().optional(),
 });
 
 export const updateProductSchema = z.object({
@@ -93,6 +95,8 @@ export const updateProductSchema = z.object({
   locallyManufactured: z.boolean().optional(),
   isActive: z.boolean().optional(),
   giftWrapAvailable: z.boolean().optional(),
+  // Not sent = unchanged; `null` removes the brand.
+  brandId: z.string().min(1).nullable().optional(),
 });
 
 // Product Variant Attribute Schema
@@ -246,6 +250,7 @@ export const productQuerySchema = z.object({
   limit: z.string().optional().default("10"),
   categoryId: z.string().optional(),
   categoryIds: z.string().optional(), // Comma-separated category IDs (OR semantics; each expands to its subcategories)
+  brand: z.string().max(2000).optional(), // Comma-separated brand slugs (OR semantics, spec 052)
   search: z.string().optional(),
   isFeatured: z.string().optional(),
   isNewArrival: z.string().optional(),
@@ -264,6 +269,20 @@ export const productQuerySchema = z.object({
   pageCount: z.string().optional(),
   material: z.string().optional(),
   packSize: z.string().optional(),
+});
+
+/** `GET /brands` (spec 052 §4.1): the list's filters, without paging, sorting or `includeInactive`. */
+export const brandOptionsQuerySchema = productQuerySchema.pick({
+  categoryId: true,
+  categoryIds: true,
+  search: true,
+  isFeatured: true,
+  isNewArrival: true,
+  locallyManufactured: true,
+  minPrice: true,
+  maxPrice: true,
+  inStock: true,
+  brand: true,
 });
 
 export const categoryQuerySchema = z.object({
@@ -295,4 +314,5 @@ export type AddSpecificationData = z.infer<typeof addSpecificationSchema>;
 export type UpdateSpecificationData = z.infer<typeof updateSpecificationSchema>;
 export type AddInventoryLogData = z.infer<typeof addInventoryLogSchema>;
 export type ProductQuery = z.infer<typeof productQuerySchema>;
+export type BrandOptionsQuery = z.infer<typeof brandOptionsQuerySchema>;
 export type CategoryQuery = z.infer<typeof categoryQuerySchema>;

@@ -107,4 +107,38 @@ describe("trackGuestOrder", () => {
     expect(result).not.toHaveProperty("adminNotes");
     expect(result).not.toHaveProperty("payment");
   });
+
+  it("carries the chosen size or colour and the product slug, as the emails do (spec 051 §7.9)", async () => {
+    findFirst.mockResolvedValue({
+      ...row,
+      items: [
+        {
+          id: "itm_1",
+          productName: "ORO Inventer Rollerball Pen",
+          sku: "ORO-GRN",
+          variantName: "Green",
+          variantAttributes: { colour: "Green" },
+          quantity: 1,
+          unitPrice: 400,
+          totalPrice: 400,
+          giftWrap: false,
+          giftWrapFee: 0,
+          giftMessage: null,
+          product: {
+            id: "prod_1",
+            name: "ORO Inventer Rollerball Pen",
+            slug: "oro-inventer-rollerball-pen",
+            images: [],
+          },
+        },
+      ],
+    });
+    const result = await trackGuestOrder("sara@example.com", "IBD-QK418");
+    expect(result.items[0]).toMatchObject({
+      variantName: "Green",
+      variantAttributes: { colour: "Green" },
+      product: { slug: "oro-inventer-rollerball-pen" },
+    });
+    expect(result.items[0]).not.toHaveProperty("costPrice");
+  });
 });

@@ -12,6 +12,13 @@ import { prisma } from "@config/database.js";
 import { cache, cacheKeys, invalidateProductCache } from "@utils/cache.js";
 import type { Prisma } from "@prisma/client";
 import type { ProductQuery } from "@validators/product.validator.js";
+import { buildProductWhere } from "@services/product-filters.js";
+import {
+  productBrandSelect,
+  presentPublicBrand,
+  presentStaffBrand,
+} from "@services/product-brand.js";
+import { parseBrandSlugs } from "@utils/brand-filter.js";
 import {
   activeVariantPrices,
   summarizeVariantOptions,
@@ -40,6 +47,8 @@ export const getProductsOptimized = async (query: ProductQuery) => {
     limit,
     categoryId: query.categoryId,
     categoryIds: query.categoryIds,
+    // Normalised, so the same brands in another order share an entry. `[]` stays in the key; no filter does not.
+    brand: parseBrandSlugs(query.brand) ?? undefined,
     search: query.search,
     isFeatured: query.isFeatured,
     isNewArrival: query.isNewArrival,
@@ -69,139 +78,7 @@ export const getProductsOptimized = async (query: ProductQuery) => {
     return cached;
   }
 
-  // Build where clause
-  const where: Prisma.ProductWhereInput = {};
-
-  // Only filter by isActive if includeInactive is not set to 'true'
-  if (query.includeInactive !== "true") {
-    where.isActive = true;
-  }
-
-  // Category filter — selecting a parent category also matches products tagged
-  // with its subcategories. Supports a single categoryId or a comma-separated
-  // categoryIds list (OR semantics across all listed categories).
-  const requestedCategoryIds: string[] = [];
-  if (query.categoryId) requestedCategoryIds.push(query.categoryId);
-  if (query.categoryIds) {
-    for (const id of query.categoryIds.split(",")) {
-      const trimmed = id.trim();
-      if (trimmed) requestedCategoryIds.push(trimmed);
-    }
-  }
-
-  if (requestedCategoryIds.length > 0) {
-    const categories = await prisma.category.findMany({
-      where: { id: { in: requestedCategoryIds } },
-      select: { id: true, children: { select: { id: true } } },
-    });
-
-    const expandedCategoryIds = new Set<string>();
-    for (const cat of categories) {
-      expandedCategoryIds.add(cat.id);
-      for (const child of cat.children) expandedCategoryIds.add(child.id);
-    }
-
-    // If none of the requested IDs exist, an empty `in` matches nothing —
-    // same result as the previous exact-match lookup with an unknown ID.
-    where.categories = { some: { categoryId: { in: [...expandedCategoryIds] } } };
-  }
-
-  if (query.search) {
-    where.OR = [
-      { name: { contains: query.search, mode: "insensitive" } },
-      { description: { contains: query.search, mode: "insensitive" } },
-      { sku: { contains: query.search, mode: "insensitive" } },
-    ];
-  }
-
-  if (query.isFeatured !== undefined) {
-    where.isFeatured = query.isFeatured === "true";
-  }
-
-  if (query.isNewArrival !== undefined) {
-    where.isNewArrival = query.isNewArrival === "true";
-  }
-
-  if (query.locallyManufactured !== undefined) {
-    where.locallyManufactured = query.locallyManufactured === "true";
-  }
-
-  if (query.minPrice || query.maxPrice) {
-    where.price = {};
-    if (query.minPrice) where.price.gte = parseFloat(query.minPrice);
-    if (query.maxPrice) where.price.lte = parseFloat(query.maxPrice);
-  }
-
-  if (query.inStock === "true") {
-    where.stockQuantity = { gt: 0 };
-  }
-
-  // Variant attribute filters
-  // Filter products that have at least one variant matching the specified attributes
-  if (
-    query.size ||
-    query.color ||
-    query.bindingType ||
-    query.paperQuality ||
-    query.pageCount ||
-    query.material ||
-    query.packSize
-  ) {
-    // Build variant attribute conditions
-    const attributeConditions: any[] = [];
-
-    if (query.size) {
-      attributeConditions.push({
-        attributes: { contains: `"size":"${query.size}"` },
-      });
-    }
-
-    if (query.color) {
-      attributeConditions.push({
-        attributes: { contains: `"color":"${query.color}"` },
-      });
-    }
-
-    if (query.bindingType) {
-      attributeConditions.push({
-        attributes: { contains: `"bindingType":"${query.bindingType}"` },
-      });
-    }
-
-    if (query.paperQuality) {
-      attributeConditions.push({
-        attributes: { contains: `"paperQuality":"${query.paperQuality}"` },
-      });
-    }
-
-    if (query.pageCount) {
-      attributeConditions.push({
-        attributes: { contains: `"pageCount":${query.pageCount}` },
-      });
-    }
-
-    if (query.material) {
-      attributeConditions.push({
-        attributes: { contains: `"material":"${query.material}"` },
-      });
-    }
-
-    if (query.packSize) {
-      attributeConditions.push({
-        attributes: { contains: `"packSize":${query.packSize}` },
-      });
-    }
-
-    // Product must have at least one variant matching ALL specified attributes
-    if (attributeConditions.length > 0) {
-      where.variants = {
-        some: {
-          isActive: true,
-          AND: attributeConditions,
-        },
-      };
-    }
-  }
+  const where = await buildProductWhere(query);
 
   // Order by
   let orderBy: Prisma.ProductOrderByWithRelationInput = { createdAt: "desc" };
@@ -253,6 +130,7 @@ export const getProductsOptimized = async (query: ProductQuery) => {
         totalReviews: true,
         createdAt: true,
         updatedAt: true,
+        brand: { select: productBrandSelect },
         // Only fetch first category (most products have 1-2 categories)
         categories: {
           take: 2,
@@ -293,8 +171,13 @@ export const getProductsOptimized = async (query: ProductQuery) => {
     prisma.product.count({ where }),
   ]);
 
+  // `includeInactive` reaches here for staff only (the controller drops it for everyone else), and it is part of
+  // the cache key, so the staff shape is never served to a shopper.
+  const staffList = query.includeInactive === "true";
   const result = {
-    products: products.map(withVariantOptions),
+    products: products.map((product) =>
+      withVariantOptions(staffList ? presentStaffBrand(product) : presentPublicBrand(product)),
+    ),
     pagination: {
       total,
       page,
@@ -345,6 +228,7 @@ export const getProductBySlugOptimized = async (slug: string) => {
       totalReviews: true,
       createdAt: true,
       updatedAt: true,
+      brand: { select: productBrandSelect },
       // All categories for detail page
       categories: {
         select: {
@@ -414,7 +298,11 @@ export const getProductBySlugOptimized = async (slug: string) => {
     return null;
   }
 
-  const answer = { ...product, variantOptions: summarizeVariantOptions(product.variants) };
+  // One cached answer serves shoppers and staff alike, so it has the public shape; the admin form reads by ID.
+  const answer = {
+    ...presentPublicBrand(product),
+    variantOptions: summarizeVariantOptions(product.variants),
+  };
 
   // Cache the result
   cache.set(cacheKey, answer, CACHE_TTL.PRODUCT_DETAIL);
