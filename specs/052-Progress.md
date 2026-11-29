@@ -8,7 +8,7 @@ Spec: [052-brand-filters.md](./052-brand-filters.md) · Frontend: `ibd-frontend/
 | 1. Brand model and admin API | Spec §3, §4 (admin routes) | ✅ done | 2026-11-27 | 1320 tests pass locally |
 | 2. Products, filtering, search, counts | Spec §4.1 (`GET /brands`), §5, §6, §7 | ✅ done | 2026-11-27 | 1357 tests pass locally |
 | 3. Assignment script | Spec §8; local database only | ✅ done | 2026-11-27 | Applied to `ibd_local`; 1381 tests pass locally |
-| 4. Production rollout | Spec §10 | ✅ code deployed 2026-11-29; assignment script needs owner go-ahead | 2026-11-29 | Migration `20261127000544_brands` applied on `ep-raspy-hill` by deploy run 46295043081; `GET /brands` answers 200 with an empty list until `brands:assign` runs |
+| 4. Production rollout | Spec §10 | ✅ assigned 2026-11-29; dashboard save pending | 2026-11-29 | Migration applied by deploy run 46295043081. `brands:assign` applied with owner go-ahead: 23 brands created, 29 products assigned, 1 description fixed; re-running is a no-op. Save any brand in the admin dashboard to clear the API and storefront caches |
 
 ## 2026-11-27
 - Branch `feat/brand-filters` created from the CI-passed foundation branch.
@@ -32,7 +32,13 @@ Spec: [052-brand-filters.md](./052-brand-filters.md) · Frontend: `ibd-frontend/
 - Spec 051 was released earlier today; the branch merged cleanly into `main` with the spec 051 §7.9 tracking fix.
 - Production deploy (run 46295043081) applied the `20261127000544_brands` migration and left the Space on `419c34d`,
   health 200. `GET /api/v1/brands` answers 200 with an empty list.
-- `brands:assign` is **not** run on production: the owner has to review the assignments first (see 2026-11-28 above).
+- `brands:assign` **was run on production** on 2026-11-29 after the owner's go-ahead, using the pooler URL in the
+  shell with `--apply --confirm-host=ep-raspy-hill-bc0m5zfa-pooler.c-16.us-east-1.aws.neon.tech`. The dry run matched
+  §8.1 (23 brands, 29 products, 1 description fix, 0 missing); the apply wrote exactly that. A second dry run has
+  nothing to do. Direct DB checks: 23 active brands, 29 active products with a brand, Citifree description corrected.
+- **One manual step left:** save any brand in the admin dashboard. `GET /api/v1/brands` still answered the cached
+  empty list (`X-Cache: HIT`) after the direct write, with a one-hour TTL; the storefront caches the same read under
+  its `catalog` tag for a day. A dashboard brand save writes through the API and clears both caches.
 
 ## 2026-11-28
 - Owner confirmed that Euro Pen and Garden are brands.

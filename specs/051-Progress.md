@@ -45,7 +45,8 @@ Live now: API `34f8441` (Space); storefront `main` `5661174` (Vercel, `https://i
 5. Save any product in the dashboard to refresh the listing cache. Place one order with an option and check it.
 6. Watch the Space logs for `internal signature check failed`. Keep the signature mode at `log` (spec §5).
 7. Run the read-only queries in the test cases: orders missing a size or colour, and cancellations whose stock was
-   not restored.
+   not restored. **Done 2026-11-29** on `ep-raspy-hill`: 0 rows for another product's option, 0 rows for an option
+   product ordered with none, and one old cancellation (`IBD-SJ243`, the known live test order) without `cancelledAt`.
 
 **Roll back the API:** `git push --force space 3f4f7a9:main` (keeps the price fix; `3da3801` does not).
 

@@ -244,6 +244,11 @@ WHERE o.status = 'CANCELLED' AND o."cancelledAt" IS NULL
 ORDER BY o."updatedAt" DESC;
 ```
 
+### Production results (2026-11-29)
+The three read-only queries were run against `ep-raspy-hill` in a `BEGIN READ ONLY` transaction. Another product's
+option: **0 rows**. Option product ordered with none: **0 rows**. Old status-menu cancellations: **1 row**, the live
+test order `IBD-SJ243` named in the test cases; check its stock was corrected by hand.
+
 ### Guest tracking shows the chosen option (spec §7.9)
 `tests/unit/order-tracking.test.ts`: one case plants a line with `variantName: "Green"`,
 `variantAttributes: { colour: "Green" }` and a product slug, then reads the tracking answer back and checks all three
