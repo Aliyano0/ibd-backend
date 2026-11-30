@@ -37,6 +37,7 @@ order tracking and reports cover them.
 | 2 | Admins and moderators use it. Customer **email is optional**; emails go out only when there is one |
 | 3 | There is no separate staff team now. Where a staff role exists (today `MODERATOR`), it **may edit product prices** on the order, as admins can |
 | 4 | Payment: cash on delivery or bank transfer |
+| 5 | `POST /admin/orders` requires an `Idempotency-Key` UUID, like `POST /orders` (rollout decision in spec 053 §1 #9). The shared service enforces it by default; the admin screen makes one key per filled-in order. |
 
 **How decision 3 is read (confirm):** both roles may change a line's unit price; an **order discount** and a
 **changed delivery fee** stay admin-only. A price change affects only that order, never the catalogue (moderators
@@ -67,7 +68,7 @@ CSV import can call it once per row.
 - `OrderItem.listUnitPrice?` (the catalogue price, set when staff changed it)
 
 ### 4.3 API
-`POST /admin/orders` (`requireStaff`, with `Idempotency-Key`). Body: `channel`; customer `fullName`, `phoneNumber`
+`POST /admin/orders` (`requireStaff`, with a **required** `Idempotency-Key`, same rule as `POST /orders`). Body: `channel`; customer `fullName`, `phoneNumber`
 (normalised as today), `email?`; address `addressLine1`, `addressLine2?`, `city`, `state?` (default Sindh),
 `postalCode?`; `items[]` of `productId`, `variantId?`, `quantity`, `unitPrice?`, `giftWrap?`, `giftMessage?`;
 `shippingMethodId` (**required**); `shippingCost?`; `discountAmount?`, `discountReason?`; `paymentMethod` (`COD` or

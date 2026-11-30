@@ -47,16 +47,16 @@ Not run on GitHub, dev or production.
 ## Phase 3: duplicate orders (2026-11-30)
 | Suite | Covers |
 |---|---|
-| `tests/unit/idempotency-key.test.ts` (no database) | UUID validation and trimming, invalid keys → 422, user-id scope, hashed guest scope, case/space normalisation, different guests |
+| `tests/unit/idempotency-key.test.ts` (no database) | UUID validation and trimming, invalid keys → 422, user-id scope, hashed guest scope, case/space normalisation, different guests, `CHECKOUT_IDEMPOTENCY_REQUIRED` default/invalid values, missing key → 400 `IDEMPOTENCY_KEY_REQUIRED` |
 | `tests/integration/order-idempotency.db.test.ts` (8, database) | New key links the order inside the transaction, same key/body replays the order with one stock movement and one email, signed-in replay scoped by user id with only the four safe user fields, changed body → 422, in-flight → 409, stale claim retaken after 2 min, failed attempt releases the claim for a retry, two parallel requests create one order, cleanup keeps 24 h window |
 
-The tests were written before the service existed; all 19 failed to load until `idempotency.service.ts`, the header
-wiring and the migration were in place. The claim is protected by the `(scope, key)` unique constraint in Postgres,
+The claim tests were written before the service existed; all 19 failed to load until `idempotency.service.ts`, the header
+wiring and the migration were in place; four more unit cases cover the required-key rollout switch. The claim is protected by the `(scope, key)` unique constraint in Postgres,
 not by an in-process lock, so it holds across workers.
 
 | Check | Result |
 |---|---|
-| Whole suite with local `ibd_test`, 2 workers | 81 suites, **1486 passed** |
+| Whole suite with local `ibd_test`, 2 workers | 81 suites, **1490 passed** |
 | Migrations applied to `ibd_test` | `20261130010000_idempotency_keys` only; all 13 applied |
 | Format, type check, build | Pass |
 | Lint | 0 errors, 280 warnings (cap 288, unchanged) |

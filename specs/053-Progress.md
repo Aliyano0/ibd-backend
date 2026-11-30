@@ -7,7 +7,7 @@ Spec: [053-api-security-hardening.md](./053-api-security-hardening.md)
 | 0. Decisions and spec | Owner answers | ✅ done | 2026-11-30 | All proposed items confirmed/changed in §1; signing `enforce` is an owner rollout step |
 | 1. Ending old logins | §3 | ✅ done | 2026-11-30 | 1455 tests pass on local `ibd_test`; format, lint, typecheck, build pass |
 | 2. Rate limits and smaller fixes | §4, §7 | ✅ done | 2026-11-30 | 1467 tests pass on local `ibd_test`; lint 0 errors / 280 warnings |
-| 3. Duplicate orders | §5 | ✅ done | 2026-11-30 | 1486 tests pass on local `ibd_test`; lint 0 errors / 280 warnings; replay, 409, 422, stale retake, parallel claims |
+| 3. Duplicate orders | §5 | ✅ done | 2026-11-30 | 1490 tests pass on local `ibd_test`; lint 0 errors / 280 warnings; required key, replay, 409, 422, stale retake, parallel claims |
 | 4. Bot check | §6 | ⏸ deferred | | Owner decision 6: no Turnstile site/secret keys yet; implement when the owner creates them |
 | 5. Rotation runbook | §8 | ✅ done | 2026-11-30 | `specs/053-secret-rotation-runbook.md`: names, locations, breakage, steps, checks |
 | 6. Refresh rotation | §9, proof first | ⏸ deferred | | Owner decision 6: storefront has not yet proven every refresh path saves the rotated cookie |
@@ -49,13 +49,13 @@ neither blocks the build, the tests or the rollout. Review them at the rollout g
 - `npm audit`: frontend 0 findings; backend 20 moderate (Jest 30 chain, `node-cron`). Owner decision 8: document only,
   no breaking dependency upgrade in this spec.
 - Phase 3 done: additive `20261130010000_idempotency_keys` migration (`scope`, `key`, `requestHash`, nullable
-  `orderId`, unique `(scope, key)`, index on `createdAt`), `Idempotency-Key` read on `POST /orders` (optional, UUID
-  validated), claim before work, `orderId` linked inside the order transaction, same-shape replay via
+  `orderId`, unique `(scope, key)`, index on `createdAt`), `Idempotency-Key` **required** on `POST /orders` (and, by
+  the shared service default, on the future `POST /admin/orders`), claim before work, `orderId` linked inside the order transaction, same-shape replay via
   `loadCreatedOrder`, 409 `ORDER_IN_PROGRESS` while running, 422 `IDEMPOTENCY_MISMATCH` for a changed body, stale
   claims retaken after 2 min, failed attempts release the claim, and the daily cleanup deletes claims older than 24 h.
   Guest scope is a SHA-256 of the email, so the transient table holds no addresses.
-- New tests first: `tests/unit/idempotency-key.test.ts` (11) and `tests/integration/order-idempotency.db.test.ts` (8),
-  the latter against real local `ibd_test` including two requests at the same moment. Whole suite: 81 suites, 1486
+- New tests first: `tests/unit/idempotency-key.test.ts` (15) and `tests/integration/order-idempotency.db.test.ts` (8),
+  the latter against real local `ibd_test` including two requests at the same moment. Whole suite: 81 suites, 1490
   passed; format, type check, build and `lint:ci` pass (0 errors, 280 warnings, cap unchanged at 288).
 - Phase 5 done: `specs/053-secret-rotation-runbook.md` — every secret by name only, where it is set (Space, Vercel,
   GitHub, Neon, providers), what breaks, the steps and the check, plus the two-step HMAC rotation and the warning
@@ -65,3 +65,7 @@ neither blocks the build, the tests or the rollout. Review them at the rollout g
 - Code review (2026-11-30): `ORDER_CREATE_INCLUDE` no longer returns the whole user row with the order — the password
   hash, `tokenVersion`, lock state and `googleId` were exposed on create and on a replay. It now selects only the four
   fields the storefront uses (`id`, `email`, `fullName`, `phoneNumber`); a signed-in replay test pins the shape.
+- Rollout decision (2026-11-30, owner decision 9): the key is **required** on both order-creation endpoints. Missing
+  header → `400 IDEMPOTENCY_KEY_REQUIRED`; `CHECKOUT_IDEMPOTENCY_REQUIRED=false` is a temporary rollback switch only.
+  Backend deploys first, then the single Vercel storefront. `POST /admin/orders` inherits the requirement from the
+  shared service when spec 054 adds it.

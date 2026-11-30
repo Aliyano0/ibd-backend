@@ -64,8 +64,11 @@ All limits are in memory, count failures where noted, and answer `429 RATE_LIMIT
 
 ## Idempotent order creation (spec 053 §5)
 
-`POST /orders` accepts an optional `Idempotency-Key` request header. When present it must be a UUID; anything else is
-`422 VALIDATION_ERROR`. The header is optional so the pre-spec storefront keeps working unchanged.
+`POST /orders` **requires** an `Idempotency-Key` request header (a UUID). A missing header is
+`400 IDEMPOTENCY_KEY_REQUIRED`; a present header that is not a UUID is `422 VALIDATION_ERROR`. The
+`CHECKOUT_IDEMPOTENCY_REQUIRED=false` environment variable restores the old, unguarded path temporarily during the
+cutover rollback only — the steady state is required. The same rule applies to `POST /admin/orders` (spec 054), whose
+service inherits it by default.
 
 ```http
 POST /orders

@@ -10,8 +10,11 @@ import logger from "@utils/logger.js";
 /**
  * Spec 053 §5 — one order per checkout attempt.
  *
- * The `Idempotency-Key` header is optional, so the pre-spec storefront keeps
- * working. When it is present:
+ * The `Idempotency-Key` header is required on order-creation endpoints: a retry
+ * must never create a second order. `createOrderWithIdempotency` enforces that
+ * by default for both the web and the admin path. A caller can temporarily opt
+ * out (`requireKey: false`) during the rollout cutover — see
+ * `config/idempotency.ts`. A key that is present must be a UUID.
  *
  *  · A new key is claimed before any order work starts.
  *  · The claim's `orderId` is written inside the order transaction, so a claim
@@ -72,6 +75,13 @@ const mismatchError = (): ApiError =>
     "This checkout attempt was already used with different order details. Please review your order and try again.",
   );
 
+const missingKeyError = (): ApiError =>
+  new ApiError(
+    HTTP_STATUS.BAD_REQUEST,
+    ERROR_CODES.IDEMPOTENCY_KEY_REQUIRED,
+    "An Idempotency-Key is required for this checkout. Please refresh the page and try again.",
+  );
+
 const inProgressError = (): ApiError =>
   new ApiError(
     HTTP_STATUS.CONFLICT,
@@ -92,8 +102,11 @@ export const createOrderWithIdempotency = async (
   data: CreateOrderData,
   userId?: string,
   idempotencyKey?: string,
+  options: { requireKey?: boolean } = {},
 ): Promise<IdempotentOrderResult> => {
   if (!idempotencyKey) {
+    if (options.requireKey ?? true) throw missingKeyError();
+    // Rollback path only: the pre-spec behaviour, with no replay guard.
     return { order: await createOrder(data, userId), replayed: false };
   }
 

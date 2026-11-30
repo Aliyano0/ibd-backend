@@ -1947,14 +1947,16 @@ JSON/form bodies are limited to 2 MB and oversize requests get `413 PAYLOAD_TOO_
 
 ### One order per checkout (spec 053, phase 3)
 
-`POST /orders` accepts an optional `Idempotency-Key` UUID. The backend claims the key before any work
-(`idempotency_keys`, unique on scope + key, scope = user id or a SHA-256 of the guest email) and writes the order id
-inside the order transaction, so a claim without an order can never point at a saved one. A repeat with the same key
-and body returns the saved order with no email and no stock movement; the same key with a different body gets `422
-IDEMPOTENCY_MISMATCH`; a key still running gets `409 ORDER_IN_PROGRESS`; a claim older than two minutes is retaken; a
-failed attempt releases the claim. The daily cleanup job deletes claims older than 24 hours. Without the header the
-endpoint behaves exactly as before, so the old storefront is unaffected. Tests:
-`tests/unit/idempotency-key.test.ts`, `tests/integration/order-idempotency.db.test.ts`.
+`POST /orders` **requires** an optional-by-rollback `Idempotency-Key` UUID header: without it the answer is `400
+IDEMPOTENCY_KEY_REQUIRED`. The service enforces this for both the web and admin (054) order paths. The additive
+migration is `idempotency_keys` (unique on scope + key, scope = user id or a SHA-256 of the guest email), the claim is
+written before any work and its `orderId` inside the order transaction, so a claim without an order can never point at
+a saved one. A repeat with the same key and body returns the saved order with no email and no stock movement; a changed
+body gets `422 IDEMPOTENCY_MISMATCH`; a key still running gets `409 ORDER_IN_PROGRESS`; a claim older than two minutes
+is retaken; a failed attempt releases the claim. The daily cleanup job deletes claims older than 24 hours. Guest scope
+is a hash, so the transient table holds no addresses. `CHECKOUT_IDEMPOTENCY_REQUIRED=false` is a temporary cutover
+rollback, not the steady state. Tests: `tests/unit/idempotency-key.test.ts`,
+`tests/integration/order-idempotency.db.test.ts`.
 
 Secret rotation (every name, where it is set, what breaks, how to check): `specs/053-secret-rotation-runbook.md`.
 

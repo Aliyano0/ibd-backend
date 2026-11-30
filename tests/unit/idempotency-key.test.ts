@@ -5,7 +5,13 @@
  * because a unique constraint is what makes the claim safe.
  */
 import { describe, it, expect } from "@jest/globals";
-import { assertIdempotencyKey, idempotencyScope } from "@services/idempotency.service.js";
+import {
+  assertIdempotencyKey,
+  createOrderWithIdempotency,
+  idempotencyScope,
+} from "@services/idempotency.service.js";
+import { checkoutIdempotencyRequired } from "@config/idempotency.js";
+import type { CreateOrderData } from "@validators/order.validator.js";
 
 describe("idempotency key validation", () => {
   it("accepts a UUID and normalises it to lower case", () => {
@@ -27,6 +33,30 @@ describe("idempotency key validation", () => {
       );
     },
   );
+});
+
+describe("required idempotency key", () => {
+  it("is required by default, and by an empty or missing switch", () => {
+    expect(checkoutIdempotencyRequired({})).toBe(true);
+    expect(checkoutIdempotencyRequired({ CHECKOUT_IDEMPOTENCY_REQUIRED: "" })).toBe(true);
+  });
+
+  it("reads an explicit true or false (false is only a rollback)", () => {
+    expect(checkoutIdempotencyRequired({ CHECKOUT_IDEMPOTENCY_REQUIRED: "TRUE" })).toBe(true);
+    expect(checkoutIdempotencyRequired({ CHECKOUT_IDEMPOTENCY_REQUIRED: " false " })).toBe(false);
+  });
+
+  it("refuses a value that is not true or false", () => {
+    expect(() => checkoutIdempotencyRequired({ CHECKOUT_IDEMPOTENCY_REQUIRED: "yes" })).toThrow(
+      "CHECKOUT_IDEMPOTENCY_REQUIRED must be true or false",
+    );
+  });
+
+  it("rejects a missing key with 400 IDEMPOTENCY_KEY_REQUIRED", async () => {
+    await expect(
+      createOrderWithIdempotency({} as CreateOrderData, undefined, undefined),
+    ).rejects.toMatchObject({ statusCode: 400, code: "IDEMPOTENCY_KEY_REQUIRED" });
+  });
 });
 
 describe("idempotency scope", () => {
