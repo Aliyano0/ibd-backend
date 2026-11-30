@@ -1,4 +1,6 @@
-import rateLimit from "express-rate-limit";
+import type { Request } from "express";
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
+import { hashToken } from "@utils/token-hash.js";
 
 /**
  * Shared 429 response shape for the API rate limiters.
@@ -21,6 +23,23 @@ const rateLimitBody = (message: string, windowMs: number) => ({
     details: { retryAfter: Math.ceil(windowMs / 1000) }, // seconds
   },
 });
+
+const FIFTEEN_MINUTES = 15 * 60 * 1000;
+
+// Spec 053 §4: with a custom key generator, use upstream's IPv6-aware helper so
+// addresses in the same /56 share a bucket instead of each getting a fresh one.
+const visitorIp = (req: Request): string =>
+  ipKeyGenerator(req.ip ?? req.socket.remoteAddress ?? "unknown", 56);
+
+/** `req.body` is `any` in Express 5; read it as unknown so the key stays typed. */
+const bodyString = (req: Request, field: string): string => {
+  const body: unknown = req.body;
+  if (typeof body !== "object" || body === null) return "";
+  const value = (body as Record<string, unknown>)[field];
+  return typeof value === "string" ? value : "";
+};
+
+const emailOf = (req: Request): string => bodyString(req, "email").trim().toLowerCase();
 
 /**
  * Rate limiter for guest order tracking
@@ -48,7 +67,7 @@ export const guestOrderTrackingEmailLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, // 1 hour
   max: 10, // 10 failed lookups per email per hour
   keyGenerator: (req) => {
-    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const email = emailOf(req); // spec 053 §4: typed body access
     // No usable email → fall back to a shared bucket; the per-IP limiter and the validator handle that case.
     return email ? `track-email:${email}` : "track-email:none";
   },
@@ -220,4 +239,95 @@ export const draftOrderLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: (req) => !!req.user, // Guests only — authenticated saves are not counted
+});
+
+// ── Spec 053 §4: limits on the routes that had none ────────────────────────────
+// Many Pakistani mobile users share one address, so login counts FAILURES and
+// combines the address with the email. The bare-IP login cap is the second, wider net.
+
+export const loginEmailLimiter = rateLimit({
+  windowMs: FIFTEEN_MINUTES,
+  max: 5,
+  keyGenerator: (req) => `login:${visitorIp(req)}:${emailOf(req)}`,
+  validate: { keyGeneratorIpFallback: false },
+  skipSuccessfulRequests: true,
+  message: rateLimitBody(
+    "Too many failed logins for this email. Please try again in 15 minutes.",
+    FIFTEEN_MINUTES,
+  ),
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+export const loginIpLimiter = rateLimit({
+  windowMs: FIFTEEN_MINUTES,
+  max: 30,
+  skipSuccessfulRequests: true,
+  message: rateLimitBody(
+    "Too many failed logins from this network. Please try again in 15 minutes.",
+    FIFTEEN_MINUTES,
+  ),
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+export const verifyEmailLimiter = rateLimit({
+  windowMs: FIFTEEN_MINUTES,
+  max: 10,
+  message: rateLimitBody(
+    "Too many verification attempts. Please try again in 15 minutes.",
+    FIFTEEN_MINUTES,
+  ),
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+export const resetPasswordLimiter = rateLimit({
+  windowMs: FIFTEEN_MINUTES,
+  max: 10,
+  message: rateLimitBody(
+    "Too many reset attempts. Please try again in 15 minutes.",
+    FIFTEEN_MINUTES,
+  ),
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+export const changePasswordLimiter = rateLimit({
+  windowMs: FIFTEEN_MINUTES,
+  max: 5,
+  keyGenerator: (req) => `change-password:${req.user?.id ?? "guest"}`,
+  validate: { keyGeneratorIpFallback: false },
+  skipSuccessfulRequests: true,
+  message: rateLimitBody(
+    "Too many failed password changes. Please try again in 15 minutes.",
+    FIFTEEN_MINUTES,
+  ),
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+export const refreshLimiter = rateLimit({
+  windowMs: FIFTEEN_MINUTES,
+  max: 60,
+  // The storefront may call refresh without a visitor IP, so the token is the key.
+  keyGenerator: (req) => `refresh:${hashToken(bodyString(req, "refreshToken"))}`,
+  validate: { keyGeneratorIpFallback: false },
+  message: rateLimitBody(
+    "Too many token refreshes. Please try again in 15 minutes.",
+    FIFTEEN_MINUTES,
+  ),
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+export const draftReadLimiter = rateLimit({
+  windowMs: FIFTEEN_MINUTES,
+  max: 30,
+  message: rateLimitBody(
+    "Too many saved-checkout reads. Please try again in 15 minutes.",
+    FIFTEEN_MINUTES,
+  ),
+  standardHeaders: true,
+  legacyHeaders: false,
 });

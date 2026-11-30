@@ -2,6 +2,7 @@ import { Router } from "express";
 import * as userController from "@controllers/user.controller.js";
 import { authenticate } from "@middleware/auth.middleware.js";
 import { validateBody } from "@middleware/validate.middleware.js";
+import { changePasswordLimiter } from "@middleware/rateLimiter.js";
 import {
   updateProfileSchema,
   updatePasswordSchema,
@@ -32,6 +33,7 @@ router.put(
 router.put(
   "/password",
   authenticate,
+  changePasswordLimiter,
   validateBody(updatePasswordSchema),
   userController.updatePassword,
 );

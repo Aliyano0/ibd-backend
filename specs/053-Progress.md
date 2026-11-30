@@ -6,7 +6,7 @@ Spec: [053-api-security-hardening.md](./053-api-security-hardening.md)
 |---|---|---|---|---|
 | 0. Decisions and spec | Owner answers | ✅ done | 2026-11-30 | All proposed items confirmed/changed in §1; signing `enforce` is an owner rollout step |
 | 1. Ending old logins | §3 | ✅ done | 2026-11-30 | 1455 tests pass on local `ibd_test`; format, lint, typecheck, build pass |
-| 2. Rate limits and smaller fixes | §4, §7 | ⬜ not started | | |
+| 2. Rate limits and smaller fixes | §4, §7 | ✅ done | 2026-11-30 | 1467 tests pass on local `ibd_test`; lint 0 errors / 280 warnings |
 | 3. Duplicate orders | §5 | ⬜ not started | | |
 | 4. Bot check | §6 | ⏸ deferred | | Owner decision 6: no Turnstile site/secret keys yet; implement when the owner creates them |
 | 5. Rotation runbook | §8 | ⬜ not started | | |
@@ -32,3 +32,10 @@ Spec: [053-api-security-hardening.md](./053-api-security-hardening.md)
   before importing the app; this works with and without a test database and stubs no other Prisma model.
 - Local Docker database `ibd-local-db` on 127.0.0.1:5433 was started by the owner; migration applied to `ibd_test` only.
 - Lint warning count fell from 288 to 286 (0 errors); cap stays at 288. No lint limit was raised.
+- Phase 2 done: six new failure-aware limiters (login per IP + email, login per IP, reset/verify token submissions,
+  password change per user, refresh per token hash, saved-checkout reads) with IPv6-aware keys and `retryAfter` in
+  every 429; CSRF bypass now requires a verifying bearer token; receipt tokens use `RECEIPT_TOKEN_SECRET` with a
+  `JWT_SECRET` fallback; JSON/form body limit lowered from 10 MB to 2 MB and oversize bodies now answer 413
+  `PAYLOAD_TOO_LARGE` instead of 500.
+- `npm audit`: frontend 0 findings; backend 20 moderate (Jest 30 chain, `node-cron`). Owner decision 8: document only,
+  no breaking dependency upgrade in this spec.

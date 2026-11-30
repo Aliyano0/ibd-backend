@@ -32,6 +32,30 @@ Refresh, password-reset and verification tokens are stored as SHA-256 hex digest
 then the old plain value for rows made before the deploy, so existing links and sessions keep working. New sessions
 leave the old plain `refreshToken` column empty.
 
+## Rate limits (spec 053 §4)
+
+All limits are in memory, count failures where noted, and answer `429 RATE_LIMIT_EXCEEDED` with
+`error.details.retryAfter` in seconds (900 for the limits below).
+
+| Route | Key | Limit |
+|---|---|---|
+| `POST /auth/login` | visitor IPv6-aware address + lower-cased email, failures | 5 / 15 min |
+| `POST /auth/login` | visitor address, failures | 30 / 15 min |
+| `POST /auth/verify-email`, `POST /auth/reset-password` | visitor address | 10 / 15 min each |
+| `POST /auth/change-password`, `PUT /users/password` | user id, failures | 5 / 15 min |
+| `POST /auth/refresh` | SHA-256 of the refresh token | 60 / 15 min |
+| `GET /orders/draft/:token` | visitor address | 30 / 15 min |
+
+`/auth/request-password-reset`, `/forgot-password` and `/resend-verification` keep their existing 5 / 15 min IP limit.
+
+## Smaller fixes (§7)
+
+- An `Authorization: Bearer …` header only skips guest CSRF when the JWT actually verifies; a forged or expired token
+  is treated as a guest and still needs a CSRF token.
+- Receipt tokens use `RECEIPT_TOKEN_SECRET` when set, falling back to `JWT_SECRET`.
+- JSON and form bodies are limited to 2 MB; a larger body gets `413 PAYLOAD_TOO_LARGE` (JSON, same error envelope)
+  instead of a 500.
+
 ## Client notes
 
 - Treat `TOKEN_REVOKED` like a signed-out answer: clear the session and return to login with a return address. Do not

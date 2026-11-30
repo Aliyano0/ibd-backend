@@ -1940,6 +1940,11 @@ removes one session only. The account lock is 10 wrong passwords. Refresh, reset
 SHA-256 hashes, with a fallback lookup for rows made before the deploy. Details: `specs/053-api-security-hardening.md`,
 `specs/053-api-security-hardening-API.md`. Bot checks and refresh-token rotation are deferred (owner decision 6).
 
+Spec 053 also adds failure-counted rate limits: login 5/15 min per IP + email and 30/15 min per IP, reset/verify 10/15
+min, password change 5/15 min per user, refresh 60/15 min per token hash, saved-checkout reads 30/15 min. A bearer
+header only bypasses guest CSRF when it verifies; receipt tokens use `RECEIPT_TOKEN_SECRET` (fallback `JWT_SECRET`);
+JSON/form bodies are limited to 2 MB and oversize requests get `413 PAYLOAD_TOO_LARGE`.
+
 ### Security Measures Implemented
 
 1. **Authentication**

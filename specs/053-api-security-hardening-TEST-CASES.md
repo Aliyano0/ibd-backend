@@ -24,5 +24,25 @@ because the `tv` field, the row lookup and the revocation helper did not exist.
 
 Not run on GitHub, dev or production. Not browser-tested: this phase has no screens.
 
-## Phases 2–6
+## Phase 2: rate limits and smaller fixes (2026-11-30)
+| Suite | Covers |
+|---|---|
+| `tests/unit/security-limits.test.ts` (no database) | IP + email login failures, 30/IP login cap, successes not counted, reset/verify 10 per IP, password change per user, refresh per token hash, saved-checkout 30 per IP, `retryAfter` in every 429, 2 MB body → 413 |
+| `tests/unit/csrf.middleware.test.ts` | A verifying bearer skips CSRF; a forged JWT and a malformed bearer string still get 403 |
+| `tests/unit/receipt-token-secret.test.ts` | Dedicated secret signs/verifies, JWT-signed tokens rejected once it is set, fallback to `JWT_SECRET` |
+| `tests/unit/route-access.test.ts` | No new routes; the existing allowlist still matches the router table |
+
+The new tests failed before the code was written (11 of 13 initially failed). Every custom limiter key uses upstream's
+IPv6-aware `ipKeyGenerator` (56-bit prefix) so addresses in the same prefix share a bucket.
+
+| Check | Result |
+|---|---|
+| Whole suite with local `ibd_test`, one worker | 79 suites, **1467 passed** |
+| Format, type check, build | Pass |
+| Lint | 0 errors, 280 warnings (down from 288) |
+| `npm audit` | Frontend 0; backend 20 moderate (Jest 30 chain, `node-cron`) — documented, no upgrade (owner decision 8) |
+
+Not run on GitHub, dev or production.
+
+## Phases 3–6
 Not yet implemented. Add results here as each phase ships (phase 4 and 6 are deferred per owner decision 6).

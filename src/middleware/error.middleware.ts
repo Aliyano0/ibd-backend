@@ -61,6 +61,24 @@ export const errorHandler = (
     return;
   }
 
+  // Spec 053 §7: a body over the parser limit is the caller's mistake. Without
+  // this branch body-parser's `entity.too.large` fell through as a 500, giving
+  // clients no idea that the request was simply too big.
+  const parseError = err as Error & { type?: string; status?: number; statusCode?: number };
+  if (
+    parseError.type === "entity.too.large" ||
+    parseError.status === HTTP_STATUS.PAYLOAD_TOO_LARGE ||
+    parseError.statusCode === HTTP_STATUS.PAYLOAD_TOO_LARGE
+  ) {
+    sendError(
+      res,
+      HTTP_STATUS.PAYLOAD_TOO_LARGE,
+      "Request body is too large",
+      ERROR_CODES.PAYLOAD_TOO_LARGE,
+    );
+    return;
+  }
+
   // Handle known ApiError
   if (err instanceof ApiError) {
     sendError(res, err.statusCode, err.message, err.code, err.details);

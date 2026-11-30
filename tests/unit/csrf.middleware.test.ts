@@ -16,6 +16,8 @@ import request from "supertest";
 // In Jest's ESM mode `jest` is not a global — only hoisted `jest.mock` calls are
 // transformed. Runtime helpers such as `resetModules()` must be imported.
 import { jest } from "@jest/globals";
+import jwt from "jsonwebtoken";
+import { generateAccessToken } from "@config/jwt.js";
 
 // Silence the logger for this suite only. Every rejected request intentionally
 // passes through the real `errorHandler`, which logs at `error` level — without
@@ -26,6 +28,7 @@ import {
   generateCsrfToken,
   provideCsrfToken,
   verifyCsrfToken,
+  optionalCsrfProtection,
 } from "@middleware/csrf.middleware.js";
 import { errorHandler } from "@middleware/error.middleware.js";
 
@@ -129,6 +132,29 @@ describe("CSRF middleware (spec 041 H2 / M3)", () => {
       process.env.CSRF_SECRET = original;
       jest.resetModules();
     }
+  });
+
+  it("spec 053 §7: skips CSRF only for a bearer token that verifies", async () => {
+    const app2 = express();
+    app2.use(cookieParser());
+    app2.post("/optional", optionalCsrfProtection, (_req, res) => res.json({ success: true }));
+    app2.use(errorHandler);
+
+    const valid = generateAccessToken({
+      id: "u1",
+      email: "u1@example.test",
+      role: "USER",
+    });
+    await request(app2).post("/optional").set("Authorization", `Bearer ${valid}`).expect(200);
+
+    const forged = jwt.sign(
+      { userId: "u1", email: "u1@example.test", role: "ADMIN" },
+      "not-our-secret",
+    );
+    await request(app2).post("/optional").set("Authorization", `Bearer ${forged}`).expect(403);
+
+    // A bearer-shaped string that is not a JWT must not bypass the check either.
+    await request(app2).post("/optional").set("Authorization", "Bearer nonsense").expect(403);
   });
 
   it("H2: the public fallback secret no longer exists in the source", async () => {

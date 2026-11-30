@@ -13,9 +13,12 @@ import { BadRequestError } from "@utils/errors.js";
  */
 
 const getSecret = (): string => {
-  const secret = process.env.JWT_SECRET;
+  // Spec 053 §7: receipt tokens get their own key so a JWT rotation does not
+  // silently invalidate stored links. JWT_SECRET remains the fallback for
+  // deployments that have not set the new variable yet.
+  const secret = process.env.RECEIPT_TOKEN_SECRET || process.env.JWT_SECRET;
   if (!secret) {
-    throw new Error("JWT_SECRET must be set for receipt token signing");
+    throw new Error("RECEIPT_TOKEN_SECRET (or JWT_SECRET) must be set for receipt token signing");
   }
   return secret;
 };

@@ -40,6 +40,7 @@ bot checks and changing secret keys. All **(proposed)** numbers below were revie
 | 5 | §5 accepted in full: `Idempotency-Key` optional on the server, stale claims retaken after 2 minutes, rows older than 24 hours deleted by the existing daily cleanup job. |
 | 6 | §6 (bot check) and §9 (refresh rotation) are **deferred**: Turnstile keys do not exist yet and the storefront must first prove that every refresh path saves the rotated cookie. Build phases 1–3 and 5 now. Phase 4 and 6 stay unstarted with their reasons recorded in `053-Progress.md`; the runbook (phase 5) still documents Turnstile. |
 | 7 | No push, merge, deploy or production write without a fresh owner go-ahead. Rollout remains an owner step. |
+| 8 | `npm audit` (2026-11-30): frontend 0 findings; backend 20 moderate, all in the Jest 30 test chain and `node-cron`. Owner chose to **document, not upgrade** — both offered fixes are major changes (Jest 30 → 29.7, node-cron 3 → 4.6). Handle in a separate dependency task. |
 
 ## 2. Today
 | Area | Behaviour | Where |
