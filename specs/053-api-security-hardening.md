@@ -154,3 +154,6 @@ verifier.
 
 ## 12. Out of scope
 Two-factor sign-in, a firewall service, a shared rate-limit store.
+
+Two open follow-ups from the 2026-11-30 code review — the per-item reads in `createOrder` and the shared rate-limit
+store — are recorded as **F1/F2** in [053-Progress.md](./053-Progress.md) for review before rolling out this branch.

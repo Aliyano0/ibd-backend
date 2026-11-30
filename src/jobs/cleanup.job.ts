@@ -3,6 +3,7 @@ import { cloudinary } from "@config/cloudinary.js";
 import { Prisma } from "@prisma/client";
 import logger from "@utils/logger.js";
 import { describeError } from "@utils/describe-error.js";
+import { deleteExpiredIdempotencyKeys } from "@services/idempotency.service.js";
 
 /**
  * Cleanup job (Spec 023) — daily at 2 AM
@@ -12,6 +13,8 @@ import { describeError } from "@utils/describe-error.js";
  *    (customer abandoned checkout after uploading). A receipt is "claimed" if
  *    any Payment row references its public ID — claimed assets are never
  *    touched, even if the order-side rename failed.
+ * 3. Applies XPay ledger retention (spec 041 §8.3).
+ * 4. Deletes checkout idempotency claims older than 24 hours (spec 053 §5).
  */
 
 export const cleanupJob = async (): Promise<void> => {
@@ -112,5 +115,14 @@ export const cleanupJob = async (): Promise<void> => {
     });
   } catch (error) {
     logger.error("[CleanupJob] XPay ledger retention failed", { error: describeError(error) });
+  }
+
+  // ── 4. Idempotency claims (Spec 053 §5) ──────────────────────────────
+  // One day is far longer than any checkout retry, so anything older can go.
+  try {
+    const deletedClaims = await deleteExpiredIdempotencyKeys();
+    logger.info("[CleanupJob] Expired idempotency claims deleted", { count: deletedClaims });
+  } catch (error) {
+    logger.error("[CleanupJob] Idempotency claim cleanup failed", { error: describeError(error) });
   }
 };

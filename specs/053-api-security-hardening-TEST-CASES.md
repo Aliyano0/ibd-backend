@@ -44,5 +44,46 @@ IPv6-aware `ipKeyGenerator` (56-bit prefix) so addresses in the same prefix shar
 
 Not run on GitHub, dev or production.
 
-## Phases 3–6
-Not yet implemented. Add results here as each phase ships (phase 4 and 6 are deferred per owner decision 6).
+## Phase 3: duplicate orders (2026-11-30)
+| Suite | Covers |
+|---|---|
+| `tests/unit/idempotency-key.test.ts` (no database) | UUID validation and trimming, invalid keys → 422, user-id scope, hashed guest scope, case/space normalisation, different guests |
+| `tests/integration/order-idempotency.db.test.ts` (8, database) | New key links the order inside the transaction, same key/body replays the order with one stock movement and one email, signed-in replay scoped by user id with only the four safe user fields, changed body → 422, in-flight → 409, stale claim retaken after 2 min, failed attempt releases the claim for a retry, two parallel requests create one order, cleanup keeps 24 h window |
+
+The tests were written before the service existed; all 19 failed to load until `idempotency.service.ts`, the header
+wiring and the migration were in place. The claim is protected by the `(scope, key)` unique constraint in Postgres,
+not by an in-process lock, so it holds across workers.
+
+| Check | Result |
+|---|---|
+| Whole suite with local `ibd_test`, 2 workers | 81 suites, **1486 passed** |
+| Migrations applied to `ibd_test` | `20261130010000_idempotency_keys` only; all 13 applied |
+| Format, type check, build | Pass |
+| Lint | 0 errors, 280 warnings (cap 288, unchanged) |
+
+Not run on GitHub, dev or production. The replay path loads the order in the same shape `createOrder` returns, so a
+retried checkout cannot display a different order or take stock twice.
+
+### Code review finding fixed in phase 3
+`ORDER_CREATE_INCLUDE` used `user: true`, which returned the user's password hash, `tokenVersion`, lock state and
+`googleId` in the order-creation response — and now in an idempotent replay too, where the body is deliberately
+returned unchanged. It is now `user: { select: { id, email, fullName, phoneNumber } }`, exactly the four fields the
+storefront's `Order.user` type uses; no storefront change was needed. The signed-in replay case above pins the shape.
+
+## Phase 4: bot check
+Deferred — owner decision 6 (2026-11-30): the Turnstile site and secret keys do not exist yet.
+
+## Phase 5: secret rotation runbook (2026-11-30)
+`specs/053-secret-rotation-runbook.md` documents every secret by **name only**: where it is set (Space, Vercel,
+GitHub, Neon, providers), what breaks while it is wrong, the steps and the verification. It includes the two-step
+`INTERNAL_API_HMAC_SECRET` rotation using `_PREVIOUS`, and warns that the owner's `space` git remote URL contains the
+Hugging Face token and must be replaced with a credential helper. No values appear in the file or in this suite.
+
+## Phase 6: refresh token rotation
+Deferred — owner decision 6 (2026-11-30): the storefront has not yet proven that every refresh path saves the
+rotated cookie (see frontend spec 050 §5).
+
+## Phase 7: rollout
+Owner step: set `INTERNAL_API_SIGNATURE_MODE=enforce` before pushing, then use the deployment workflow. No push,
+merge or production write was made in this session. Before rolling out, review the open follow-ups **F1** (per-item
+reads in `createOrder`) and **F2** (shared rate-limit store) recorded in [053-Progress.md](./053-Progress.md).

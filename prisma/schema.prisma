@@ -86,6 +86,20 @@ model PasswordResetToken {
   @@map("password_reset_tokens")
 }
 
+/// Spec 053 §5: one order per checkout attempt. `scope` is a user id or a hash of the guest email.
+model IdempotencyKey {
+  id          String    @id @default(cuid())
+  scope       String
+  key         String
+  requestHash String
+  orderId     String?
+  createdAt   DateTime  @default(now())
+
+  @@unique([scope, key])
+  @@index([createdAt])
+  @@map("idempotency_keys")
+}
+
 model PasswordHistory {
   id        String   @id @default(cuid())
   userId    String

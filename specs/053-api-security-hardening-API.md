@@ -61,3 +61,32 @@ All limits are in memory, count failures where noted, and answer `429 RATE_LIMIT
 - Treat `TOKEN_REVOKED` like a signed-out answer: clear the session and return to login with a return address. Do not
   retry the request as a guest (storefront spec 050 §1).
 - After a password change, sign out and ask for a new login — including on the device that made the change.
+
+## Idempotent order creation (spec 053 §5)
+
+`POST /orders` accepts an optional `Idempotency-Key` request header. When present it must be a UUID; anything else is
+`422 VALIDATION_ERROR`. The header is optional so the pre-spec storefront keeps working unchanged.
+
+```http
+POST /orders
+Idempotency-Key: 3f2504e0-4f89-41d3-9a0c-0305e82c3301
+```
+
+| Case | Answer |
+|---|---|
+| New key | `201` with the created order (as today) |
+| Same key, same body, order saved | `201` with **the same order**; no email, no stock movement, no cart change |
+| Same key, order still being created | `409 ORDER_IN_PROGRESS`; retry later with the same key |
+| Same key, different body (after the order saved) | `422 IDEMPOTENCY_MISMATCH` |
+| The attempt failed | The claim is released; retry with the same key works |
+| Claim with no order older than 2 minutes | Retaken by the next request |
+
+Errors use the usual envelope:
+
+```json
+{ "success": false, "message": "This order is still being processed. Please wait a moment and try again.", "error": { "code": "ORDER_IN_PROGRESS" } }
+```
+
+The scope is the user id for a signed-in customer, or a SHA-256 of the guest email. Claims are deleted by the daily
+cleanup after 24 hours. Storefront guidance: keep one key per checkout attempt, keep it across retries and reloads,
+and make a new one when the order contents change (storefront spec 050 §3).

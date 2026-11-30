@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import * as orderService from "@services/order.service.js";
+import { createOrderWithIdempotency } from "@services/idempotency.service.js";
 import { sendSuccess, sendCreated } from "@utils/response.js";
 import { getStringParam } from "@utils/request.js";
 import { isStaffRequest } from "@utils/admin-request.js";
@@ -41,7 +42,11 @@ export const createOrder = async (
     // Get userId if authenticated (optional for guest)
     const userId = req.user?.id;
 
-    const order = await orderService.createOrder(req.body, userId);
+    // Spec 053 §5: an optional key makes a retried checkout return the same
+    // order instead of creating a second one. Absent on the old storefront.
+    const idempotencyKey = req.get("idempotency-key")?.trim() || undefined;
+
+    const { order } = await createOrderWithIdempotency(req.body, userId, idempotencyKey);
     sendCreated(res, order, "Order created successfully");
   } catch (error) {
     next(error);

@@ -7,11 +7,20 @@ Spec: [053-api-security-hardening.md](./053-api-security-hardening.md)
 | 0. Decisions and spec | Owner answers | ✅ done | 2026-11-30 | All proposed items confirmed/changed in §1; signing `enforce` is an owner rollout step |
 | 1. Ending old logins | §3 | ✅ done | 2026-11-30 | 1455 tests pass on local `ibd_test`; format, lint, typecheck, build pass |
 | 2. Rate limits and smaller fixes | §4, §7 | ✅ done | 2026-11-30 | 1467 tests pass on local `ibd_test`; lint 0 errors / 280 warnings |
-| 3. Duplicate orders | §5 | ⬜ not started | | |
+| 3. Duplicate orders | §5 | ✅ done | 2026-11-30 | 1486 tests pass on local `ibd_test`; lint 0 errors / 280 warnings; replay, 409, 422, stale retake, parallel claims |
 | 4. Bot check | §6 | ⏸ deferred | | Owner decision 6: no Turnstile site/secret keys yet; implement when the owner creates them |
-| 5. Rotation runbook | §8 | ⬜ not started | | |
+| 5. Rotation runbook | §8 | ✅ done | 2026-11-30 | `specs/053-secret-rotation-runbook.md`: names, locations, breakage, steps, checks |
 | 6. Refresh rotation | §9, proof first | ⏸ deferred | | Owner decision 6: storefront has not yet proven every refresh path saves the rotated cookie |
-| 7. Rollout | Owner | ⬜ not started | | Owner will set `INTERNAL_API_SIGNATURE_MODE=enforce` before pushing |
+| 7. Rollout | Owner | ⬜ not started | | Owner will set `INTERNAL_API_SIGNATURE_MODE=enforce` before pushing; review the open follow-ups below first |
+
+## Open follow-ups — review before rolling out this branch
+Recorded 2026-11-30 from the code review. Both are **pre-existing** and were deliberately not changed in this spec:
+neither blocks the build, the tests or the rollout. Review them at the rollout gate alongside the signing mode.
+
+| # | Follow-up | Why it was left out | What to decide |
+|---|---|---|---|
+| F1 | Batch the per-item product/variant reads in `createOrder` (`src/services/order.service.ts`: guest loop ~line 161, signed-in variant lookup ~line 269) — today that is ~2 queries per line item, and more when variants are involved, before the order transaction starts | A batch rewrite would touch price, variant-ownership, active-status, stock and gift-wrap validation in money/stock code. Spec 053 §5 only asked for idempotency; we were already changing `createOrder` to link the claim inside the transaction. | Open a separate performance task if worthwhile. Keep the atomic per-item stock decrements inside the transaction (~line 555) — they are what prevents overselling. Re-run the order-placement and idempotency suites if it is changed. No action needed to deploy this branch. |
+| F2 | A shared rate-limit store instead of `express-rate-limit`'s default in-memory store (`src/middleware/rateLimit*.ts`) | Spec 053 §4 explicitly says keep the in-memory store; §12 lists a shared store as out of scope. The Hugging Face Space runs one instance, so the counters are correct today and need no new service or database writes. | Confirm the deployment is still one instance. If it becomes multi-instance, each process counts separately (5/15 min becomes 5 × N) and counters reset on restart; plan Redis/DB-backed counters with IPv6-aware IP/email-hash keys before scaling out. |
 
 ## 2026-11-30
 - Session started on `main` (clean); spec and progress read, both `CLAUDE.md` files and `PRD.md` read, storefront partner spec 050 read.
@@ -39,3 +48,20 @@ Spec: [053-api-security-hardening.md](./053-api-security-hardening.md)
   `PAYLOAD_TOO_LARGE` instead of 500.
 - `npm audit`: frontend 0 findings; backend 20 moderate (Jest 30 chain, `node-cron`). Owner decision 8: document only,
   no breaking dependency upgrade in this spec.
+- Phase 3 done: additive `20261130010000_idempotency_keys` migration (`scope`, `key`, `requestHash`, nullable
+  `orderId`, unique `(scope, key)`, index on `createdAt`), `Idempotency-Key` read on `POST /orders` (optional, UUID
+  validated), claim before work, `orderId` linked inside the order transaction, same-shape replay via
+  `loadCreatedOrder`, 409 `ORDER_IN_PROGRESS` while running, 422 `IDEMPOTENCY_MISMATCH` for a changed body, stale
+  claims retaken after 2 min, failed attempts release the claim, and the daily cleanup deletes claims older than 24 h.
+  Guest scope is a SHA-256 of the email, so the transient table holds no addresses.
+- New tests first: `tests/unit/idempotency-key.test.ts` (11) and `tests/integration/order-idempotency.db.test.ts` (8),
+  the latter against real local `ibd_test` including two requests at the same moment. Whole suite: 81 suites, 1486
+  passed; format, type check, build and `lint:ci` pass (0 errors, 280 warnings, cap unchanged at 288).
+- Phase 5 done: `specs/053-secret-rotation-runbook.md` — every secret by name only, where it is set (Space, Vercel,
+  GitHub, Neon, providers), what breaks, the steps and the check, plus the two-step HMAC rotation and the warning
+  about the token in the `space` git remote.
+- Storefront partner spec 050 phases 1–3 built in the same session: revoked-session sign-out, retry windows from
+  `details.retryAfter`, and one checkout key per attempt. Its phases 4–5 stay deferred with backend 053 phases 4/6.
+- Code review (2026-11-30): `ORDER_CREATE_INCLUDE` no longer returns the whole user row with the order — the password
+  hash, `tokenVersion`, lock state and `googleId` were exposed on create and on a replay. It now selects only the four
+  fields the storefront uses (`id`, `email`, `fullName`, `phoneNumber`); a signed-in replay test pins the shape.

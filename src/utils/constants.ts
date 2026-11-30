@@ -51,6 +51,9 @@ export const ERROR_CODES = {
   // Spec 051 §7.6: a product with sizes or colours was sent without one.
   VARIANT_REQUIRED: "VARIANT_REQUIRED",
   ORDER_NOT_FOUND: "ORDER_NOT_FOUND",
+  // Spec 053 §5: a replayed Idempotency-Key is still being processed.
+  ORDER_IN_PROGRESS: "ORDER_IN_PROGRESS",
+  IDEMPOTENCY_MISMATCH: "IDEMPOTENCY_MISMATCH",
   PRODUCT_UNAVAILABLE: "PRODUCT_UNAVAILABLE",
   CART_EMPTY: "CART_EMPTY",
 
