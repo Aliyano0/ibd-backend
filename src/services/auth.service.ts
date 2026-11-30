@@ -19,11 +19,15 @@ import {
   isSuspiciousName,
   isSuspiciousPhoneNumber,
 } from "@utils/emailValidation.js";
+import { hashToken } from "@utils/token-hash.js";
+import { revokeUserTokens } from "@services/token-revocation.service.js";
 
 const BCRYPT_ROUNDS = 12;
 const VERIFICATION_TOKEN_EXPIRY = 24 * 60 * 60 * 1000; // 24 hours
 const PASSWORD_RESET_TOKEN_EXPIRY = 60 * 60 * 1000; // 1 hour
-const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+// Spec 053 §4 / owner decision 2: the IP + email limiter is the first stop, so a
+// shared IP cannot let one person lock another account after five wrong guesses.
+const MAX_FAILED_LOGIN_ATTEMPTS = 10;
 const ACCOUNT_LOCKOUT_DURATION = 15 * 60 * 1000; // 15 minutes
 const PASSWORD_HISTORY_LIMIT = 3;
 const VERIFICATION_EMAIL_RATE_LIMIT = 3; // per hour
@@ -249,7 +253,7 @@ export const register = async (data: RegisterData) => {
   await prisma.verificationToken.create({
     data: {
       userId: user.id,
-      token: verificationToken,
+      token: hashToken(verificationToken),
       expiresAt,
     },
   });
@@ -286,11 +290,11 @@ export const verifyEmail = async (token: string) => {
   const tokenPart: string = parts[0];
 
   // Find valid verification token
+  // Spec 053 §3: new rows store a SHA-256 hash; pre-deploy rows still hold the
+  // raw `token.timestamp.signature` value and are found by its first part.
   const verificationToken = await prisma.verificationToken.findFirst({
     where: {
-      token: {
-        startsWith: tokenPart,
-      },
+      OR: [{ token: hashToken(token) }, { token: { startsWith: tokenPart } }],
     },
     include: { user: true },
   });
@@ -360,7 +364,7 @@ export const resendVerificationEmail = async (email: string) => {
   await prisma.verificationToken.create({
     data: {
       userId: user.id,
-      token: verificationToken,
+      token: hashToken(verificationToken),
       expiresAt,
     },
   });
@@ -456,16 +460,18 @@ export const login = async (data: LoginData) => {
     id: user.id,
     email: user.email,
     role: user.role,
+    tokenVersion: user.tokenVersion,
   };
 
   const { accessToken, refreshToken } = generateTokenPair(authUser);
 
-  // Store refresh token in database
+  // Spec 053 §3: the raw refresh token goes only to the client; the session stores its hash.
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
   await prisma.session.create({
     data: {
       userId: user.id,
-      refreshToken,
+      refreshToken: null,
+      refreshTokenHash: hashToken(refreshToken),
       expiresAt,
     },
   });
@@ -486,9 +492,11 @@ export const login = async (data: LoginData) => {
  * Refresh access token
  */
 export const refreshAccessToken = async (refreshToken: string) => {
-  // Find session with refresh token
-  const session = await prisma.session.findUnique({
-    where: { refreshToken },
+  // Spec 053 §3: look up by hash first, then by the plain column for sessions made before the deploy.
+  const session = await prisma.session.findFirst({
+    where: {
+      OR: [{ refreshTokenHash: hashToken(refreshToken) }, { refreshToken }],
+    },
     include: { user: true },
   });
 
@@ -514,6 +522,7 @@ export const refreshAccessToken = async (refreshToken: string) => {
     id: session.user.id,
     email: session.user.email,
     role: session.user.role,
+    tokenVersion: session.user.tokenVersion,
   };
 
   const { accessToken } = generateTokenPair(authUser);
@@ -528,7 +537,9 @@ export const refreshAccessToken = async (refreshToken: string) => {
  */
 export const logout = async (refreshToken: string) => {
   await prisma.session.deleteMany({
-    where: { refreshToken },
+    where: {
+      OR: [{ refreshTokenHash: hashToken(refreshToken) }, { refreshToken }],
+    },
   });
 
   return {
@@ -540,9 +551,7 @@ export const logout = async (refreshToken: string) => {
  * Logout from all devices
  */
 export const logoutAll = async (userId: string) => {
-  await prisma.session.deleteMany({
-    where: { userId },
-  });
+  await revokeUserTokens(userId);
 
   return {
     message: "Logged out from all devices successfully",
@@ -582,7 +591,7 @@ export const requestPasswordReset = async (email: string) => {
   await prisma.passwordResetToken.create({
     data: {
       userId: user.id,
-      token: resetToken,
+      token: hashToken(resetToken),
       expiresAt,
     },
   });
@@ -612,11 +621,10 @@ export const resetPassword = async (token: string, newPassword: string) => {
   const tokenPart: string = parts[0];
 
   // Find valid reset token
+  // Spec 053 §3: new rows store a hash; old rows are found by the raw token's first part.
   const resetToken = await prisma.passwordResetToken.findFirst({
     where: {
-      token: {
-        startsWith: tokenPart,
-      },
+      OR: [{ token: hashToken(token) }, { token: { startsWith: tokenPart } }],
     },
     include: { user: true },
   });
@@ -660,10 +668,8 @@ export const resetPassword = async (token: string, newPassword: string) => {
     where: { id: resetToken.id },
   });
 
-  // Invalidate all sessions (logout from all devices)
-  await prisma.session.deleteMany({
-    where: { userId: resetToken.userId },
-  });
+  // Spec 053 §3: end every login, including access tokens still inside their 15 minutes.
+  await revokeUserTokens(resetToken.userId);
 
   return {
     message: "Password reset successfully. Please log in with your new password.",
@@ -718,9 +724,9 @@ export const changePassword = async (
   // Add to password history
   await addToPasswordHistory(userId, passwordHash);
 
-  // Invalidate all other sessions (keep current session)
-  // This would require passing the current refresh token to exclude it
-  // For now, we'll keep all sessions active
+  // Spec 053 §3 / owner decision 2: a password change signs out every device,
+  // including the current one. The storefront sends the person back to login.
+  await revokeUserTokens(userId);
 
   return {
     message: "Password changed successfully",
@@ -760,10 +766,8 @@ export const deleteAccount = async (userId: string, password?: string) => {
     data: { isActive: false },
   });
 
-  // Invalidate all user sessions
-  await prisma.session.deleteMany({
-    where: { userId },
-  });
+  // Invalidate every login, not just the refresh sessions.
+  await revokeUserTokens(userId);
 
   return {
     message: "Account deleted successfully",

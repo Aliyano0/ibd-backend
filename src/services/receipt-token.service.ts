@@ -52,10 +52,10 @@ export const verifyReceiptToken = (token: string): string => {
 
 /**
  * Hash a raw token for lookup — used when tokens serve as lookup keys
- * (draft resume tokens). Not needed for receipt tokens (they are self-verifying).
+ * (draft resume tokens, and spec 053 §3's refresh/reset/verification tokens).
+ * Not needed for receipt tokens (they are self-verifying).
  */
-export const hashToken = (rawToken: string): string =>
-  crypto.createHash("sha256").update(rawToken).digest("hex");
+export { hashToken } from "@utils/token-hash.js";
 
 /** Generate a CSPRNG resume token (draft orders). Raw value is only shown once. */
 export const generateResumeToken = (): string => crypto.randomBytes(32).toString("base64url");

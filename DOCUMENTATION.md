@@ -1930,11 +1930,21 @@ Neon; spec §7.1 has the commands for running them.
 Format, rollout and secret rotation: `specs/051-production-foundation-and-signed-api.md`; headers and error reasons:
 `specs/051-production-foundation-and-signed-api-API.md`.
 
+### Token revocation (spec 053, phase 1)
+
+Access and refresh JWTs carry `tv` (tokens without it count as 0, so the deploy signs nobody out). `authenticate` reads a
+60-second cached user row: the role comes from that row, and a missing, inactive or version-mismatched user gets `401
+TOKEN_REVOKED` on protected **and** optional-auth routes. The version is raised and sessions deleted on logout-all,
+password reset, both password-change paths, role change, deactivation and account deletion; single-device logout still
+removes one session only. The account lock is 10 wrong passwords. Refresh, reset and verification tokens are stored as
+SHA-256 hashes, with a fallback lookup for rows made before the deploy. Details: `specs/053-api-security-hardening.md`,
+`specs/053-api-security-hardening-API.md`. Bot checks and refresh-token rotation are deferred (owner decision 6).
+
 ### Security Measures Implemented
 
 1. **Authentication**
-   - JWT tokens with expiration
-   - Refresh token rotation
+   - JWT tokens with expiration and a token version (`tv`) checked against the user row (spec 053)
+   - Refresh-token rotation is deferred (spec 053 §9: the storefront must first prove every refresh path can save the cookie)
    - Password hashing (bcrypt)
    - Email verification
 

@@ -10,6 +10,8 @@ const update = jest.fn(async (args: { data: { role: string } }) => ({
   id: "u1",
   role: args.data.role,
 }));
+// Spec 053 §3: a role change also raises tokenVersion and deletes sessions.
+const sessionDeleteMany = jest.fn(async () => ({ count: 1 }));
 
 jest.unstable_mockModule("@config/database.js", () => ({
   prisma: {
@@ -18,6 +20,7 @@ jest.unstable_mockModule("@config/database.js", () => ({
       count: jest.fn(async () => otherActiveAdmins),
       update: (a: any) => update(a),
     },
+    session: { deleteMany: sessionDeleteMany },
   },
 }));
 
@@ -26,6 +29,7 @@ const { updateUserRole } = await import("@services/admin.service.js");
 describe("updateUserRole", () => {
   beforeEach(() => {
     update.mockClear();
+    sessionDeleteMany.mockClear();
     target = { id: "u1", role: "ADMIN" };
     otherActiveAdmins = 0;
   });
@@ -42,11 +46,12 @@ describe("updateUserRole", () => {
     expect(user.role).toBe("MODERATOR");
   });
 
-  it("promotes a customer to moderator", async () => {
+  it("promotes a customer to moderator and revokes their old tokens", async () => {
     target = { id: "u1", role: "USER" };
     const user = await updateUserRole("u1", { role: "MODERATOR" });
     expect(user.role).toBe("MODERATOR");
-    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledTimes(2); // role update + tokenVersion bump
+    expect(sessionDeleteMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
   });
 
   it("keeping an admin an admin is always fine", async () => {

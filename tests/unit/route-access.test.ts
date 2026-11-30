@@ -15,8 +15,14 @@ import { describe, it, expect, beforeAll, afterAll } from "@jest/globals";
 import express, { type Express, type RequestHandler } from "express";
 import request from "supertest";
 import jwt from "jsonwebtoken";
-import { createApp } from "../../src/app.ts";
-import { generateAccessToken } from "../../src/config/jwt.ts";
+import { installNoDbAuthStub } from "../helpers/no-db-auth-stub.js";
+
+// Spec 053 §3: the route guards now read a user row. This suite never uses the
+// database, so install the minimal stub before importing the app (ESM links
+// static imports before the module body runs, which is too late to mock).
+installNoDbAuthStub();
+const { createApp } = await import("../../src/app.ts");
+const { generateAccessToken } = await import("../../src/config/jwt.ts");
 
 type Level =
   /** Anyone. */

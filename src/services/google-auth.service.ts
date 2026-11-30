@@ -5,6 +5,7 @@ import { InternalServerError, BadRequestError, ForbiddenError } from "@utils/err
 import type { User, Prisma } from "@prisma/client";
 import type { AuthUser } from "@/src/types/express.js";
 import type { GoogleAuthOptions } from "../types/common.js";
+import { hashToken } from "@utils/token-hash.js";
 
 // Initialize OAuth2 client
 const getOAuth2Client = () => {
@@ -129,6 +130,7 @@ export const handleGoogleCallback = async (
     id: user.id,
     email: user.email,
     role: user.role,
+    tokenVersion: user.tokenVersion,
   };
 
   const { accessToken, refreshToken } = generateTokenPair(authUser);
@@ -138,7 +140,8 @@ export const handleGoogleCallback = async (
   await prisma.session.create({
     data: {
       userId: user.id,
-      refreshToken,
+      refreshToken: null,
+      refreshTokenHash: hashToken(refreshToken),
       expiresAt,
     },
   });

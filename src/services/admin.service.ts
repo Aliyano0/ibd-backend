@@ -9,6 +9,7 @@ import type {
   LowStockQuery,
 } from "@validators/admin.validator.js";
 import { NotFoundError, ForbiddenError } from "@utils/errors.js";
+import { revokeUserTokens } from "@services/token-revocation.service.js";
 
 /**
  * Get dashboard statistics
@@ -445,6 +446,10 @@ export const updateUserRole = async (userId: string, data: UpdateUserRoleData) =
     },
   });
 
+  // Spec 053 §3: an old access token carries the old role. End all logins so a
+  // demotion takes effect before the 15-minute token expires.
+  await revokeUserTokens(userId);
+
   return updatedUser;
 };
 
@@ -491,6 +496,12 @@ export const updateUserStatus = async (userId: string, data: UpdateUserStatusDat
       updatedAt: true,
     },
   });
+
+  // Spec 053 §3: deactivation must end logins immediately. Reactivation already
+  // leaves old tokens behind the raised version, so nothing extra is needed there.
+  if (!data.isActive) {
+    await revokeUserTokens(userId);
+  }
 
   return updatedUser;
 };

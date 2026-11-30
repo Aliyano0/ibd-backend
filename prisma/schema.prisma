@@ -18,6 +18,9 @@ model User {
   isActive            Boolean              @default(true)
   failedLoginAttempts Int                  @default(0)
   lockedUntil         DateTime?
+  // Spec 053 §3: raised on logout-everywhere, password change/reset, role change,
+  // deactivation and account deletion. Carried in JWTs as `tv`; missing `tv` means 0.
+  tokenVersion        Int                  @default(0)
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
   googleId            String?              @unique
@@ -42,7 +45,10 @@ model User {
 model Session {
   id           String   @id @default(cuid())
   userId       String
-  refreshToken String   @unique
+  // Spec 053 §3: new rows store only a SHA-256 hash; the old plain column stays
+  // nullable for 7 days so pre-deploy rows can still be looked up. Remove it in a later release.
+  refreshToken     String?  @unique
+  refreshTokenHash String?  @unique
   expiresAt    DateTime
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -50,6 +56,7 @@ model Session {
 
   @@index([userId])
   @@index([refreshToken])
+  @@index([refreshTokenHash])
   @@map("sessions")
 }
 

@@ -2,6 +2,7 @@ import { prisma } from "@config/database.js";
 import { NotFoundError, BadRequestError, ForbiddenError } from "@utils/errors.js";
 import type { Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { revokeUserTokens } from "@services/token-revocation.service.js";
 
 // ============================================
 // USER PROFILE SERVICE
@@ -136,6 +137,10 @@ export const updatePassword = async (
       password: hashedPassword,
     },
   });
+
+  // Spec 053 §3: PUT /users/password is a second password-change path; it must
+  // end every login just like POST /auth/change-password.
+  await revokeUserTokens(userId);
 
   return { message: "Password updated successfully" };
 };

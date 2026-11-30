@@ -12,13 +12,17 @@ import express from "express";
 import cookieParser from "cookie-parser";
 import request from "supertest";
 import { jest } from "@jest/globals";
+import { installNoDbAuthStub } from "../helpers/no-db-auth-stub.js";
 
-import { generateAccessToken } from "@config/jwt.js";
-import { errorHandler, notFoundHandler } from "@middleware/error.middleware.js";
-import { requestIdMiddleware } from "@middleware/logging.middleware.js";
-import adminRoutes from "@routes/admin.routes.js";
-import orderRoutes from "@routes/order.routes.js";
-import paymentRoutes from "@routes/payment.routes.js";
+// Spec 053 §3: this suite tests role gates only; no handler reaches the database.
+// Install the minimal user-row stub before the routers are linked.
+installNoDbAuthStub();
+const { generateAccessToken } = await import("@config/jwt.js");
+const { errorHandler, notFoundHandler } = await import("@middleware/error.middleware.js");
+const { requestIdMiddleware } = await import("@middleware/logging.middleware.js");
+const { default: adminRoutes } = await import("@routes/admin.routes.js");
+const { default: orderRoutes } = await import("@routes/order.routes.js");
+const { default: paymentRoutes } = await import("@routes/payment.routes.js");
 
 jest.setTimeout(60_000);
 
