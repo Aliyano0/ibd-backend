@@ -2,11 +2,13 @@ import type { Request, Response, NextFunction } from "express";
 import * as reviewService from "@services/review.service.js";
 import { sendSuccess, sendCreated } from "@utils/response.js";
 import { getStringParam } from "@utils/request.js";
-import type {
-  CreateReviewData,
-  UpdateReviewData,
-  ApproveReviewData,
-  ReviewQueryData,
+import {
+  adminReviewQuerySchema,
+  type CreateReviewData,
+  type UpdateReviewData,
+  type ApproveReviewData,
+  type ReviewQueryData,
+  type ReviewStatusData,
 } from "@validators/review.validator.js";
 
 // ============================================
@@ -148,9 +150,44 @@ export const approveReview = async (
     const reviewId = getStringParam(req.params.reviewId, "review ID");
     const data = req.body as ApproveReviewData;
 
-    const review = await reviewService.approveReview(reviewId, data);
+    const review = await reviewService.approveReview(reviewId, data, req.user?.id);
 
     sendSuccess(res, review, "Review approval status updated successfully");
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Spec 056 §7 — moderation queue. Parsed here because `validateQuery` leaves raw strings.
+ */
+export const listReviewsForModeration = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    // The route already ran validateQuery; re-parsing here gets the coerced values the
+    // middleware deliberately does not pass on to handlers.
+    const query = adminReviewQuerySchema.parse(req.query);
+    const result = await reviewService.listReviewsForModeration(query);
+    sendSuccess(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** Spec 056 §7 — approve or reject a review (admin only at the route). */
+export const setReviewStatus = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const reviewId = getStringParam(req.params.reviewId, "review ID");
+    const data = req.body as ReviewStatusData;
+    const review = await reviewService.setReviewStatus(reviewId, data, req.user?.id);
+    sendSuccess(res, review, "Review status updated successfully");
   } catch (error) {
     next(error);
   }

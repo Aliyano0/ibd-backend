@@ -7,6 +7,8 @@ import {
   updateReviewSchema,
   approveReviewSchema,
   reviewQuerySchema,
+  adminReviewQuerySchema,
+  reviewStatusSchema,
 } from "@validators/review.validator.js";
 
 const router = Router();
@@ -49,6 +51,23 @@ router.get(
 );
 
 // Admin routes
+// Spec 056 §7 — moderation list and status change, admin only.
+router.get(
+  "/admin/reviews",
+  authenticate,
+  requireAdmin,
+  validateQuery(adminReviewQuerySchema),
+  reviewController.listReviewsForModeration,
+);
+
+router.put(
+  "/admin/reviews/:reviewId/status",
+  authenticate,
+  requireAdmin,
+  validateBody(reviewStatusSchema),
+  reviewController.setReviewStatus,
+);
+
 router.put(
   "/admin/reviews/:reviewId/approve",
   authenticate,

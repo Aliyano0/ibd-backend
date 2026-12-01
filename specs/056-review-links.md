@@ -1,7 +1,7 @@
 # 056 — Review links after delivery, and review approval
 
 Storefront side: `ibd-frontend/specs/053-review-links.md` · Progress: [056-Progress.md](./056-Progress.md)
-Status: **planned, not started** (written 2026-11-28)
+Status: **backend in progress (2026-12-02)** (written 2026-11-28)
 
 ## 0. Start here (new session)
 **Build order:** security (053/050) → manual orders (054/051) → courier (055/052) → review links (056/053) → timed discounts (057/054) → lint cleanup (058/055). This is **step 4 of 6**. Run one spec at a time: several touch the same order code.
@@ -37,6 +37,29 @@ Status: **planned, not started** (written 2026-11-28)
 **How these are read (confirm):** approval applies to **every** new review, signed-in ones too; the link is sent for
 signed-in customers' orders as well as guests'; signed-in reviews without a link are limited to delivered purchases,
 as PRD FR-PROD-022 says (today any signed-in user can review any product).
+
+### Discussion with the owner, 2026-12-02 (recorded before any code)
+Branch `feat/review-links` cut from `feat/courier-tracking` in both repos (`main` still lacks earlier steps);
+no push, merge or deploy without a fresh go-ahead. Every **(confirm)**, **(proposed)** and gap below was reviewed.
+
+- **§1 (confirm) all three:** every new review is `PENDING` (signed-in included); invites go to signed-in customers'
+  delivered orders too; signed-in reviews without an invite are restricted to delivered purchases (**breaking change**,
+  approved). `createReview` and a pending-edit re-check the delivered-purchase rule.
+- **§5 (proposed):** daily job at **10:00 Asia/Karachi**; bounded batch, atomic claim, catch-up of missed days,
+  at most 3 retries, stop 14 days after `scheduledFor`.
+- **§6 (proposed):** 10 requests / 15 minutes per IP on both public invite routes, shared 429 shape.
+- **§7 (proposed):** moderation is **ADMIN ONLY**; moderators keep their existing rights, not reviews.
+- **Old approve route:** `isApproved:false` maps to `PENDING` (waiting queue), not `REJECTED`.
+- **Brevo limit:** add a daily cap on review emails, default **20/day**, env-overridable (`REVIEW_INVITE_DAILY_CAP`),
+  counted from `EmailLog`; excess invites stay unsent for a later day.
+- **Token:** 32 random bytes encoded **base64url** in the URL/body; store only the SHA-256 hash.
+- **All products reviewed:** lookup still works and shows each product's reviewed state, but new submissions are
+  refused. **Customer screens must not mention moderation/approval** ("will appear after approval" is forbidden).
+- **No HTML:** title/comment containing `<` or `>` are refused with `422`; storefront still escapes on display.
+- **§8 star breakdown:** `ratings: [{ rating, count }]` for 1–5, zero counts included.
+- **Guest reviews with `userId=null`:** no read/update/delete by id for guests; only invite submission creates them;
+  an admin can delete through the moderation route; public product reads show `APPROVED` only.
+- **Rollout note:** hide guest reviews before any rollback after the first guest review.
 
 ## 2. Today
 - `Review.userId` is required, and `isApproved` **defaults to true**. One review per user and product is checked in

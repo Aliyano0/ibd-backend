@@ -4,7 +4,7 @@
  */
 import { jest, describe, it, expect } from "@jest/globals";
 
-const counts = { receipts: 2, confirmed: 3 };
+const counts = { receipts: 2, confirmed: 3, reviews: 0 };
 jest.unstable_mockModule("@config/database.js", () => ({
   prisma: {
     order: {
@@ -58,6 +58,8 @@ jest.unstable_mockModule("@config/database.js", () => ({
       ]),
     },
     user: { count: jest.fn(async () => 7) },
+    // Spec 056 §7 — reviews waiting for moderation.
+    review: { count: jest.fn(async () => counts.reviews) },
     // 2026-10-10 and 2026-10-11 have sales; the rest of the window is empty
     $queryRaw: jest.fn(async () => [
       { day: "2026-10-10", orders: 3n, revenue: "3000" },
@@ -94,7 +96,18 @@ describe("getDashboardOverview", () => {
       giftWrapsToDo: 2,
       lowStock: 1,
       outOfStock: 1,
+      reviewsPending: 0,
     });
+  });
+
+  it("counts reviews waiting for moderation (spec 056 §7)", async () => {
+    counts.reviews = 4;
+    try {
+      const o = await getDashboardOverview(7, now);
+      expect(o.attention.reviewsPending).toBe(4);
+    } finally {
+      counts.reviews = 0;
+    }
   });
 
   it("compares today with yesterday", async () => {

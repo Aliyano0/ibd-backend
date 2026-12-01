@@ -35,6 +35,8 @@ model User {
   passwordHistory     PasswordHistory[]
   passwordResetTokens PasswordResetToken[]
   reviews             Review[]
+  /// Spec 056 §7 — staff who last moderated a review.
+  moderatedReviews    Review[]             @relation("ReviewModerator")
   /// Spec 055 §3: staff who recorded a shipment. Separate from `orders` (the customer relation).
   shipmentsCreated    Shipment[]           @relation("ShipmentCreatedByStaff")
   sessions            Session[]
@@ -308,23 +310,59 @@ model InventoryLog {
   @@map("inventory_logs")
 }
 
+/// Spec 056 §3 — a review is PENDING until an admin approves it, whether guest or signed-in.
+/// `isApproved` is kept in sync with `status = APPROVED` for existing readers.
 model Review {
-  id                 String   @id @default(cuid())
+  id                 String        @id @default(cuid())
   productId          String
-  userId             String
+  /// Nullable: guests review through an emailed invite (spec 056 §3).
+  userId             String?
   rating             Int
   title              String?
   comment            String?
-  isVerifiedPurchase Boolean  @default(false)
-  isApproved         Boolean  @default(true)
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
-  product            Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  isVerifiedPurchase Boolean       @default(false)
+  status             ReviewStatus  @default(PENDING)
+  isApproved         Boolean       @default(false)
+  guestName          String?
+  orderId            String?
+  inviteId           String?
+  moderatedAt        DateTime?
+  moderatedBy        String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
 
+  product    Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user       User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order      Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  invite     ReviewInvite? @relation(fields: [inviteId], references: [id], onDelete: SetNull)
+  moderator  User?         @relation("ReviewModerator", fields: [moderatedBy], references: [id], onDelete: SetNull)
+
+  @@unique([inviteId, productId])
   @@index([productId])
   @@index([userId])
+  @@index([status])
+  @@index([orderId])
   @@map("reviews")
+}
+
+/// Spec 056 §3/§5 — one emailed link per delivered order. Only the token hash is stored.
+model ReviewInvite {
+  id           String    @id @default(cuid())
+  orderId      String    @unique
+  email        String
+  scheduledFor DateTime
+  sentAt       DateTime?
+  expiresAt    DateTime?
+  tokenHash    String?   @unique
+  cancelledAt  DateTime?
+  attempts     Int       @default(0)
+  createdAt    DateTime  @default(now())
+
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  reviews Review[]
+
+  @@index([scheduledFor, sentAt])
+  @@map("review_invites")
 }
 
 model Cart {
@@ -486,6 +524,9 @@ model Order {
   createdByStaff    User?           @relation("ManualOrderStaff", fields: [createdByStaffId], references: [id])
   /// Spec 055 §3: one row per carrier handover; the newest row is the current shipment.
   shipments         Shipment[]
+  /// Spec 056 §3 — one invite per delivered order; at most one review per invited product.
+  reviewInvite      ReviewInvite?
+  reviews           Review[]
   /// Orders entered by this user (when they are staff). The inverse is
   /// User.manualOrders with @relation("ManualOrderStaff"), see spec 054.
   payment           Payment?
@@ -822,6 +863,13 @@ enum OrderChannel {
 enum ShipmentSource {
   MANUAL
   API
+}
+
+/// Spec 056 §3 — moderation states. `isApproved` mirrors APPROVED for older readers.
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
 }
 
 enum PaymentMethod {

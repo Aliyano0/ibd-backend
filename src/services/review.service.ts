@@ -1,90 +1,124 @@
 import { prisma } from "@config/database.js";
+import { invalidateProductCache } from "@utils/cache.js";
 import { BadRequestError, NotFoundError, ForbiddenError } from "@utils/errors.js";
-import type { Prisma } from "@prisma/client";
+import type { Prisma, ReviewStatus } from "@prisma/client";
 import type {
   CreateReviewData,
   UpdateReviewData,
   ApproveReviewData,
   ReviewQueryData,
+  AdminReviewQueryData,
 } from "@validators/review.validator.js";
 
-// ============================================
-// REVIEW SERVICES
-// ============================================
+/**
+ * Reviews (spec 056). Every new review is PENDING — guest or signed-in — and only APPROVED reviews
+ * reach the product page or the product's rating. `isApproved` mirrors `status` for older readers.
+ */
+
+const STATUS_APPROVED: ReviewStatus = "APPROVED";
+
+const displayNameFor = (review: {
+  guestName: string | null;
+  user: { fullName: string } | null;
+}): string => review.guestName ?? review.user?.fullName ?? "Customer";
+
+const publicReview = (review: {
+  id: string;
+  productId: string;
+  rating: number;
+  title: string | null;
+  comment: string | null;
+  isVerifiedPurchase: boolean;
+  status: ReviewStatus;
+  guestName: string | null;
+  createdAt: Date;
+  user: { fullName: string } | null;
+}) => ({
+  id: review.id,
+  productId: review.productId,
+  rating: review.rating,
+  title: review.title,
+  comment: review.comment,
+  isVerifiedPurchase: review.isVerifiedPurchase,
+  status: review.status,
+  displayName: displayNameFor(review),
+  createdAt: review.createdAt,
+});
+
+const REVIEW_INCLUDE = {
+  user: { select: { id: true, fullName: true } },
+  product: { select: { id: true, name: true, slug: true } },
+} satisfies Prisma.ReviewInclude;
+
+/** A signed-in customer may only review a product they have received (PRD FR-PROD-022). */
+const hasDeliveredPurchase = async (userId: string, productId: string): Promise<boolean> =>
+  (await prisma.orderItem.count({
+    where: { productId, order: { userId, status: "DELIVERED" } },
+  })) > 0;
 
 /**
- * Create a review for a product
+ * Create a review. Invited guests pass `inviteId`/`orderId`/`guestName`; signed-in reviews without
+ * an invite must come from a delivered purchase. Everything starts PENDING (spec 056 §1/§3).
  */
-export const createReview = async (userId: string, data: CreateReviewData) => {
-  // Check if product exists
-  const product = await prisma.product.findUnique({
-    where: { id: data.productId },
-  });
+export const createReview = async (
+  userId: string | null,
+  data: CreateReviewData,
+  options: {
+    inviteId?: string | undefined;
+    orderId?: string | undefined;
+    guestName?: string | undefined;
+  } = {},
+) => {
+  const product = await prisma.product.findUnique({ where: { id: data.productId } });
+  if (!product) throw new NotFoundError("Product not found");
 
-  if (!product) {
-    throw new NotFoundError("Product not found");
+  if (options.inviteId) {
+    const duplicate = await prisma.review.findFirst({
+      where: { inviteId: options.inviteId, productId: data.productId },
+    });
+    if (duplicate) throw new BadRequestError("You have already reviewed this product");
   }
 
-  // Check if user already reviewed this product
-  const existingReview = await prisma.review.findFirst({
-    where: {
-      userId,
-      productId: data.productId,
-    },
-  });
-
-  if (existingReview) {
-    throw new BadRequestError("You have already reviewed this product");
+  if (!userId && !options.inviteId) {
+    throw new ForbiddenError("A review needs a delivered order or an invitation");
+  }
+  if (userId && !options.inviteId && !(await hasDeliveredPurchase(userId, data.productId))) {
+    throw new ForbiddenError("You can only review products from delivered orders");
+  }
+  if (userId) {
+    const existing = await prisma.review.findFirst({
+      where: { userId, productId: data.productId },
+    });
+    if (existing) throw new BadRequestError("You have already reviewed this product");
   }
 
-  // Check if this is a verified purchase
-  const verifiedPurchase = await prisma.orderItem.findFirst({
-    where: {
-      productId: data.productId,
-      order: {
-        userId,
-        status: "DELIVERED",
-      },
-    },
-  });
-
-  const isVerifiedPurchase = !!verifiedPurchase;
-
-  // Create review
   const review = await prisma.review.create({
     data: {
-      userId,
+      userId: userId ?? null,
       productId: data.productId,
       rating: data.rating,
       title: data.title ?? null,
       comment: data.comment ?? null,
-      isVerifiedPurchase,
+      isVerifiedPurchase: true,
+      status: "PENDING",
+      isApproved: false,
+      inviteId: options.inviteId ?? null,
+      orderId: options.orderId ?? null,
+      guestName: options.guestName ?? null,
     },
-    include: {
-      user: {
-        select: {
-          id: true,
-          fullName: true,
-        },
-      },
-    },
+    include: REVIEW_INCLUDE,
   });
 
-  // Update product average rating and total reviews
   await updateProductRating(data.productId);
-
-  return review;
+  return publicReview(review);
 };
 
-/**
- * Get reviews for a product
- */
+/** Public product reviews: APPROVED only, whatever the caller asks for (spec 056 §2/§8). */
 export const getProductReviews = async (productId: string, query: ReviewQueryData) => {
   const {
     page = 1,
     limit = 10,
     rating,
-    isApproved,
     isVerifiedPurchase,
     sortBy = "createdAt",
     sortOrder = "desc",
@@ -93,43 +127,31 @@ export const getProductReviews = async (productId: string, query: ReviewQueryDat
   const limitNum = Number(limit);
   const skip = (pageNum - 1) * limitNum;
 
-  const where: Prisma.ReviewWhereInput = { productId };
+  const where: Prisma.ReviewWhereInput = { productId, status: STATUS_APPROVED };
+  if (rating !== undefined) where.rating = rating;
+  if (isVerifiedPurchase !== undefined) where.isVerifiedPurchase = isVerifiedPurchase;
 
-  // Only show approved reviews to non-admin users (admin filter is applied at controller level)
-  if (isApproved !== undefined) {
-    where.isApproved = isApproved;
-  } else {
-    where.isApproved = true; // Default: only show approved reviews
-  }
-
-  if (rating !== undefined) {
-    where.rating = rating;
-  }
-
-  if (isVerifiedPurchase !== undefined) {
-    where.isVerifiedPurchase = isVerifiedPurchase;
-  }
-
-  const [reviews, total] = await Promise.all([
+  const [rows, total, grouped] = await Promise.all([
     prisma.review.findMany({
       where,
-      include: {
-        user: {
-          select: {
-            id: true,
-            fullName: true,
-          },
-        },
-      },
+      include: { user: { select: { fullName: true } } },
       orderBy: { [sortBy]: sortOrder },
       skip,
       take: limitNum,
     }),
     prisma.review.count({ where }),
+    prisma.review.groupBy({
+      by: ["rating"],
+      where: { productId, status: STATUS_APPROVED },
+      _count: { _all: true },
+    }),
   ]);
 
+  const counts = new Map(grouped.map((row) => [row.rating, row._count._all]));
+
   return {
-    reviews,
+    reviews: rows.map(publicReview),
+    ratings: [1, 2, 3, 4, 5].map((stars) => ({ rating: stars, count: counts.get(stars) ?? 0 })),
     pagination: {
       total,
       page: pageNum,
@@ -139,42 +161,69 @@ export const getProductReviews = async (productId: string, query: ReviewQueryDat
   };
 };
 
-/**
- * Get user's reviews
- */
+/** Spec 056 §7 — moderation queue (admin only at the route). */
+export const listReviewsForModeration = async (query: AdminReviewQueryData) => {
+  const { status, productId, page = 1, limit = 10 } = query;
+  const pageNum = Number(page);
+  const limitNum = Number(limit);
+  const where: Prisma.ReviewWhereInput = {
+    ...(status ? { status } : {}),
+    ...(productId ? { productId } : {}),
+  };
+
+  const [rows, total] = await Promise.all([
+    prisma.review.findMany({
+      where,
+      include: REVIEW_INCLUDE,
+      orderBy: { createdAt: "desc" },
+      skip: (pageNum - 1) * limitNum,
+      take: limitNum,
+    }),
+    prisma.review.count({ where }),
+  ]);
+
+  return {
+    reviews: rows.map((row) => ({ ...publicReview(row), product: row.product })),
+    pagination: {
+      total,
+      page: pageNum,
+      limit: limitNum,
+      totalPages: Math.ceil(total / limitNum),
+    },
+  };
+};
+
 export const getUserReviews = async (userId: string, query: ReviewQueryData) => {
   const { page = 1, limit = 10, sortBy = "createdAt", sortOrder = "desc" } = query;
   const pageNum = Number(page);
   const limitNum = Number(limit);
-  const skip = (pageNum - 1) * limitNum;
 
-  const where: Prisma.ReviewWhereInput = { userId };
-
-  const [reviews, total] = await Promise.all([
+  const [rows, total] = await Promise.all([
     prisma.review.findMany({
-      where,
+      where: { userId },
       include: {
+        user: { select: { fullName: true } },
         product: {
           select: {
             id: true,
             name: true,
             slug: true,
-            images: {
-              take: 1,
-              orderBy: { displayOrder: "asc" },
-            },
+            images: { take: 1, orderBy: { displayOrder: "asc" } },
           },
         },
       },
       orderBy: { [sortBy]: sortOrder },
-      skip,
+      skip: (pageNum - 1) * limitNum,
       take: limitNum,
     }),
-    prisma.review.count({ where }),
+    prisma.review.count({ where: { userId } }),
   ]);
 
   return {
-    reviews,
+    reviews: rows.map((review) => ({
+      ...publicReview(review),
+      product: review.product,
+    })),
     pagination: {
       total,
       page: pageNum,
@@ -184,168 +233,100 @@ export const getUserReviews = async (userId: string, query: ReviewQueryData) => 
   };
 };
 
-/**
- * Get review by ID
- */
 export const getReviewById = async (reviewId: string, userId?: string, isAdmin = false) => {
   const review = await prisma.review.findUnique({
     where: { id: reviewId },
-    include: {
-      user: {
-        select: {
-          id: true,
-          fullName: true,
-        },
-      },
-      product: {
-        select: {
-          id: true,
-          name: true,
-          slug: true,
-        },
-      },
-    },
+    include: REVIEW_INCLUDE,
   });
+  if (!review) throw new NotFoundError("Review not found");
 
-  if (!review) {
-    throw new NotFoundError("Review not found");
-  }
-
-  // Check authorization (users can only view their own reviews if not approved)
-  if (!isAdmin && !review.isApproved && review.userId !== userId) {
+  // Spec 056 §6 — guest reviews have no id-based read path for customers.
+  if (!isAdmin && (!review.userId || review.userId !== userId)) {
     throw new ForbiddenError("You do not have permission to view this review");
   }
 
-  return review;
+  return { ...publicReview(review), product: review.product };
 };
 
-/**
- * Update review
- */
 export const updateReview = async (reviewId: string, userId: string, data: UpdateReviewData) => {
-  const review = await prisma.review.findUnique({
-    where: { id: reviewId },
-  });
-
-  if (!review) {
-    throw new NotFoundError("Review not found");
-  }
-
-  // Check authorization
-  if (review.userId !== userId) {
+  const review = await prisma.review.findUnique({ where: { id: reviewId } });
+  if (!review) throw new NotFoundError("Review not found");
+  if (!review.userId || review.userId !== userId) {
     throw new ForbiddenError("You do not have permission to update this review");
   }
-
-  // Build update data with only defined fields
-  const updateData: Prisma.ReviewUpdateInput = {};
-  if (data.rating !== undefined) updateData.rating = data.rating;
-  if (data.title !== undefined) updateData.title = data.title;
-  if (data.comment !== undefined) updateData.comment = data.comment;
-
-  const updatedReview = await prisma.review.update({
-    where: { id: reviewId },
-    data: updateData,
-    include: {
-      user: {
-        select: {
-          id: true,
-          fullName: true,
-        },
-      },
-    },
-  });
-
-  // Update product rating if rating changed
-  if (data.rating !== undefined && data.rating !== review.rating) {
-    await updateProductRating(review.productId);
+  if (!review.inviteId && !(await hasDeliveredPurchase(userId, review.productId))) {
+    throw new ForbiddenError("You can only edit reviews of delivered purchases");
   }
 
-  return updatedReview;
+  // Editing an approved (or rejected) review sends it back to the waiting queue (spec 056 §7).
+  const reset = review.status !== "PENDING";
+  const updated = await prisma.review.update({
+    where: { id: reviewId },
+    data: {
+      ...(data.rating !== undefined ? { rating: data.rating } : {}),
+      ...(data.title !== undefined ? { title: data.title } : {}),
+      ...(data.comment !== undefined ? { comment: data.comment } : {}),
+      ...(reset ? { status: "PENDING" as const, isApproved: false } : {}),
+    },
+    include: REVIEW_INCLUDE,
+  });
+
+  await updateProductRating(review.productId);
+  return publicReview(updated);
 };
 
-/**
- * Delete review
- */
 export const deleteReview = async (reviewId: string, userId: string, isAdmin = false) => {
-  const review = await prisma.review.findUnique({
-    where: { id: reviewId },
-  });
-
-  if (!review) {
-    throw new NotFoundError("Review not found");
-  }
-
-  // Check authorization
-  if (!isAdmin && review.userId !== userId) {
+  const review = await prisma.review.findUnique({ where: { id: reviewId } });
+  if (!review) throw new NotFoundError("Review not found");
+  if (!isAdmin && (!review.userId || review.userId !== userId)) {
     throw new ForbiddenError("You do not have permission to delete this review");
   }
 
-  await prisma.review.delete({
-    where: { id: reviewId },
-  });
-
-  // Update product rating
+  await prisma.review.delete({ where: { id: reviewId } });
   await updateProductRating(review.productId);
-
   return { message: "Review deleted successfully" };
 };
 
-/**
- * Approve/reject review (admin only)
- */
-export const approveReview = async (reviewId: string, data: ApproveReviewData) => {
-  const review = await prisma.review.findUnique({
-    where: { id: reviewId },
-  });
-
-  if (!review) {
-    throw new NotFoundError("Review not found");
-  }
-
-  const updatedReview = await prisma.review.update({
-    where: { id: reviewId },
-    data: {
-      isApproved: data.isApproved,
-    },
-    include: {
-      user: {
-        select: {
-          id: true,
-          fullName: true,
-        },
-      },
-      product: {
-        select: {
-          id: true,
-          name: true,
-          slug: true,
-        },
-      },
-    },
-  });
-
-  // Update product rating based on approval status
-  await updateProductRating(review.productId);
-
-  return updatedReview;
+/** Legacy route: `isApproved:false` means "back to the waiting queue", not REJECTED. */
+export const approveReview = async (
+  reviewId: string,
+  data: ApproveReviewData,
+  moderatorId?: string,
+) => {
+  const status: ReviewStatus = data.isApproved ? "APPROVED" : "PENDING";
+  return setReviewStatus(reviewId, { status }, moderatorId);
 };
 
-/**
- * Helper: Update product average rating and total reviews
- */
-async function updateProductRating(productId: string) {
-  // Calculate average rating from approved reviews only
+/** Spec 056 §7 — the new moderation status route. */
+export const setReviewStatus = async (
+  reviewId: string,
+  data: { status: ReviewStatus },
+  moderatorId?: string,
+) => {
+  const review = await prisma.review.findUnique({ where: { id: reviewId } });
+  if (!review) throw new NotFoundError("Review not found");
+
+  const updated = await prisma.review.update({
+    where: { id: reviewId },
+    data: {
+      status: data.status,
+      isApproved: data.status === STATUS_APPROVED,
+      moderatedAt: new Date(),
+      moderatedBy: moderatorId ?? null,
+    },
+    include: REVIEW_INCLUDE,
+  });
+
+  await updateProductRating(review.productId);
+  return { ...publicReview(updated), product: updated.product };
+};
+
+/** Recalculate the product's rating and count from APPROVED reviews, then clear cached reads. */
+export async function updateProductRating(productId: string): Promise<void> {
   const stats = await prisma.review.aggregate({
-    where: {
-      productId,
-      isApproved: true,
-    },
-    _avg: {
-      rating: true,
-    },
-    _count: {
-      rating: true,
-    },
+    where: { productId, status: STATUS_APPROVED },
+    _avg: { rating: true },
+    _count: { rating: true },
   });
 
   await prisma.product.update({
@@ -355,4 +336,6 @@ async function updateProductRating(productId: string) {
       totalReviews: stats._count.rating,
     },
   });
+
+  invalidateProductCache(productId);
 }
