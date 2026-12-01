@@ -1499,6 +1499,22 @@ All features are documented in the `specs/` directory:
   and it reads the database address from the shell only, never from `.env`.
 - Still to come: the storefront and admin screens (frontend spec 049).
 
+### Courier tracking (spec 055, backend done 2026-12-01)
+
+`specs/055-courier-tracking.md` · API: `specs/055-courier-tracking-API.md` · tests: `specs/055-courier-tracking-TEST-CASES.md`
+
+- `Shipment` stores manual courier handovers (newest row = current; a re-send adds a row). All writes go through
+  `src/services/courier/`, whose provider registry currently holds only `manual`; a future courier API adds a provider
+  file, secrets, a signed webhook and a status mapping — no order-code or schema changes.
+- Staff save/edit a shipment with `PUT /admin/orders/:orderId/shipment` (`?newShipment=true` adds a re-send). The
+  SHIPPED step of `PUT /admin/orders/:orderId/status` may carry the same fields in the same transaction; shipping
+  without tracking stays allowed. `GET /admin/orders/courier-names` feeds the storefront's datalist.
+- Admin, account and track-order answers include `shipment { courierName, trackingNumber, trackingUrl }` (or `null`),
+  never internal fields; `Order.trackingNumber` stays synced for older readers.
+- A shipped email (`ORDER_SHIPPED`) goes out once, claimed atomically via `Order.shippedEmailSentAt`; the delivery
+  email now shows courier name + a validated `https://` link. All values in both templates are escaped.
+- The additive migration was applied to local `ibd_test`; the full suite (88 suites / 1548 tests) passes there. Staging/production rollout needs the owner's go-ahead.
+
 ---
 
 ## Performance & Optimization

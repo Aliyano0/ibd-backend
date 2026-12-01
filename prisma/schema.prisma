@@ -35,6 +35,8 @@ model User {
   passwordHistory     PasswordHistory[]
   passwordResetTokens PasswordResetToken[]
   reviews             Review[]
+  /// Spec 055 §3: staff who recorded a shipment. Separate from `orders` (the customer relation).
+  shipmentsCreated    Shipment[]           @relation("ShipmentCreatedByStaff")
   sessions            Session[]
   verificationTokens  VerificationToken[]
   wishlistItems       WishlistItem[]
@@ -450,8 +452,10 @@ model Order {
   shippingCost      Decimal         @default(0) @db.Decimal(10, 2)
   taxAmount         Decimal         @default(0) @db.Decimal(10, 2)
   notes             String?
-  trackingNumber    String?
-  estimatedDelivery DateTime?
+  trackingNumber     String?
+  /// Spec 055 §6: idempotency marker for the shipped email, mirroring `deliveredAt` for delivery.
+  shippedEmailSentAt DateTime? @map("shipped_email_sent_at")
+  estimatedDelivery  DateTime?
   deliveredAt       DateTime?
   cancelledAt       DateTime?
   cancelReason      String?
@@ -480,6 +484,8 @@ model Order {
   user              User?           @relation(fields: [userId], references: [id])
   /// Spec 054 §4.6 — the staff member who entered a manual order.
   createdByStaff    User?           @relation("ManualOrderStaff", fields: [createdByStaffId], references: [id])
+  /// Spec 055 §3: one row per carrier handover; the newest row is the current shipment.
+  shipments         Shipment[]
   /// Orders entered by this user (when they are staff). The inverse is
   /// User.manualOrders with @relation("ManualOrderStaff"), see spec 054.
   payment           Payment?
@@ -495,6 +501,31 @@ model Order {
   @@index([promoCodeId])
   @@index([shippingMethodId])
   @@map("orders")
+}
+
+/// Spec 055 §3 — courier handovers. The newest row is the current shipment; a re-send adds a row.
+/// No provider-specific columns until a real courier API is agreed with the owner.
+model Shipment {
+  id               String         @id @default(cuid())
+  orderId          String         @map("order_id")
+  /// Provider registry key (services/courier). "manual" is the only provider today (§4).
+  courierCode      String         @map("courier_code")
+  courierName      String         @map("courier_name")
+  trackingNumber   String         @map("tracking_number")
+  /// https:// only, validated at the API edge so a link can never run a script.
+  trackingUrl      String?        @map("tracking_url")
+  source           ShipmentSource @default(MANUAL)
+  externalId       String?        @map("external_id")
+  createdByStaffId String?        @map("created_by_staff_id")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+
+  order          Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  createdByStaff User? @relation("ShipmentCreatedByStaff", fields: [createdByStaffId], references: [id])
+
+  @@index([orderId])
+  @@index([courierCode, trackingNumber])
+  @@map("shipments")
 }
 
 model OrderItem {
@@ -785,6 +816,12 @@ enum OrderChannel {
   PHONE
   IN_STORE
   OTHER
+}
+
+/// Spec 055 §3 — how a shipment was recorded. API is reserved for a future courier integration.
+enum ShipmentSource {
+  MANUAL
+  API
 }
 
 enum PaymentMethod {

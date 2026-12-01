@@ -21,6 +21,7 @@ jest.unstable_mockModule("@services/email.service.js", () => ({
   sendOrderReceiptEmail: jest.fn(),
   sendAdminOrderNotification: jest.fn(),
   sendOrderDeliveredEmail: jest.fn(),
+  sendOrderShippedEmail: jest.fn(),
   sendOrderPendingVerificationEmail: jest.fn(),
   sendAdminPaymentReceiptEmail: jest.fn(),
 }));

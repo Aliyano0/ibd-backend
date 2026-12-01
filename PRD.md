@@ -203,7 +203,7 @@ Iqbal Book Depot is an e-commerce platform specializing in stationery items and 
 - **FR-ORDER-010:** Users can view detailed order information including all items
 - **FR-ORDER-011:** Users can track order status in real-time
 - **FR-ORDER-012:** Users can cancel pending/confirmed orders with optional reason
-- **FR-ORDER-013:** Send email notifications on status changes
+- **FR-ORDER-013:** Send email notifications on status changes (spec 055: once-only shipped email with courier and tracking details; the delivery email also carries them)
 - **FR-ORDER-014:** Support pagination for order history
 
 #### 3.6.3 Admin Order Management

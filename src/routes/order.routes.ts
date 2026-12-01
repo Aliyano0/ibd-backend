@@ -12,6 +12,7 @@ import {
   orderQuerySchema,
   trackOrderSchema,
   markItemWrappedSchema,
+  upsertShipmentSchema,
 } from "@validators/order.validator.js";
 import {
   guestOrderTrackingLimiter,
@@ -75,12 +76,29 @@ router.get(
   orderController.getAllOrders,
 );
 
+// Spec 055 §3 — declared before any `/admin/orders/:orderId` route that could swallow it.
+router.get(
+  "/admin/orders/courier-names",
+  authenticate,
+  requireStaff,
+  orderController.listCourierNames,
+);
+
 router.put(
   "/admin/orders/:orderId/status",
   authenticate,
   requireStaff,
   validateBody(updateOrderStatusSchema),
   orderController.updateOrderStatus,
+);
+
+// Spec 055 §5 — save/edit a shipment, or add a re-send with ?newShipment=true.
+router.put(
+  "/admin/orders/:orderId/shipment",
+  authenticate,
+  requireStaff,
+  validateBody(upsertShipmentSchema),
+  orderController.upsertShipment,
 );
 
 router.patch(
