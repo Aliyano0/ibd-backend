@@ -153,6 +153,7 @@ const ACCESS = new Map<string, Level>([
     "GET /admin/products/low-stock",
     "GET /admin/reports",
     "GET /admin/orders",
+    "POST /admin/orders",
     "PUT /admin/orders/:orderId/status",
     "PATCH /admin/orders/:orderId/items/:itemId/wrapped",
     "PUT /admin/orders/:orderId/payment-status",

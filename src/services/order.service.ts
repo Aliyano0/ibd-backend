@@ -86,6 +86,8 @@ const ORDER_CREATE_INCLUDE = {
   // also returned the password hash, tokenVersion, lock state and googleId in
   // the order response — including on an idempotent replay (review 2026-11-30).
   user: { select: ORDER_CREATE_USER_SELECT },
+  // Spec 054 §4.6: staff answers name the person who entered a manual order (null for web orders).
+  createdByStaff: { select: { id: true, fullName: true } },
   promoCode: true,
   shippingMethod: true,
   items: {
@@ -118,6 +120,33 @@ export const loadCreatedOrder = async (orderId: string) => {
   });
   if (!order) throw new NotFoundError("Order not found");
   return shapeCreatedOrder(order);
+};
+
+/**
+ * Spec 054 §4.6 — customer-facing order answers must not reveal how the shop entered an order or
+ * what its prices were before a staff override. `source`, `channel`, `createdByStaffId`,
+ * `listShippingCost`, `discountReason` and each line's `listUnitPrice` are staff-only.
+ */
+const STAFF_ONLY_ORDER_FIELDS = [
+  "source",
+  "channel",
+  "createdByStaffId",
+  "createdByStaff",
+  "listShippingCost",
+  "discountReason",
+] as const;
+
+const toCustomerOrder = <T extends Record<string, unknown>>(order: T): T => {
+  const copy: Record<string, unknown> = { ...order };
+  for (const field of STAFF_ONLY_ORDER_FIELDS) delete copy[field];
+  if (Array.isArray(copy.items)) {
+    copy.items = (copy.items as Array<Record<string, unknown>>).map((item) => {
+      const line = { ...item };
+      delete line.listUnitPrice;
+      return line;
+    });
+  }
+  return copy as T;
 };
 
 export const createOrder = async (
@@ -836,12 +865,14 @@ export const getUserOrders = async (userId: string, query: OrderQueryData) => {
     prisma.order.count({ where }),
   ]);
 
-  // Parse addresses
-  const ordersWithParsedAddresses = orders.map((order) => ({
-    ...order,
-    shippingAddress: parseAddress(order.shippingAddress),
-    billingAddress: parseAddress(order.billingAddress),
-  }));
+  // Parse addresses; a customer never sees staff-only manual-order fields (spec 054 §4.6).
+  const ordersWithParsedAddresses = orders.map((order) =>
+    toCustomerOrder({
+      ...order,
+      shippingAddress: parseAddress(order.shippingAddress),
+      billingAddress: parseAddress(order.billingAddress),
+    }),
+  );
 
   return {
     orders: ordersWithParsedAddresses,
@@ -919,6 +950,8 @@ export const getAllOrders = async (query: OrderQueryData) => {
             fullName: true,
           },
         },
+        // Spec 054 §4.6 — who entered a manual order.
+        createdByStaff: { select: { id: true, fullName: true } },
         payment: { select: ORDER_PAYMENT_SELECT },
         items: {
           include: {
@@ -977,6 +1010,8 @@ export const getOrderById = async (orderId: string, userId?: string, isAdmin = f
           phoneNumber: true,
         },
       },
+      // Spec 054 §4.6 — who entered a manual order (stripped from customer answers below).
+      createdByStaff: { select: { id: true, fullName: true } },
       items: {
         include: {
           product: {
@@ -1005,12 +1040,14 @@ export const getOrderById = async (orderId: string, userId?: string, isAdmin = f
     throw new ForbiddenError("You do not have permission to view this order");
   }
 
-  // Parse addresses
-  return {
+  // Parse addresses. Staff get the full admin shape (source, channel, who entered it, list prices);
+  // a customer gets the same order without those staff-only fields (spec 054 §4.6).
+  const shapedOrder = {
     ...order,
     shippingAddress: parseAddress(order.shippingAddress),
     billingAddress: parseAddress(order.billingAddress),
   };
+  return isAdmin ? shapedOrder : toCustomerOrder(shapedOrder);
 };
 
 /**

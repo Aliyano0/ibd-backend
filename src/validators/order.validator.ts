@@ -208,3 +208,109 @@ export const trackOrderSchema = z.object({
 });
 
 export type TrackOrderData = z.infer<typeof trackOrderSchema>;
+
+// ============================================================
+// Manual order API (spec 054 §4.3) — staff enters orders from WhatsApp, phone, etc.
+// ============================================================
+
+export const MANUAL_CHANNELS = ["WHATSAPP", "MESSENGER", "PHONE", "IN_STORE", "OTHER"] as const;
+
+export type ManualOrderChannel = (typeof MANUAL_CHANNELS)[number];
+
+/**
+ * Normalize phone but keep it as a zod refinement so it can be reused in
+ * other schemas. The web schema already has this logic inline; we export
+ * the function so both callers use the exact same normalization.
+ */
+export const normalizePhoneSchema = (phone: string): string => {
+  const digits = phone.replace(/\D/g, "");
+  if (digits.startsWith("92")) return `+${digits}`;
+  if (digits.startsWith("0")) return `+92${digits.substring(1)}`;
+  if (digits.length === 10) return `+92${digits}`;
+  return `+${digits}`;
+};
+
+export const createManualOrderSchema = z
+  .object({
+    channel: z.enum(MANUAL_CHANNELS, {
+      message: "Channel must be one of: WHATSAPP, MESSENGER, PHONE, IN_STORE, OTHER",
+    }),
+
+    // Customer — email is optional; emails only sent when present
+    fullName: z.string().min(1, "Full name is required"),
+    phoneNumber: z
+      .string()
+      .transform(normalizePhoneSchema)
+      .refine((val) => /^\+92[0-9]{10}$/.test(val), "Invalid Pakistani phone number"),
+    email: z.string().email("Invalid email").optional(),
+
+    // Address — postal code optional (spec 054 §4.3)
+    addressLine1: z.string().min(1, "Address line 1 is required"),
+    addressLine2: z.string().optional(),
+    city: z.string().min(1, "City is required"),
+    state: z.string().min(1, "State is required").default("Sindh"),
+    postalCode: z.string().optional(),
+
+    // Lines — from catalogue, admin may override unitPrice via checkbox
+    items: z
+      .array(
+        z.object({
+          productId: z.string().min(1, "Product ID is required"),
+          variantId: z.string().optional(),
+          quantity: z.number().int().positive("Quantity must be positive"),
+          unitPrice: z.number().min(0, "Unit price must be 0 or more").max(99999999.99).optional(),
+          giftWrap: z.boolean().optional(),
+          giftMessage: z.string().max(120).optional(),
+        }),
+      )
+      .min(1, "At least one item is required"),
+
+    // Delivery — required (spec 051 §7.7)
+    shippingMethodId: z.string({ message: DELIVERY_REQUIRED }).min(1, DELIVERY_REQUIRED),
+    // Admin override: must match server-computed cost unless admin
+    shippingCost: z.number().min(0).max(99999999.99).optional(),
+
+    // Discount — admin only, up to goods subtotal, requires reason when > 0
+    discountAmount: z.number().min(0).max(99999999.99).optional(),
+    discountReason: z.string().max(255).optional(),
+
+    // Payment — COD or BANK_TRANSFER only (no XPAY_ONLINE for manual)
+    paymentMethod: z.enum(["COD", "BANK_TRANSFER"], {
+      message: "Payment method must be COD or BANK_TRANSFER",
+    }),
+    // Bank transfer received: which account, and mark as received now
+    paymentReceived: z.boolean().optional().default(false),
+    paymentAccountSelected: z.enum(["bank", "easypaisa", "jazzcash", "nayapay"]).optional(),
+
+    // Notes
+    notes: z.string().optional(),
+
+    // Idempotency — required by spec 053/054; key is a UUID
+    expectedTotal: z.number().nonnegative("Expected total must be 0 or more"),
+  })
+  .superRefine((data, ctx) => {
+    // Admin discount requires reason when > 0
+    if ((data.discountAmount ?? 0) > 0 && !data.discountReason) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["discountReason"],
+        message: "Discount reason is required when discount amount is greater than 0",
+      });
+    }
+
+    // Bank transfer received requires account selection
+    if (data.paymentMethod === "BANK_TRANSFER" && data.paymentReceived) {
+      if (!data.paymentAccountSelected) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["paymentAccountSelected"],
+          message: "Received bank transfer requires an account selection",
+        });
+      }
+    }
+
+    // Bank transfer not yet received: no receipt token needed (spec 054 §4.4)
+    // — but no account required either; verification happens later
+  });
+
+export type CreateManualOrderData = z.infer<typeof createManualOrderSchema>;

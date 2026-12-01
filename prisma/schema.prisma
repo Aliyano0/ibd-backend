@@ -29,6 +29,8 @@ model User {
   cart                Cart?
   emailLogs           EmailLog[]
   orders              Order[]
+  /// Manual orders this user entered as staff (spec 054 §4.6). Separate from `orders` (the customer relation).
+  manualOrders        Order[]              @relation("ManualOrderStaff")
   draftOrders         DraftOrder[]
   passwordHistory     PasswordHistory[]
   passwordResetTokens PasswordResetToken[]
@@ -461,16 +463,25 @@ model Order {
   total             Decimal         @db.Decimal(10, 2)
   guestEmail        String?
   guestPhone        String?
-  shippingMethodId  String?         @map("shipping_method_id")
-  promoCodeId       String?         @map("promo_code_id")
-  discountAmount    Decimal         @default(0) @map("discount_amount") @db.Decimal(10, 2)
+  source              OrderSource?      @default(WEB) @map("source")
+  channel             OrderChannel?
+  createdByStaffId    String?           @map("created_by_staff_id")
+  listShippingCost    Decimal?          @map("list_shipping_cost") @db.Decimal(10, 2)
+  discountReason      String?           @map("discount_reason")
+  shippingMethodId  String?           @map("shipping_method_id")
+  promoCodeId       String?           @map("promo_code_id")
+  discountAmount    Decimal @default(0) @map("discount_amount") @db.Decimal(10, 2)
   /// Sum of the line gift-wrap fees (spec 047). Part of `total`, but NOT of the free-delivery amount, which is goods only.
-  giftWrapTotal     Decimal         @default(0) @map("gift_wrap_total") @db.Decimal(10, 2)
+  giftWrapTotal     Decimal @default(0) @map("gift_wrap_total") @db.Decimal(10, 2)
   invoice           Invoice?
   items             OrderItem[]
   promoCode         PromoCode?      @relation(fields: [promoCodeId], references: [id])
   shippingMethod    ShippingMethod? @relation(fields: [shippingMethodId], references: [id])
   user              User?           @relation(fields: [userId], references: [id])
+  /// Spec 054 §4.6 — the staff member who entered a manual order.
+  createdByStaff    User?           @relation("ManualOrderStaff", fields: [createdByStaffId], references: [id])
+  /// Orders entered by this user (when they are staff). The inverse is
+  /// User.manualOrders with @relation("ManualOrderStaff"), see spec 054.
   payment           Payment?
   /// XPay PaymentIntent history for this order (spec 041). One row per attempt,
   /// because the embedded flow creates a NEW PaymentIntent on every retry.
@@ -498,6 +509,8 @@ model OrderItem {
   quantity          Int
   unitPrice         Decimal  @db.Decimal(10, 2)
   totalPrice        Decimal  @db.Decimal(10, 2)
+  /// Spec 054: catalogue price snapshot when a staff member overrode the line price; null otherwise.
+  listUnitPrice     Decimal? @map("list_unit_price") @db.Decimal(10, 2)
   /// Gift wrap (spec 047): one fee per line. `giftWrapFee` is the fee charged at purchase time (a snapshot, so a later
   /// change of the fee never alters old orders); `wrappedAt` is set by staff when the line has been wrapped.
   giftWrap          Boolean  @default(false) @map("gift_wrap")
@@ -759,6 +772,19 @@ enum OrderStatus {
   CANCELLED
   REFUNDED
   PAYMENT_REJECTED
+}
+
+enum OrderSource {
+  WEB
+  MANUAL
+}
+
+enum OrderChannel {
+  WHATSAPP
+  MESSENGER
+  PHONE
+  IN_STORE
+  OTHER
 }
 
 enum PaymentMethod {

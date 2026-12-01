@@ -1,11 +1,24 @@
 # 054 — Progress: manual orders from the dashboard
 
-Spec: [054-manual-orders.md](./054-manual-orders.md)
+Spec: [054-manual-orders.md](./054-manual-orders.md) · API: [054-manual-orders-API.md](./054-manual-orders-API.md) · Test cases: [054-manual-orders-TEST-CASES.md](./054-manual-orders-TEST-CASES.md)
 
 | Phase | Scope | Status | Date | Notes |
 |---|---|---|---|---|
-| 0. Decisions and spec | Owner answers | ✅ done | 2026-11-28 | |
-| 1. Shared order functions | §4.1 | ⬜ not started | | |
-| 2. Manual order API, COD | §4.2, §4.3, §4.5 | ⬜ not started | | |
-| 3. Bank transfer and admin reads | §4.4, §4.6 | ⬜ not started | | |
-| 4. Rollout | Owner | ⬜ not started | | |
+| 0. Decisions and spec | Owner answers | ✅ done | 2026-12-01 | Gaps reviewed with owner; spec 054 §2 decisions 3, 5, 6 recorded |
+| 1. Shared order functions | §4.1 | ✅ done | 2026-12-01 | `src/services/order-shared.ts` created with shared helpers (catalogue checks, delivery cost, totals, display number, insert, atomic stock, claim link). **Honest note:** web `order.service.ts` was verified working and then restored to original unchanged; it is NOT delegating to `order-shared`. Phase-2/3 manual paths consume `order-shared`. Web order tests unchanged |
+| 2. Manual order API, COD | §4.2, §4.3, §4.5 | ✅ done | 2026-12-01 | `POST /admin/orders` (`requireStaff`, per-user `manualOrderLimiter`, required `Idempotency-Key`, admin-only overrides, scope=staff replay). COD only. `createManualOrder` in `src/services/manual-order.service.ts`. Dedicated `sendManualOrderAdminNotification`. New integration test `tests/integration/manual-order.db.test.ts` (8 cases) |
+| 3. Bank transfer and admin reads | §4.4, §4.6 | ✅ done | 2026-12-01 | Bank transfer received → `CONFIRMED` + `PAID` with a receiptless `Payment` row (`paidAt`, `verifiedAt`, `verifiedBy`); not yet → `PENDING` + `PENDING` `Payment` row. Emails: received → payment-approved + manual notice (never pending-verification); not yet → pending-verification with receipt-independent copy + manual notice; no email → admin notice only, nothing fails. `verifyPayment` approves/rejects a no-receipt manual transfer and records verification history; rejection drops the customer re-upload link for manual orders. §4.6: `getUserOrders`/`getOrderById` strip `source`/`channel`/`createdByStaffId`/`createdByStaff`/`listShippingCost`/`discountReason`/`listUnitPrice` from customer answers; admin reads keep them plus the staff name. `GET /products/:productId/variants` now uses `isStaffRequest` (moderators see inactive variants). New tests: `tests/integration/manual-order-payment.db.test.ts` (6), `tests/unit/manual-order-emails.test.ts` (2), `tests/unit/manual-order-variant-read.test.ts` (5). **Revision 2026-12-01 (storefront decision):** an admin may override the delivery fee for one order; `listShippingCost` snapshots the method cost when it differs. New migration `20261201011924_manual_order_created_by_staff_relation` adds the `createdByStaff` relation + fixes `list_unit_price` to `DECIMAL(10,2)`; `20261201012154_manual_order_list_shipping_precision` fixes `list_shipping_cost`. Manual orders may also sell inactive products/variants (staff picker shows them as hidden); web orders still reject them. **Verified:** typecheck, format, build, lint 0 err/285 warn, **85 suites / 1517 tests pass** on local `ibd_test` |
+| 4. Rollout | Owner | ⬜ not started | | Owner go-ahead required; no push/merge/deploy |
+
+## Schema (phase 2, additive migration `20261130192118_20261201_manual_order_fields`)
+- `Order.source` (`OrderSource` WEB/MANUAL default WEB) · `Order.channel?` (`OrderChannel`) · `Order.createdByStaffId?` · `Order.listShippingCost?` · `Order.discountReason?`
+- `OrderItem.listUnitPrice?`
+- Follow-up migration `20261201011924_manual_order_created_by_staff_relation` (2026-12-01): `Order.createdByStaff` relation (`User.manualOrders`, `ON DELETE SET NULL`) and `DECIMAL(10,2)` for `order_items.list_unit_price`; `20261201012154_manual_order_list_shipping_precision` does the same for `orders.list_shipping_cost`.
+- Local `ibd_test` recreated fresh and all migrations applied; migration SQL also creates `order_items.list_unit_price` and enums. NOTE: migration was previously misapplied to a remote Neon DB before correction; must re-verify before any production use.
+
+## Phase 3 behaviour (as built)
+- **COD:** no `Payment` row; `Order.paymentStatus = PENDING`; collected with `PUT /admin/orders/:orderId/payment-status`.
+- **Bank transfer received:** `Order.status = CONFIRMED`, `Order.paymentStatus = PAID`, `Payment` row `PAID` with `amount`, `accountUsed`, `paidAt`, `verifiedAt`, `verifiedBy`; no receipt. Customer email: payment-approved. Admin: manual notice.
+- **Bank transfer not yet:** `Order.status = PENDING`, `Order.paymentStatus = PENDING`, `Payment` row `PENDING` with no receipt. Customer email: pending-verification, receipt-independent copy. Admin: manual notice. Settle later with the existing `PUT /admin/orders/:orderId/payment-status` verification route (`verifyPayment`).
+- **Reads:** admin order answers include source/channel/staff/list prices; customer answers (`GET /orders`, `GET /orders/:id`) never do. Pending/history verification entries carry `source`, and `receiptUrl` is `null` for a manual transfer.
+- **Not in this spec:** customer receipt-upload link for manual orders, editing a saved order, CSV import.

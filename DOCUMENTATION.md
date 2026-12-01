@@ -686,7 +686,7 @@ missing). Product lists, by ID, by slug and the wishlist add `variantOptions` (`
 `{ fromPrice, priceVaries }`); `GET /products/:id/stock` adds `requiresOption`.
 
 #### GET /products/:productId/variants
-Get all variants for a product (Public).
+Get all variants for a product (Public; spec 054 §4.3 opens inactive variants to staff). Visitors get active variants only; an `ADMIN`/`MODERATOR` token also sees inactive variants (`?isActive` still filters). Anonymous responses are cached; requests with `Authorization` bypass the cache.
 
 **Response:**
 ```json
@@ -943,6 +943,20 @@ Clear entire cart.
 ### Order Endpoints
 
 All order endpoints require authentication.
+
+#### POST /admin/orders (spec 054 §4.3–§4.6)
+Create a staff manual order (WhatsApp/phone/etc.). **Staff only** (`ADMIN` or `MODERATOR`); per-user rate limit. **Required header:** `Idempotency-Key` (UUID) — missing → `400 IDEMPOTENCY_KEY_REQUIRED`; same key+body replays (no second stock take, no re-sent email); same key+different body → `422 IDEMPOTENCY_MISMATCH`; scope = staff user id. `source=MANUAL`, `channel` (`WHATSAPP`/`MESSENGER`/`PHONE`/`IN_STORE`/`OTHER`), `createdByStaffId` set; `listUnitPrice` snapshot when an admin overrides a line price; `listShippingCost` snapshot when an admin changes the delivery fee; `discountReason`. Admin-only overrides: line `unitPrice`, `shippingCost`, `discountAmount` — **moderators sending any of these → 403**. `shippingMethodId` **required**. An admin may override the delivery fee for that order (the method cost is kept in `listShippingCost`). Discount ≤ goods subtotal, reason required when >0. `expectedTotal` **required**; mismatch → **409**. `email` optional; customer emails sent only when present. `postalCode` optional. No promo codes; no account creation. Never attach to an account just because the email matches.
+
+**Payment (spec 054 §4.4):**
+- **COD** — no `Payment` row; `Order.paymentStatus=PENDING`; confirm collected with `PUT /admin/orders/:orderId/payment-status`.
+- **Bank transfer received** (`paymentReceived=true`, needs `paymentAccountSelected`) — `CONFIRMED` + `PAID`; `Payment` row `PAID` with `paidAt`, `verifiedAt`, `verifiedBy` and **no receipt**.
+- **Bank transfer not yet** (`paymentReceived=false`) — `PENDING` + `PENDING`; `Payment` row `PENDING`, no receipt; settle later with `verifyPayment` (admin verification works without a receipt).
+
+**Emails:** the shop always gets a dedicated manual-order notice saying "manual" + channel. With an email: COD → receipt; transfer received → payment-approved (never the pending-verification email); transfer not yet → pending-verification with receipt-independent copy. No email → nothing to the customer and nothing fails.
+
+**Products:** staff may also sell an inactive (hidden) product or an inactive variant in a manual order — the picker marks it "HIDDEN"; stock is still checked. Web orders keep rejecting inactive catalogue items.
+
+**Reads (spec 054 §4.6):** admin order answers include `source`, `channel`, `createdByStaffId`, `createdByStaff` (`{ id, fullName }`), `listShippingCost`, `discountReason` and `listUnitPrice`; customer answers (`GET /orders`, `GET /orders/:id`) strip them. `GET /products/:productId/variants` is staff-accessible (`isStaffRequest`): admins/moderators see inactive variants, visitors see active only. `GET /admin/payments/pending-verifications` and `GET /admin/payments/verification-history` include `source` too, and `receiptUrl` stays `null` for a manual transfer (no receipt exists).
 
 #### POST /orders
 Create new order from cart.

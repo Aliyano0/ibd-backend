@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import * as orderService from "@services/order.service.js";
+import { createManualOrderWithIdempotency } from "@services/manual-order.service.js";
 import { createOrderWithIdempotency } from "@services/idempotency.service.js";
 import { checkoutIdempotencyRequired } from "@config/idempotency.js";
 import { sendSuccess, sendCreated } from "@utils/response.js";
@@ -208,6 +209,30 @@ export const trackGuestOrder = async (
     const { email, orderNumber } = req.body;
     const order = await orderService.trackGuestOrder(email, orderNumber);
     sendSuccess(res, order);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Create a manual order from the staff dashboard (spec 054 §4.3).
+ * requireStaff applied on the route. Idempotency-Key required.
+ */
+export const createManualOrder = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const staffUserId = req.user!.id;
+    const idempotencyKey = req.get("idempotency-key")?.trim() || undefined;
+    const { order } = await createManualOrderWithIdempotency(
+      req.body,
+      staffUserId,
+      idempotencyKey,
+      { requireKey: checkoutIdempotencyRequired() },
+    );
+    sendCreated(res, order, "Order created successfully");
   } catch (error) {
     next(error);
   }

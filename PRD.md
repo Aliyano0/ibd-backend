@@ -837,6 +837,7 @@ POST   /api/v1/orders/:id/payment-proof   - Upload payment proof for bank transf
 
 ### 5.10 Admin - Orders
 ```
+POST   /api/v1/admin/orders               - Create a staff manual order (WhatsApp/phone; COD or bank transfer; required Idempotency-Key)
 GET    /api/v1/admin/orders               - List all orders (with filters, pagination)
 GET    /api/v1/admin/orders/:id           - Get order details
 PUT    /api/v1/admin/orders/:id/status    - Update order status (with optional notes)

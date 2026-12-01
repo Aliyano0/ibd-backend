@@ -307,6 +307,21 @@ export const changePasswordLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+/** Spec 054 §5: staff manual-order creation, per user. */
+export const manualOrderLimiter = rateLimit({
+  windowMs: FIFTEEN_MINUTES,
+  max: 30,
+  keyGenerator: (req) => `manual-order:${req.user?.id ?? "guest"}`,
+  validate: { keyGeneratorIpFallback: false },
+  skipSuccessfulRequests: true,
+  message: rateLimitBody(
+    "Too many orders created. Please try again in 15 minutes.",
+    FIFTEEN_MINUTES,
+  ),
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 export const refreshLimiter = rateLimit({
   windowMs: FIFTEEN_MINUTES,
   max: 60,
