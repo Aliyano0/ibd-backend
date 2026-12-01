@@ -3,6 +3,12 @@ import { prisma } from "@config/database.js";
 import { isFeatureEnabled, getReviewInviteWaitDays } from "@services/store-settings.service.js";
 import { startOfKarachiDay } from "@services/dashboard-overview.service.js";
 import { sendReviewInviteEmail } from "@services/email.service.js";
+import { createReview } from "@services/review.service.js";
+import type {
+  ReviewInviteLookupData,
+  ReviewInviteSubmitData,
+} from "@validators/review.validator.js";
+import { BadRequestError, NotFoundError } from "@utils/errors.js";
 import logger from "@utils/logger.js";
 
 /**
@@ -143,4 +149,113 @@ export const sendDueReviewInvites = async (now: Date = new Date()): Promise<void
     sent,
     remainingCap: remaining,
   });
+};
+
+// ── Public guest API (spec 056 §6) ──────────────────────────────────────────────────────────
+
+/** Wrong, expired and cancelled tokens all get this one answer (no enumeration). */
+const INVALID_LINK = "This review link is no longer valid";
+
+const loadValidInvite = async (token: string, now: Date = new Date()) => {
+  const invite = await prisma.reviewInvite.findUnique({
+    where: { tokenHash: hashInviteToken(token) },
+    include: {
+      order: {
+        select: {
+          id: true,
+          userId: true,
+          status: true,
+          user: { select: { fullName: true } },
+          items: { select: { productId: true, productName: true, variantName: true } },
+        },
+      },
+    },
+  });
+
+  if (
+    !invite ||
+    !invite.sentAt ||
+    !invite.expiresAt ||
+    invite.expiresAt <= now ||
+    invite.cancelledAt ||
+    invite.order.status !== "DELIVERED"
+  ) {
+    throw new NotFoundError(INVALID_LINK);
+  }
+  return invite;
+};
+
+const suggestedName = (fullName: string | null | undefined, email: string): string => {
+  const parts = (fullName ?? "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return `${parts[0]} ${parts[1]![0]!.toUpperCase()}.`;
+  return parts[0] || email.split("@")[0] || "Customer";
+};
+
+/** A signed-out lookup: first name, expiry and only this order's active products. */
+export const lookupReviewInvite = async (data: ReviewInviteLookupData, now: Date = new Date()) => {
+  const invite = await loadValidInvite(data.token, now);
+  const reviewed = await prisma.review.findMany({
+    where: { inviteId: invite.id },
+    select: { productId: true },
+  });
+  const reviewedIds = new Set(reviewed.map((row) => row.productId));
+
+  const productIds = [...new Set(invite.order.items.map((item) => item.productId))];
+  const products = await prisma.product.findMany({
+    where: { id: { in: productIds }, isActive: true },
+    select: {
+      id: true,
+      name: true,
+      images: { take: 1, orderBy: { displayOrder: "asc" }, select: { url: true } },
+    },
+  });
+
+  return {
+    firstName: suggestedName(invite.order.user?.fullName, invite.email),
+    suggestedDisplayName: suggestedName(invite.order.user?.fullName, invite.email),
+    expiresAt: invite.expiresAt,
+    products: products.map((product) => ({
+      id: product.id,
+      name: product.name,
+      image: product.images[0]?.url ?? null,
+      option: invite.order.items.find((item) => item.productId === product.id)?.variantName ?? null,
+      reviewed: reviewedIds.has(product.id),
+    })),
+  };
+};
+
+/** One review per invited product. All new reviews are PENDING and marked verified. */
+export const submitInviteReview = async (data: ReviewInviteSubmitData, now: Date = new Date()) => {
+  const invite = await loadValidInvite(data.token, now);
+
+  const item = invite.order.items.find((row) => row.productId === data.productId);
+  if (!item) throw new BadRequestError("This product is not part of the order");
+  const product = await prisma.product.findUnique({
+    where: { id: data.productId },
+    select: { isActive: true },
+  });
+  if (!product?.isActive) throw new BadRequestError("This product is no longer available");
+
+  const reviewedIds = await prisma.review.findMany({
+    where: { inviteId: invite.id },
+    select: { productId: true },
+  });
+  if (reviewedIds.some((row) => row.productId === data.productId)) {
+    throw new BadRequestError("You have already reviewed this product");
+  }
+
+  return createReview(
+    invite.order.userId ?? null,
+    {
+      productId: data.productId,
+      rating: data.rating,
+      ...(data.title !== undefined ? { title: data.title } : {}),
+      ...(data.comment !== undefined ? { comment: data.comment } : {}),
+    },
+    {
+      inviteId: invite.id,
+      orderId: invite.orderId,
+      guestName: data.displayName,
+    },
+  );
 };

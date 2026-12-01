@@ -108,6 +108,9 @@ const ACCESS = new Map<string, Level>([
     "POST /payment/receipts",
     "POST /payments/xpay/intent",
     "POST /inquiries",
+    // Spec 056 §6 — public review-invite endpoints (token in the request body).
+    "POST /review-invites/lookup",
+    "POST /review-invites/reviews",
   ),
   ...routes(
     "signed-in",

@@ -1515,6 +1515,24 @@ All features are documented in the `specs/` directory:
   email now shows courier name + a validated `https://` link. All values in both templates are escaped.
 - The additive migration was applied to local `ibd_test`; the full suite (88 suites / 1548 tests) passes there. Staging/production rollout needs the owner's go-ahead.
 
+### Review links and approval (spec 056, backend done 2026-12-02)
+
+`specs/056-review-links.md` · API: `specs/056-review-links-API.md` · tests: `specs/056-review-links-TEST-CASES.md`
+
+- `Review` now has moderation states (PENDING/APPROVED/REJECTED) and can belong to an invited guest instead of an
+  account. **Every** new review starts PENDING; only APPROVED reviews are public and count towards a product's
+  rating. Signed-in reviews without an invite require a delivered purchase.
+- `reviewInvites` feature switch is off by default (wait 1–30 days, default 3). On the first admin delivery, with
+  the switch on and an email present, one `ReviewInvite` is scheduled. A daily 10:00 Asia/Karachi job sends due
+  invites in batches with atomic claims, up to 3 retries, a 14-day stop and a 20/day cap; tokens are 32 random
+  bytes encoded base64url with only their SHA-256 hash stored, and expire after 7 days.
+- Public `POST /review-invites/lookup` and `/reviews` accept the token in the body (guest CSRF + 10/15 min limiter)
+  and return one generic error for bad/expired/cancelled links. `GET /admin/reviews` and
+  `PUT /admin/reviews/:id/status` give admins a moderation queue; the legacy approve route maps `false` to PENDING.
+- Additive migrations `20261202000000_review_links` and `20261202010000_review_invite_email_type` were applied to
+  local `ibd_test`; the full suite (92 suites / 1575 tests) passes there. Staging/production rollout needs the
+  owner's go-ahead. **Rollback note:** hide guest reviews before rolling back past the first one.
+
 ---
 
 ## Performance & Optimization

@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import * as reviewService from "@services/review.service.js";
+import { lookupReviewInvite, submitInviteReview } from "@services/review-invite.service.js";
 import { sendSuccess, sendCreated } from "@utils/response.js";
 import { getStringParam } from "@utils/request.js";
 import {
@@ -9,11 +10,44 @@ import {
   type ApproveReviewData,
   type ReviewQueryData,
   type ReviewStatusData,
+  type ReviewInviteLookupData,
+  type ReviewInviteSubmitData,
 } from "@validators/review.validator.js";
 
 // ============================================
 // REVIEW CONTROLLERS
 // ============================================
+
+/**
+ * Spec 056 §6 — signed-out lookup. The token is read only from the validated body,
+ * never from a URL or a log field.
+ */
+export const lookupInvite = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const result = await lookupReviewInvite(req.body as ReviewInviteLookupData);
+    sendSuccess(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** Spec 056 §6 — submit one invited review; it stays PENDING until an admin approves it. */
+export const submitReview = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const review = await submitInviteReview(req.body as ReviewInviteSubmitData);
+    sendCreated(res, review, "Review submitted");
+  } catch (error) {
+    next(error);
+  }
+};
 
 /**
  * Create a review for a product

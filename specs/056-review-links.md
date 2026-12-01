@@ -1,7 +1,7 @@
 # 056 — Review links after delivery, and review approval
 
 Storefront side: `ibd-frontend/specs/053-review-links.md` · Progress: [056-Progress.md](./056-Progress.md)
-Status: **backend in progress (2026-12-02)** (written 2026-11-28)
+Status: **backend implemented 2026-12-02 (rollout pending)** (written 2026-11-28)
 
 ## 0. Start here (new session)
 **Build order:** security (053/050) → manual orders (054/051) → courier (055/052) → review links (056/053) → timed discounts (057/054) → lint cleanup (058/055). This is **step 4 of 6**. Run one spec at a time: several touch the same order code.

@@ -116,7 +116,7 @@ Iqbal Book Depot is an e-commerce platform specializing in stationery items and 
 #### 3.2.4 Product Reviews & Ratings
 - **FR-PROD-020:** Authenticated users can rate products (1-5 stars)
 - **FR-PROD-021:** Authenticated users can write text reviews with optional title
-- **FR-PROD-022:** Users can only review products they have purchased (verified purchase badge)
+- **FR-PROD-022:** Users can only review products they have purchased (verified purchase badge); spec 056 extends this to invited guests and makes every new review pending admin approval
 - **FR-PROD-023:** Users can update their own reviews
 - **FR-PROD-024:** Users can delete their own reviews
 - **FR-PROD-025:** Users can view all their reviews across products
