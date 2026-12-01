@@ -913,6 +913,8 @@ enum EmailType {
   PAYMENT_EXPIRED
   /// Spec 045 — a customer submitted a bulk-order / school-list inquiry; sent to the shop owner.
   INQUIRY_NOTIFICATION
+  /// Spec 056 §5 — private review link after delivery, one per order.
+  REVIEW_INVITE
 }
 
 enum EmailStatus {

@@ -2313,6 +2313,69 @@ export const sendOrderShippedEmail = async (
 };
 
 /**
+ * Spec 056 §5 — one private review link per delivered order. Customer-facing copy deliberately says
+ * nothing about moderation: reviews are checked internally before they appear publicly.
+ * The token is in the URL so it never enters a request body/log; sendEmail still escapes all values.
+ */
+export const sendReviewInviteEmail = async (args: {
+  to: string;
+  firstName: string;
+  products: string[];
+  token: string;
+  expiresAt: Date;
+}): Promise<void> => {
+  const link = `${FRONTEND_URL}/review/${encodeURIComponent(args.token)}`;
+  const expires = escapeHtml(
+    args.expiresAt.toLocaleDateString("en-GB", {
+      timeZone: "Asia/Karachi",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    }),
+  );
+  const productLines = args.products
+    .slice(0, 10)
+    .map((name) => `<li>${escapeHtml(name)}</li>`)
+    .join("");
+
+  const html = `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>Tell us about your order</title>
+    </head>
+    <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
+      <center>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto;">
+          <tr>
+            <td style="padding: 16px;" align="center">
+              <h1 style="color: #1a3a5c; font-size: 22px; margin: 0;">Iqbal Book Depot</h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
+              <h2 style="margin-top: 0; font-size: 19px; color: #1a3a5c;">How was your order?</h2>
+              <p>Hi ${escapeHtml(args.firstName)},</p>
+              <p>Thanks for shopping with us. If you have a moment, tell us what you thought of:</p>
+              <ul>${productLines}</ul>
+              <p>This private link is just for your order and stops working on <strong>${expires}</strong>.</p>
+              ${buttonHtml(escapeHtml(link), "Write a review", "#1a3a5c")}
+              <p>If you have already written a review, no action is needed.</p>
+              ${footerHtml()}
+            </td>
+          </tr>
+        </table>
+      </center>
+    </body>
+    </html>
+  `;
+
+  await sendEmail(args.to, "Tell us about your order", html, "REVIEW_INVITE");
+};
+
+/**
  * 5. Abandoned cart recovery — sent 6h after a draft order is left behind.
  * Marketing-type email: includes unsubscribe headers.
  */

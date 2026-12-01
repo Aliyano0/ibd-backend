@@ -48,6 +48,10 @@ const readNumber = (values: Map<string, string>, def: FeatureDefinition): number
 export const getGiftWrapFee = async (): Promise<number> =>
   readNumber(await loadValues(), FEATURES.giftWrap) ?? 200;
 
+/** Spec 056 §4 — days between delivery and the review email (1–30, default 3). */
+export const getReviewInviteWaitDays = async (): Promise<number> =>
+  readNumber(await loadValues(), FEATURES.reviewInvites) ?? 3;
+
 /** Public view: only what the storefront needs to decide what to show. */
 export const getPublicStoreSettings = async () => {
   const values = await loadValues();

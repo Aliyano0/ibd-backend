@@ -45,7 +45,7 @@ describe("feature switches", () => {
     expect(await svc.isFeatureEnabled("giftWrap")).toBe(false);
     expect(await svc.getGiftWrapFee()).toBe(200);
     expect(await svc.getPublicStoreSettings()).toEqual({
-      features: { giftWrap: false },
+      features: { giftWrap: false, reviewInvites: false },
       giftWrapFee: 200,
     });
   });
@@ -102,6 +102,13 @@ describe("feature switches", () => {
       enabled: false,
       setting: { value: 200, unit: "Rs.", min: 0, max: 5000 },
     });
+
+    const review = (await svc.listFeaturesForAdmin()).find((item) => item.id === "reviewInvites");
+    expect(review).toMatchObject({
+      enabled: false,
+      setting: { value: 3, unit: "days", min: 1, max: 30 },
+    });
+    expect(await svc.getReviewInviteWaitDays()).toBe(3);
   });
 });
 

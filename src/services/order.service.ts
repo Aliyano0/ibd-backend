@@ -3,6 +3,7 @@ import { restockOrderItems } from "@services/order-stock.service.js";
 import { BadRequestError, NotFoundError, ForbiddenError, ConflictError } from "@utils/errors.js";
 import type { OrderStatus, Prisma, Shipment } from "@prisma/client";
 import { saveShipment, toPublicShipment } from "@services/courier/courier.service.js";
+import { scheduleReviewInvite } from "@services/review-invite.service.js";
 import type { PublicShipment } from "@services/courier/courier.types.js";
 import type {
   CreateOrderData,
@@ -1320,6 +1321,10 @@ export const updateOrderStatus = async (
         `[OrderDelivered] No customer email for order ${updatedOrder.orderNumber} — delivery email skipped`,
       );
     }
+
+    // Spec 056 §5 — schedule the review invite on the first DELIVERED transition only.
+    // The service checks the feature switch and skips orders with no email.
+    await scheduleReviewInvite(orderId, updatedOrder.deliveredAt ?? new Date());
   }
 
   // Spec 055 §6 — first SHIPPED with a number (or a number added while shipped).

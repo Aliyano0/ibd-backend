@@ -51,6 +51,8 @@ export const KNOWN_JOBS = [
   "xpay.sweep-abandoned",
   "xpay.reconcile-report",
   "ops-digest",
+  // Spec 056 §5 — daily review-invite send.
+  "review-invites",
 ] as const;
 
 export type JobName = (typeof KNOWN_JOBS)[number];
