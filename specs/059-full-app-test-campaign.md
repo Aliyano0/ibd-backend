@@ -1,6 +1,6 @@
 # 059 — Full-app test campaign (2026-12-03)
 
-**Status:** run complete, 7 defects fixed (2 backend, 5 storefront). Owner decisions (2026-12-03): D-01, D-02, D-04 and D-05 to D-08 fixed (§5.1); **D-03 on hold**.
+**Status:** run complete, 7 defects fixed (2 backend, 5 storefront). Owner decisions (2026-12-03): D-01, D-02, D-04 and D-05 to D-08 fixed (§5.1); **D-03 open**, policy recommended in §5.2.
 **Storefront half:** `ibd-frontend/specs/056-full-app-test-campaign.md` (browser journeys, Core Web Vitals, storefront fixes).
 **Test cases:** [059-full-app-test-campaign-TEST-CASES.md](./059-full-app-test-campaign-TEST-CASES.md) · **Progress:** [059-Progress.md](./059-Progress.md)
 
@@ -111,7 +111,37 @@ and 5; **hold 3**. Real hosts carry production only (no staging), so everything 
 | D-06 | `/cart` empty state as tall as its loading skeleton (`min-h-screen`), so the footer no longer jumps into view | Phone CLS 0.168 → no shift ≥ 0.01 |
 | D-07 | Storefront types match the API: `User.emailVerified`, `Product.variants/specifications` optional, `ProductImage.productId` and `ProductCategory.productId/createdAt` optional, slim `CategoryRef` and `OrderItemProduct`, nullable `Order` fields (`userId`, `user`, `payment`, `notes`, `trackingNumber`, `cancelReason`, `cancelledAt`, `deliveredAt`, `estimatedDelivery`), `OrderItem.price` optional, `OrderAddress.addressLine2/postalCode` nullable; 3 call sites guarded | Contract check: **0 mismatches** across the 39 real answers (was 11 + hidden layers) |
 | D-08 | `ibd_local`: 46 test products and 378 test categories from old suites deleted in one transaction (no orders, carts, reviews or kits referenced them; backup taken first). 43 products, 49 categories, 2 kits remain | SQL counts |
-| D-03 | **On hold** (owner): account discovery through register 409, resend-verification and the reset cap is unchanged | — |
+| D-03 | **Open** (owner, 2026-12-03) | Not changed. Almost all customers now use guest checkout, so accounts, and which emails have one, matter little today. Recommended policy and work are in §5.2 for when accounts matter again | — |
+
+### 5.2 D-03 open item: account-discovery policy (recommended, not built)
+
+**State today.** Which emails have accounts can be learned from three routes: `POST /auth/register` answers
+`409 User with this email already exists`; `POST /auth/resend-verification` answers `404 User not found` for an unknown
+email and `400 Email is already verified` for a verified one; `POST /auth/forgot-password` answers the generic `200`
+except once a real account hits its daily cap, when it answers `400 Too many password reset requests`. Login is already
+generic ("Invalid email or password").
+
+**Why it stays open.** Almost all customers now check out as guests (owner, 2026-12-03), so few accounts exist and the
+leak is of little value. Revisit if accounts become common again (loyalty, saved addresses, school or business
+customers whose list should stay private).
+
+**Recommended policy when it is picked up:** sign-up may say an email is registered; every other email-only route
+gives one answer.
+
+| Route | Change |
+|---|---|
+| `POST /auth/register` | Keep `409` (helps a returning customer to sign in instead). It is already slow to abuse: 3 attempts per IP per hour, failures counted (`registerRateLimiter`) |
+| `POST /auth/resend-verification` | Always `200` "If that email needs verifying, we've sent a new link."; send only for an existing, unverified account under its hourly cap. Storefront: same wording on the resend screen |
+| `POST /auth/forgot-password` (and `/request-password-reset`) | When the daily cap is reached, answer the usual `200` and skip the email silently |
+| Login | No change |
+| Logging | One log line with the hashed IP for each refused or capped request, so a probing run is visible |
+
+Stricter option, only if the customer list itself must stay private: sign-up also answers "check your email" and the
+existing owner receives a "Someone tried to sign up with your email" message (needs a new email template).
+
+**Check before relying on any per-IP limit in production:** request signing is still in `log` mode there. Confirm the
+storefront's calls carry each visitor's own IP (`X-Internal-Client-IP`); if not, every customer shares one counter (for
+sign-up, 3 per hour for everyone).
 
 ## 6. Not covered
 

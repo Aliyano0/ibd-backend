@@ -39,7 +39,7 @@ Run 2026-12-03 against the local stack in spec §2 (signing `enforce`). Browser 
 | SE-12 | Malformed JSON and broken `%`-encoding → 400 without parser text | 🔧 F-04 |
 | SE-13 | Helmet headers, HSTS, no `x-powered-by`; `/metrics` without bearer → 401 | ✅ |
 | SE-14 | Production mode: generic 500 message with reference, no stack | ✅ |
-| SE-15 | Forgot password: same body for known and unknown email | ✅ body · ⏸ D-03 on hold (cap answers 400 only for real accounts) |
+| SE-15 | Forgot password: same body for known and unknown email | ✅ body · ⬜ D-03 open (cap answers 400 only for real accounts; spec §5.2) |
 | SE-16 | Sign-up name filter accepts real names (Urdu, "Fatima-Tuz-Zahra", "Ali McDonald") and still refuses `mKyQccotXbofaweNh`, `asdfgh`, "User 123", links | 🔧 D-01 |
 | SE-17 | Google sign-in: start sets an HttpOnly nonce cookie matching `state`; callback without it or with another browser's → `/login?error=oauth_state`; off-site `returnTo` → `/` | 🔧 D-04 |
 
