@@ -44,6 +44,22 @@ export const FEATURES = {
       max: 5000,
     },
   },
+  reviewInvites: {
+    id: "reviewInvites",
+    key: "feature.review_invites",
+    label: "Review invites",
+    description:
+      "Email a private review link three days after an order is delivered. Reviews are checked before they appear. Orders delivered while this is off get no invite.",
+    defaultEnabled: false,
+    setting: {
+      key: "review_invites.wait_days",
+      label: "Days after delivery before the review email",
+      unit: "days",
+      defaultValue: 3,
+      min: 1,
+      max: 30,
+    },
+  },
 } as const satisfies Record<string, FeatureDefinition>;
 
 export type FeatureId = keyof typeof FEATURES;

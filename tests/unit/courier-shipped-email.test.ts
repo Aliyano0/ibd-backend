@@ -67,6 +67,7 @@ jest.unstable_mockModule("@config/cloudinary.js", () => ({ cloudinary: {} }));
 jest.unstable_mockModule("@utils/logger.js", () => ({ default: log }));
 jest.unstable_mockModule("@services/email.service.js", () => ({
   sendOrderShippedEmail: (...args: unknown[]) => sendShipped(...args),
+  sendReviewInviteEmail: jest.fn(),
   sendOrderReceiptEmail: jest.fn(),
   sendAdminOrderNotification: jest.fn(),
   sendOrderDeliveredEmail: jest.fn(),

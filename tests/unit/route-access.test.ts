@@ -108,6 +108,9 @@ const ACCESS = new Map<string, Level>([
     "POST /payment/receipts",
     "POST /payments/xpay/intent",
     "POST /inquiries",
+    // Spec 056 §6 — public review-invite endpoints (token in the request body).
+    "POST /review-invites/lookup",
+    "POST /review-invites/reviews",
   ),
   ...routes(
     "signed-in",
@@ -225,6 +228,9 @@ const ACCESS = new Map<string, Level>([
     "PUT /admin/promo-codes/:id",
     "DELETE /admin/promo-codes/:id",
     "PUT /admin/reviews/:reviewId/approve",
+    // Spec 056 — review moderation queue and status change (admin only).
+    "GET /admin/reviews",
+    "PUT /admin/reviews/:reviewId/status",
   ),
 ]);
 

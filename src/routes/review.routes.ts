@@ -2,11 +2,17 @@ import { Router } from "express";
 import * as reviewController from "@controllers/review.controller.js";
 import { authenticate, requireAdmin } from "@middleware/auth.middleware.js";
 import { validateBody, validateQuery } from "@middleware/validate.middleware.js";
+import { optionalCsrfProtection } from "@middleware/csrf.middleware.js";
+import { reviewInviteLimiter } from "@middleware/rateLimiter.js";
 import {
   createReviewSchema,
   updateReviewSchema,
   approveReviewSchema,
   reviewQuerySchema,
+  adminReviewQuerySchema,
+  reviewStatusSchema,
+  reviewInviteLookupSchema,
+  reviewInviteSubmitSchema,
 } from "@validators/review.validator.js";
 
 const router = Router();
@@ -14,6 +20,24 @@ const router = Router();
 // ============================================
 // REVIEW ROUTES
 // ============================================
+
+// Spec 056 §6 — public invite endpoints. The token lives in the body; CSRF protects
+// guests like other writes, and a per-IP limiter caps both lookups and submissions.
+router.post(
+  "/review-invites/lookup",
+  reviewInviteLimiter,
+  optionalCsrfProtection,
+  validateBody(reviewInviteLookupSchema),
+  reviewController.lookupInvite,
+);
+
+router.post(
+  "/review-invites/reviews",
+  reviewInviteLimiter,
+  optionalCsrfProtection,
+  validateBody(reviewInviteSubmitSchema),
+  reviewController.submitReview,
+);
 
 // User routes (authenticated)
 router.post(
@@ -49,6 +73,23 @@ router.get(
 );
 
 // Admin routes
+// Spec 056 §7 — moderation list and status change, admin only.
+router.get(
+  "/admin/reviews",
+  authenticate,
+  requireAdmin,
+  validateQuery(adminReviewQuerySchema),
+  reviewController.listReviewsForModeration,
+);
+
+router.put(
+  "/admin/reviews/:reviewId/status",
+  authenticate,
+  requireAdmin,
+  validateBody(reviewStatusSchema),
+  reviewController.setReviewStatus,
+);
+
 router.put(
   "/admin/reviews/:reviewId/approve",
   authenticate,

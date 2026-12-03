@@ -51,6 +51,7 @@ export const getDashboardOverview = async (days: TrendDays = 7, now: Date = new 
     top,
     registeredAccounts,
     guestOrders30d,
+    pendingReviews,
   ] = await Promise.all([
     // Bank transfers waiting for the receipt to be checked
     prisma.order.count({ where: { status: "PENDING", paymentMethod: "BANK_TRANSFER" } }),
@@ -113,6 +114,8 @@ export const getDashboardOverview = async (days: TrendDays = 7, now: Date = new 
     }),
     prisma.user.count({ where: { role: "USER" } }),
     prisma.order.count({ where: { userId: null, createdAt: { gte: monthAgo } } }),
+    // Spec 056 §7 — reviews waiting for moderation.
+    prisma.review.count({ where: { status: "PENDING" } }),
   ]);
 
   const byDay = new Map(
@@ -143,6 +146,7 @@ export const getDashboardOverview = async (days: TrendDays = 7, now: Date = new 
       giftWrapsToDo: new Set(toWrapRows.map((r) => r.orderId)).size,
       lowStock: lowStock.filter((p) => p.stockQuantity > 0).length,
       outOfStock: lowStock.filter((p) => p.stockQuantity <= 0).length,
+      reviewsPending: pendingReviews,
     },
     today: {
       orders: todayAgg._count,

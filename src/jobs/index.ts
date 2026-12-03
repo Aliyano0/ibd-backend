@@ -12,6 +12,7 @@ import {
 } from "./xpay-reconciliation.job.js";
 import { sendXPayReconciliationReport } from "./xpay-reconcile-report.job.js";
 import { sendOpsDigest } from "./ops-digest.job.js";
+import { sendDueReviewInvites } from "@services/review-invite.service.js";
 
 /**
  * Scheduled jobs (Spec 023)
@@ -64,6 +65,21 @@ export const initializeJobs = (): void => {
   cron.schedule("0 2 * * *", () => {
     runDetached("job.cleanup", withJobMetrics("cleanup", cleanupJob));
   });
+
+  // Review invites (spec 056 §5) — daily at 10:00 Pakistan time. The job itself no-ops while the
+  // feature switch is off; missed days are caught up by the next run's due query.
+  cron.schedule(
+    "0 10 * * *",
+    () => {
+      runDetached(
+        "job.review-invites",
+        withJobMetrics("review-invites", async () => {
+          await sendDueReviewInvites();
+        }),
+      );
+    },
+    { timezone: "Asia/Karachi" },
+  );
 
   // ── XPay reconciliation (Spec 041 §8.3) ───────────────────────────────
   //

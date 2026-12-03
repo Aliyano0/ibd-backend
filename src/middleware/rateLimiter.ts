@@ -109,6 +109,23 @@ export const inquiryDailyLimiter = rateLimit({
 });
 
 /**
+ * Spec 056 §6 — public review-invite lookup and submission: 10 per 15 minutes per IP.
+ * The token stays in the request body; only the IP is used as the bucket key.
+ */
+export const reviewInviteLimiter = rateLimit({
+  windowMs: FIFTEEN_MINUTES,
+  max: 10,
+  keyGenerator: (req) => visitorIp(req),
+  validate: { keyGeneratorIpFallback: false },
+  message: rateLimitBody(
+    "Too many review requests. Please try again in 15 minutes.",
+    FIFTEEN_MINUTES,
+  ),
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+/**
  * Rate limiter for guest order creation
  * Prevents spam and abuse
  */
