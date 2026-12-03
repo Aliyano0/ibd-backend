@@ -8,10 +8,26 @@ interface CacheItem<T> {
   expiry: number;
 }
 
-class SimpleCache {
+/**
+ * Spec 059: the most entries kept at once. Keys include the visitor's query string (search, price range, page,
+ * limit), so without a cap every distinct query stayed in memory for its whole TTL: the load test grew the API by
+ * ~760 MB from 2,500 anonymous requests in 30 s. When full, the oldest entry is dropped (same rule as public-cache).
+ */
+export const MAX_CACHE_ENTRIES = 500;
+
+export class SimpleCache {
   private cache = new Map<string, CacheItem<any>>();
 
+  constructor(private readonly maxEntries: number = MAX_CACHE_ENTRIES) {}
+
   set<T>(key: string, data: T, ttlSeconds: number = 300): void {
+    // Re-inserting moves the key to the newest position, so a busy key is not the one evicted.
+    this.cache.delete(key);
+    while (this.cache.size >= this.maxEntries) {
+      const oldest = this.cache.keys().next().value;
+      if (oldest === undefined) break;
+      this.cache.delete(oldest);
+    }
     this.cache.set(key, {
       data,
       expiry: Date.now() + ttlSeconds * 1000,
@@ -84,6 +100,9 @@ class SimpleCache {
 
 // Singleton instance
 export const cache = new SimpleCache();
+
+/** For tests: a separate cache with a small cap. */
+export const createCache = (maxEntries?: number): SimpleCache => new SimpleCache(maxEntries);
 
 // Auto-cleanup every 5 minutes. `unref`: housekeeping must never be what keeps the process alive (the HTTP server
 // does that), or a test run that imports this module never exits.

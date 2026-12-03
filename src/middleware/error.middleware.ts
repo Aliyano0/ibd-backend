@@ -79,6 +79,19 @@ export const errorHandler = (
     return;
   }
 
+  // Spec 059: a body that is not valid JSON, or a URL with broken %-encoding (`/products/%E0%A4%A`), is the
+  // caller's mistake as well. Both fell through as a 500, so junk traffic counted as server errors on the
+  // 5xx alerts and leaked the parser's message in development.
+  if (parseError.type === "entity.parse.failed" || err instanceof URIError) {
+    sendError(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      "The request could not be read",
+      ERROR_CODES.INVALID_INPUT,
+    );
+    return;
+  }
+
   // Handle known ApiError
   if (err instanceof ApiError) {
     sendError(res, err.statusCode, err.message, err.code, err.details);
