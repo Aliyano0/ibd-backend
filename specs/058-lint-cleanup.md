@@ -52,3 +52,20 @@ Payment code needs its tests to pass unchanged; add a test first where a touched
 
 ## Finish
 Count 0, limit 0. Then **propose** (do not apply without the owner) turning these rules into errors.
+
+## Decisions and findings (2026-12-03, owner)
+- Branch `chore/lint-cleanup` cut from `main` (all earlier specs merged locally). Recount: **288 warnings, 0 errors**.
+- `upload.service.ts` AI functions (caption, quality, moderation, tags) only return null: **remove them**, their comments
+  and the unused `CloudinaryAIVision*` types. Keep today's results when analysis is enabled: `altText: "Product image"`,
+  `moderationPassed: true`; the image-upload responses must not change.
+- Commit each verified batch locally; no co-author lines; no push or merge.
+- Turning the rules into errors is still only proposed at the end.
+
+### Bug found, to fix on its own (not in this cleanup)
+Product and variant image uploads ignore the typed alt text: the analysis default `"Product image"` always wins over
+`req.body.altText` (`product.controller.ts`, both upload handlers).
+
+### Notes for phase 1
+`validateBody` replaces `req.body` with the parsed result, so controllers can use the types the validators already
+export (`CreateOrderData`, `UpdateOrderStatusData`, ...). The Brevo webhook body has no schema: check it at run time
+without rejecting anything accepted today.

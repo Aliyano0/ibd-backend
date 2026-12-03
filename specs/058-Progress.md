@@ -9,3 +9,5 @@ Spec: [058-lint-cleanup.md](./058-lint-cleanup.md)
 | 2. Sign-in and users | App code | ⬜ not started | | |
 | 3. Remaining app code | App code | ⬜ not started | | |
 | 4. Tests | `no-explicit-any` | ⬜ not started | | |
+
+2026-12-03: branch `chore/lint-cleanup` cut from `main`; recount 288 warnings; owner decisions recorded in the spec. No code changed yet; phase 1 is next.
