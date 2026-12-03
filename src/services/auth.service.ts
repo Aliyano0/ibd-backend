@@ -37,7 +37,7 @@ interface RegisterData {
   email: string;
   password: string;
   fullName: string;
-  phoneNumber?: string;
+  phoneNumber?: string | undefined;
 }
 
 interface LoginData {

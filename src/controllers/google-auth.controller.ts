@@ -22,11 +22,7 @@ const oauthStateCookieOptions = (maxAge = 10 * 60 * 1000) => ({
  * Initiates Google OAuth flow
  * Query params: returnTo (optional) - URL to redirect after successful login
  */
-export const initiateGoogleLogin = async (
-  req: Request,
-  res: Response,
-  next: NextFunction,
-): Promise<void> => {
+export const initiateGoogleLogin = (req: Request, res: Response, next: NextFunction): void => {
   try {
     // Spec 059 (D-04): a fresh nonce in an HttpOnly cookie and in `state`; the callback checks they match.
     const nonce = googleAuthService.newOAuthNonce();

@@ -1,5 +1,10 @@
 import { prisma } from "@config/database.js";
 import { NotFoundError, BadRequestError, ForbiddenError } from "@utils/errors.js";
+import type {
+  CreateAddressInput,
+  UpdateAddressInput,
+  UpdateProfileInput,
+} from "@validators/user.validator.js";
 import type { Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { revokeUserTokens } from "@services/token-revocation.service.js";
@@ -43,13 +48,7 @@ export const getUserProfile = async (userId: string) => {
 /**
  * Update user profile
  */
-export const updateUserProfile = async (
-  userId: string,
-  data: {
-    fullName?: string;
-    phoneNumber?: string;
-  },
-) => {
+export const updateUserProfile = async (userId: string, data: UpdateProfileInput) => {
   const user = await prisma.user.findUnique({
     where: { id: userId },
   });
@@ -182,20 +181,7 @@ export const getAddressById = async (addressId: string, userId: string) => {
 /**
  * Create new address
  */
-export const createAddress = async (
-  userId: string,
-  data: {
-    fullName: string;
-    phoneNumber: string;
-    addressLine1: string;
-    addressLine2?: string;
-    city: string;
-    state: string;
-    postalCode: string;
-    country: string;
-    isDefault?: boolean;
-  },
-) => {
+export const createAddress = async (userId: string, data: CreateAddressInput) => {
   // If this is set as default, unset other default addresses
   if (data.isDefault) {
     await prisma.address.updateMany({
@@ -235,17 +221,7 @@ export const createAddress = async (
 export const updateAddress = async (
   addressId: string,
   userId: string,
-  data: {
-    fullName?: string;
-    phoneNumber?: string;
-    addressLine1?: string;
-    addressLine2?: string;
-    city?: string;
-    state?: string;
-    postalCode?: string;
-    country?: string;
-    isDefault?: boolean;
-  },
+  data: UpdateAddressInput,
 ) => {
   // Verify address belongs to user
   const existingAddress = await prisma.address.findFirst({

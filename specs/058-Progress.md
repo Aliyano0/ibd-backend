@@ -6,7 +6,7 @@ Spec: [058-lint-cleanup.md](./058-lint-cleanup.md)
 |---|---|---|---|---|
 | 0. Decisions and spec | Owner answers | ✅ done | 2026-11-28 | |
 | 1. Payments, orders, webhooks | App code | ✅ done | 2026-12-03 | 288 → 222, limit 222; see below |
-| 2. Sign-in and users | App code | ⬜ not started | | |
+| 2. Sign-in and users | App code | ✅ done | 2026-12-03 | 222 → 185, limit 185; see below |
 | 3. Remaining app code | App code | ⬜ not started | | |
 | 4. Tests | `no-explicit-any` | ⬜ not started | | |
 
@@ -21,3 +21,12 @@ Spec: [058-lint-cleanup.md](./058-lint-cleanup.md)
 - Checks: format, lint (222), typecheck, build, and 2157/2157 tests on a new local database.
 - Found, not changed: the Brevo webhook checks that `event` and `message-id` exist, not that they are text. Only a
   caller with the webhook secret reaches it. To fix on its own with a test.
+
+### Phase 2 (2026-12-03)
+- Auth and user controllers use types from their validators (auth types added); user and registration services accept
+  those types; CSRF cookies are typed where read.
+- `async` removed from `getCurrentUser`, `initiateGoogleLogin` and `trackRegistration`. Compiled output otherwise
+  unchanged apart from one local variable.
+- Checks: format, lint (185), typecheck, build, 2157/2157 tests on a new local database.
+- Found, not changed: `DELETE /auth/account` has no body schema. A request with no JSON body, or a password that is not
+  text, answers 500 instead of 400. To fix on its own with a test.

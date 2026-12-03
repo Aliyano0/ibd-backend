@@ -79,11 +79,7 @@ function hasSuspiciousEmailPattern(emails: string[]): boolean {
 /**
  * Track registration attempts and detect suspicious patterns
  */
-export async function trackRegistration(
-  req: Request,
-  _res: Response,
-  next: NextFunction,
-): Promise<void> {
+export function trackRegistration(req: Request, _res: Response, next: NextFunction): void {
   try {
     const ip = getClientIp(req);
     // Runs before validation: there may be no body at all (Express 5 leaves it undefined), or the email may not be
