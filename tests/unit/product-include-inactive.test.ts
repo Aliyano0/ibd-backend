@@ -6,11 +6,15 @@
  * for everyone else the parameter is ignored (not rejected — old bookmarked URLs keep working).
  */
 
+import { fakeNext, fakeRequest, fakeResponse } from "../helpers/express-fakes.js";
 import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 
-const getProductsOptimized = jest.fn(async (_query: any) => ({ products: [], pagination: {} }));
+const getProductsOptimized = jest.fn(async (_query: Record<string, unknown>) => ({
+  products: [],
+  pagination: {},
+}));
 jest.unstable_mockModule("@services/product.service.optimized.js", () => ({
-  getProductsOptimized: (q: any) => getProductsOptimized(q),
+  getProductsOptimized: (q: Record<string, unknown>) => getProductsOptimized(q),
   getProductBySlugOptimized: async () => null,
 }));
 // The controller namespace-imports the main product service; nothing in it is used by getProducts.
@@ -19,10 +23,11 @@ jest.unstable_mockModule("@services/product.service.js", () => ({}));
 const { getProducts } = await import("@controllers/product.controller.js");
 
 const run = async (query: Record<string, string>, user?: { role: string }) => {
-  const req: any = { query, user };
-  const res: any = { status: jest.fn(() => res), json: jest.fn(() => res) };
-  const next = jest.fn();
-  await getProducts(req, res, next);
+  const res = { status: jest.fn(), json: jest.fn() };
+  res.status.mockReturnValue(res);
+  res.json.mockReturnValue(res);
+  const next = fakeNext();
+  await getProducts(fakeRequest({ query, user }), fakeResponse(res), next);
   expect(next).not.toHaveBeenCalled();
   return getProductsOptimized.mock.calls.at(-1)![0];
 };
@@ -49,8 +54,9 @@ describe("GET /products includeInactive", () => {
   });
 
   it("does not mutate the request query", async () => {
-    const req: any = { query: { includeInactive: "true" } };
-    await getProducts(req, { status: () => ({ json: () => 0 }), json: () => 0 } as any, jest.fn());
+    const req = { query: { includeInactive: "true" } };
+    const res = fakeResponse({ status: () => ({ json: () => 0 }), json: () => 0 });
+    await getProducts(fakeRequest(req), res, fakeNext());
     expect(req.query.includeInactive).toBe("true");
   });
 });

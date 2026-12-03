@@ -1717,7 +1717,7 @@ Current settings (optimized):
 
 ### CI and the production gate (spec 051)
 
-Every push runs `.github/workflows/ci.yml`: format, lint (capped warnings), typecheck, tests, build, npm audit,
+Every push runs `.github/workflows/ci.yml`: format, lint (no warnings allowed since spec 058), typecheck, tests, build, npm audit,
 gitleaks, Semgrep, a Docker build, and the whole test suite on an empty PostgreSQL after applying the migrations. Dependabot opens weekly update pull requests.
 
 Production is deployed **only** when you start `deploy-production.yml` by hand (Actions → Deploy production → branch

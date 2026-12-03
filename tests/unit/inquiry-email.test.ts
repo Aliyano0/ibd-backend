@@ -18,7 +18,9 @@ const sendMail = jest.fn(async (_options: { to: string; subject: string; html: s
 const emailLogCreate = jest.fn(async (_args: unknown) => ({}));
 
 jest.unstable_mockModule("nodemailer", () => ({
-  default: { createTransport: () => ({ sendMail: (o: any) => sendMail(o) }) },
+  default: {
+    createTransport: () => ({ sendMail: (o: Parameters<typeof sendMail>[0]) => sendMail(o) }),
+  },
 }));
 jest.unstable_mockModule("@config/database.js", () => ({
   prisma: { emailLog: { create: (a: unknown) => emailLogCreate(a) } },

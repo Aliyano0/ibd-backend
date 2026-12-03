@@ -8,7 +8,7 @@ Spec: [058-lint-cleanup.md](./058-lint-cleanup.md)
 | 1. Payments, orders, webhooks | App code | ✅ done | 2026-12-03 | 288 → 222, limit 222; see below |
 | 2. Sign-in and users | App code | ✅ done | 2026-12-03 | 222 → 185, limit 185; see below |
 | 3. Remaining app code | App code | ✅ done | 2026-12-03 | 185 → 103, limit 103; app code at 0 |
-| 4. Tests | `no-explicit-any` | ⬜ not started | | |
+| 4. Tests | `no-explicit-any` | ✅ done | 2026-12-03 | 103 → **0**, limit 0 |
 
 2026-12-03: branch `chore/lint-cleanup` cut from `main`; recount 288 warnings; owner decisions recorded in the spec. No code changed yet; phase 1 is next.
 
@@ -43,3 +43,8 @@ Spec: [058-lint-cleanup.md](./058-lint-cleanup.md)
 - Small code-shape changes with the same behaviour: bulk update builds its data without mutating a copy; logger wraps
   its methods with `Object.assign`.
 - Checks: format, lint (103), typecheck, build, 2159/2159 tests on a new local database.
+
+### Phase 4 (2026-12-03)
+- Real types in 18 test files; `tests/helpers/express-fakes.ts` gives unit tests partial requests, responses and `next`.
+- Checks: format, lint (0), typecheck, build, 2159/2159 tests. API notes and test cases written.
+- **Proposed, not applied (owner decides):** turn the rules in `LEGACY_WARN` (`eslint.config.mjs`) into errors.

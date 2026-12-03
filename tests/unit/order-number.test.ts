@@ -8,6 +8,11 @@ import {
   DISPLAY_NUMBER_LETTERS,
 } from "@utils/order-number.js";
 
+type FindOrder = () => Promise<{ id: string } | null>;
+/** Only the one lookup the generator makes. */
+const fakeDb = (findUnique: unknown) =>
+  ({ order: { findUnique } }) as Parameters<typeof generateUniqueDisplayNumber>[0];
+
 describe("generateDisplayNumber", () => {
   it("has the shape IBD-AB123", () => {
     for (let i = 0; i < 500; i++)
@@ -63,18 +68,18 @@ describe("humanOrderNumber", () => {
 describe("generateUniqueDisplayNumber", () => {
   it("draws again when a code is already taken", async () => {
     const findUnique = jest
-      .fn<any>()
+      .fn<FindOrder>()
       .mockResolvedValueOnce({ id: "x" })
       .mockResolvedValueOnce({ id: "y" })
       .mockResolvedValue(null);
-    const { code, attempts } = await generateUniqueDisplayNumber({ order: { findUnique } } as any);
+    const { code, attempts } = await generateUniqueDisplayNumber(fakeDb(findUnique));
     expect(attempts).toBe(3);
     expect(code).toMatch(/^IBD-/);
   });
 
   it("gives up with an error after too many collisions", async () => {
-    const findUnique = jest.fn<any>().mockResolvedValue({ id: "x" });
-    await expect(generateUniqueDisplayNumber({ order: { findUnique } } as any, 3)).rejects.toThrow(
+    const findUnique = jest.fn<FindOrder>().mockResolvedValue({ id: "x" });
+    await expect(generateUniqueDisplayNumber(fakeDb(findUnique), 3)).rejects.toThrow(
       "unique order number",
     );
   });

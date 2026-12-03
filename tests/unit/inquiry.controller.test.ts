@@ -6,11 +6,13 @@
  * unknown fields — checked here through the real middleware and schema.
  */
 
+import { fakeNext, fakeRequest, fakeResponse } from "../helpers/express-fakes.js";
+import type { CreateInquiryData } from "@validators/inquiry.validator.js";
 import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 
-const createInquiry = jest.fn(async (_input: any, _ip?: string) => ({ id: "inq_1" }));
+const createInquiry = jest.fn(async (_input: CreateInquiryData, _ip?: string) => ({ id: "inq_1" }));
 jest.unstable_mockModule("@services/inquiry.service.js", () => ({
-  createInquiry: (input: any, ip?: string) => createInquiry(input, ip),
+  createInquiry: (input: CreateInquiryData, ip?: string) => createInquiry(input, ip),
 }));
 
 const { createInquiry: controller } = await import("@controllers/inquiry.controller.js");
@@ -18,21 +20,22 @@ const { validateBody } = await import("@middleware/validate.middleware.js");
 const { createInquirySchema } = await import("@validators/inquiry.validator.js");
 
 const makeRes = () => {
-  const res: any = {};
-  res.status = jest.fn(() => res);
-  res.json = jest.fn(() => res);
+  const res = { status: jest.fn(), json: jest.fn() };
+  res.status.mockReturnValue(res);
+  res.json.mockReturnValue(res);
   return res;
 };
 
 /** Run the same two steps Express runs for the route; each step gets its own `next`. */
-const call = async (req: any, res = makeRes()) => {
-  const validateNext = jest.fn();
-  await validateBody(createInquirySchema)(req, res, validateNext as any);
-  const failed = (validateNext.mock.calls[0] as any[]).length > 0;
+const call = async (parts: object, res = makeRes()) => {
+  const req = fakeRequest(parts);
+  const validateNext = fakeNext();
+  await validateBody(createInquirySchema)(req, fakeResponse(res), validateNext);
+  const failed = (validateNext.mock.calls[0]?.length ?? 0) > 0;
   if (failed) return { res, next: validateNext };
 
-  const next = jest.fn();
-  await controller(req, res, next as any);
+  const next = fakeNext();
+  await controller(req, fakeResponse(res), next);
   return { res, next };
 };
 
@@ -40,7 +43,7 @@ describe("inquiry route (middleware + controller)", () => {
   beforeEach(() => createInquiry.mockClear());
 
   it("hands the service the CLEANED values, not the raw body", async () => {
-    const req: any = {
+    const req = {
       ip: "203.0.113.7",
       body: {
         type: "BULK_ORDER",
@@ -68,7 +71,7 @@ describe("inquiry route (middleware + controller)", () => {
       body: { type: "BULK_ORDER", name: "A", phone: "x", message: "y" },
     });
     expect(createInquiry).not.toHaveBeenCalled();
-    expect((next.mock.calls[0] as any[])[0]?.name).toBe("ValidationError");
+    expect((next.mock.calls[0]?.[0] as Error | undefined)?.name).toBe("ValidationError");
   });
 
   it("passes an unexpected service failure to the error handler", async () => {

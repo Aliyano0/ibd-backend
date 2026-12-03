@@ -6,27 +6,29 @@
 
 import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 
+type Query = { where?: unknown };
+
 const db = {
   product: {
-    findUnique: jest.fn<(a: any) => Promise<any>>(),
+    findUnique: jest.fn<(a: Query) => Promise<unknown>>(),
     findMany: jest.fn(async () => []),
     groupBy: jest.fn(async () => []),
   },
   productVariant: {
-    findUnique: jest.fn<(a: any) => Promise<any>>(),
-    findMany: jest.fn<(a: any) => Promise<any>>(async () => []),
+    findUnique: jest.fn<(a: Query) => Promise<unknown>>(),
+    findMany: jest.fn<(a: Query) => Promise<unknown>>(async () => []),
   },
   productImage: { findMany: jest.fn(async () => []) },
   productSpecification: { findMany: jest.fn(async () => []) },
   category: {
-    findUnique: jest.fn<(a: any) => Promise<any>>(),
-    findMany: jest.fn<(a: any) => Promise<any>>(async () => []),
+    findUnique: jest.fn<(a: Query) => Promise<unknown>>(),
+    findMany: jest.fn<(a: Query) => Promise<unknown>>(async () => []),
     count: jest.fn(async () => 0),
   },
 };
 // Anything else the service touches (best-seller badges etc.) returns an empty result.
-const prisma: any = new Proxy(db, {
-  get: (t: any, k: string) => t[k] ?? new Proxy({}, { get: () => async () => [] }),
+const prisma = new Proxy<Record<string, object>>(db, {
+  get: (t, k: string) => t[k] ?? new Proxy({}, { get: () => async () => [] }),
 });
 jest.unstable_mockModule("@config/database.js", () => ({ prisma }));
 
@@ -43,7 +45,7 @@ const product = (isActive: boolean) => ({
   _count: { reviews: 0 },
   badges: [],
 });
-const category = (isActive: boolean, children: any[] = []) => ({
+const category = (isActive: boolean, children: unknown[] = []) => ({
   id: "c1",
   isActive,
   name: "C",
@@ -54,7 +56,7 @@ const category = (isActive: boolean, children: any[] = []) => ({
 });
 
 beforeEach(() => {
-  Object.values(db).forEach((m: any) => Object.values(m).forEach((f: any) => f.mockClear?.()));
+  Object.values(db).forEach((model) => Object.values(model).forEach((fn) => fn.mockClear()));
 });
 
 describe("products", () => {
@@ -124,14 +126,14 @@ describe("variants", () => {
 
 describe("categories", () => {
   it("a visitor can never list inactive categories, whatever isActive says", async () => {
-    await svc.getCategories({ page: "1", limit: "10", isActive: "false" } as any);
+    await svc.getCategories({ page: "1", limit: "10", isActive: "false" });
     expect(db.category.findMany.mock.calls[0][0].where).toEqual({ isActive: true });
   });
 
   it("an admin may filter by isActive or list everything", async () => {
-    await svc.getCategories({ page: "1", limit: "10", isActive: "false" } as any, true);
+    await svc.getCategories({ page: "1", limit: "10", isActive: "false" }, true);
     expect(db.category.findMany.mock.calls[0][0].where).toEqual({ isActive: false });
-    await svc.getCategories({ page: "1", limit: "10" } as any, true);
+    await svc.getCategories({ page: "1", limit: "10" }, true);
     expect(db.category.findMany.mock.calls[1][0].where).toEqual({});
   });
 

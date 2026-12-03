@@ -4,6 +4,7 @@
  * caller's id and created the address in that other account (reproduced against the real endpoint).
  */
 
+import type { CreateAddressInput } from "@validators/user.validator.js";
 import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 
 const create = jest.fn(async (args: { data: Record<string, unknown> }) => ({
@@ -13,7 +14,12 @@ const create = jest.fn(async (args: { data: Record<string, unknown> }) => ({
 const updateMany = jest.fn(async () => ({ count: 0 }));
 
 jest.unstable_mockModule("@config/database.js", () => ({
-  prisma: { address: { create: (a: any) => create(a), updateMany: () => updateMany() } },
+  prisma: {
+    address: {
+      create: (a: Parameters<typeof create>[0]) => create(a),
+      updateMany: () => updateMany(),
+    },
+  },
 }));
 
 const { createAddress } = await import("@services/user.service.js");
@@ -40,7 +46,7 @@ describe("createAddress", () => {
       userId: "victim-id",
       id: "forced-id",
       createdAt: new Date(0),
-    } as any);
+    } as CreateAddressInput);
 
     const data = create.mock.calls[0][0].data;
     expect(data.userId).toBe("caller-id");
@@ -49,7 +55,7 @@ describe("createAddress", () => {
   });
 
   it("stores exactly the declared address fields and defaults isDefault to false", async () => {
-    await createAddress("caller-id", address as any);
+    await createAddress("caller-id", address as CreateAddressInput);
     expect(create.mock.calls[0][0].data).toEqual({
       userId: "caller-id",
       ...address,
@@ -59,7 +65,7 @@ describe("createAddress", () => {
   });
 
   it("un-sets the other default addresses first when this one is the default", async () => {
-    await createAddress("caller-id", { ...address, isDefault: true } as any);
+    await createAddress("caller-id", { ...address, isDefault: true });
     expect(updateMany).toHaveBeenCalledTimes(1);
   });
 });

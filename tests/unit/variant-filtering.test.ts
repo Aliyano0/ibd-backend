@@ -8,6 +8,10 @@ import request from "supertest";
 import { createApp } from "../../src/app.ts";
 import DatabaseClient from "../../src/config/database.ts";
 
+/** The parts of a listed product these assertions read. */
+type ListedVariant = { attributes: string | Record<string, unknown> };
+type ListedProduct = { hasVariants: boolean; variants?: ListedVariant[] };
+
 describeDb("Variant Attribute Filtering", () => {
   const app = createApp();
   const testProductIds: string[] = [];
@@ -172,7 +176,7 @@ describeDb("Variant Attribute Filtering", () => {
       // Verify all returned products have A4 size variant
       for (const product of products) {
         if (product.hasVariants && product.variants) {
-          const hasA4Variant = product.variants.some((v: any) => {
+          const hasA4Variant = product.variants.some((v: ListedVariant) => {
             const attrs =
               typeof v.attributes === "string" ? JSON.parse(v.attributes) : v.attributes;
             return attrs.size === "A4";
@@ -192,7 +196,7 @@ describeDb("Variant Attribute Filtering", () => {
       // Verify all have Red color variant
       for (const product of products) {
         if (product.hasVariants && product.variants) {
-          const hasRedVariant = product.variants.some((v: any) => {
+          const hasRedVariant = product.variants.some((v: ListedVariant) => {
             const attrs =
               typeof v.attributes === "string" ? JSON.parse(v.attributes) : v.attributes;
             return attrs.color === "Red";
@@ -212,7 +216,7 @@ describeDb("Variant Attribute Filtering", () => {
       // Verify all have Spiral binding variant
       for (const product of products) {
         if (product.hasVariants && product.variants) {
-          const hasSpiralVariant = product.variants.some((v: any) => {
+          const hasSpiralVariant = product.variants.some((v: ListedVariant) => {
             const attrs =
               typeof v.attributes === "string" ? JSON.parse(v.attributes) : v.attributes;
             return attrs.bindingType === "Spiral";
@@ -234,7 +238,7 @@ describeDb("Variant Attribute Filtering", () => {
       // Verify all have 100 GSM paper quality variant
       for (const product of products) {
         if (product.hasVariants && product.variants) {
-          const has100GSMVariant = product.variants.some((v: any) => {
+          const has100GSMVariant = product.variants.some((v: ListedVariant) => {
             const attrs =
               typeof v.attributes === "string" ? JSON.parse(v.attributes) : v.attributes;
             return attrs.paperQuality === "100 GSM";
@@ -254,7 +258,7 @@ describeDb("Variant Attribute Filtering", () => {
       // Verify all have 200 pages variant
       for (const product of products) {
         if (product.hasVariants && product.variants) {
-          const has200PagesVariant = product.variants.some((v: any) => {
+          const has200PagesVariant = product.variants.some((v: ListedVariant) => {
             const attrs =
               typeof v.attributes === "string" ? JSON.parse(v.attributes) : v.attributes;
             return attrs.pageCount === 200 || attrs.pageCount === "200";
@@ -274,7 +278,7 @@ describeDb("Variant Attribute Filtering", () => {
       // Verify all have Plastic material variant
       for (const product of products) {
         if (product.hasVariants && product.variants) {
-          const hasPlasticVariant = product.variants.some((v: any) => {
+          const hasPlasticVariant = product.variants.some((v: ListedVariant) => {
             const attrs =
               typeof v.attributes === "string" ? JSON.parse(v.attributes) : v.attributes;
             return attrs.material === "Plastic";
@@ -294,7 +298,7 @@ describeDb("Variant Attribute Filtering", () => {
       // Verify all have pack size 10 variant
       for (const product of products) {
         if (product.hasVariants && product.variants) {
-          const hasPack10Variant = product.variants.some((v: any) => {
+          const hasPack10Variant = product.variants.some((v: ListedVariant) => {
             const attrs =
               typeof v.attributes === "string" ? JSON.parse(v.attributes) : v.attributes;
             return attrs.packSize === 10 || attrs.packSize === "10";
@@ -316,7 +320,7 @@ describeDb("Variant Attribute Filtering", () => {
       // Verify all have variants with BOTH A4 size AND Red color
       for (const product of products) {
         if (product.hasVariants && product.variants) {
-          const hasMatchingVariant = product.variants.some((v: any) => {
+          const hasMatchingVariant = product.variants.some((v: ListedVariant) => {
             const attrs =
               typeof v.attributes === "string" ? JSON.parse(v.attributes) : v.attributes;
             return attrs.size === "A4" && attrs.color === "Red";
@@ -338,7 +342,7 @@ describeDb("Variant Attribute Filtering", () => {
       // Verify all have variants with ALL three attributes
       for (const product of products) {
         if (product.hasVariants && product.variants) {
-          const hasMatchingVariant = product.variants.some((v: any) => {
+          const hasMatchingVariant = product.variants.some((v: ListedVariant) => {
             const attrs =
               typeof v.attributes === "string" ? JSON.parse(v.attributes) : v.attributes;
             return attrs.size === "A5" && attrs.color === "Red" && attrs.bindingType === "Spiral";
@@ -360,7 +364,7 @@ describeDb("Variant Attribute Filtering", () => {
       // Verify matching variants
       for (const product of products) {
         if (product.hasVariants && product.variants) {
-          const hasMatchingVariant = product.variants.some((v: any) => {
+          const hasMatchingVariant = product.variants.some((v: ListedVariant) => {
             const attrs =
               typeof v.attributes === "string" ? JSON.parse(v.attributes) : v.attributes;
             return (
@@ -383,9 +387,9 @@ describeDb("Variant Attribute Filtering", () => {
       const products = response.body.data.products;
 
       // Should have no products or the products returned don't have XXXL variants
-      const hasXXXL = products.some((p: any) => {
+      const hasXXXL = products.some((p: ListedProduct) => {
         if (!p.hasVariants || !p.variants) return false;
-        return p.variants.some((v: any) => {
+        return p.variants.some((v: ListedVariant) => {
           const attrs = typeof v.attributes === "string" ? JSON.parse(v.attributes) : v.attributes;
           return attrs.size === "XXXL";
         });
@@ -402,9 +406,9 @@ describeDb("Variant Attribute Filtering", () => {
       const products = response.body.data.products;
 
       // No product should have this exact combination
-      const hasImpossibleCombo = products.some((p: any) => {
+      const hasImpossibleCombo = products.some((p: ListedProduct) => {
         if (!p.hasVariants || !p.variants) return false;
-        return p.variants.some((v: any) => {
+        return p.variants.some((v: ListedVariant) => {
           const attrs = typeof v.attributes === "string" ? JSON.parse(v.attributes) : v.attributes;
           return attrs.size === "A4" && attrs.color === "Red" && attrs.bindingType === "Hardbound";
         });
@@ -452,7 +456,8 @@ describeDb("Variant Attribute Filtering", () => {
       // All products should be in the test category AND have A4 variants
       for (const product of products) {
         const hasTestCategory = product.categories?.some(
-          (c: any) => c.categoryId === testCategoryId || c.category?.id === testCategoryId,
+          (c: { categoryId?: string; category?: { id: string } }) =>
+            c.categoryId === testCategoryId || c.category?.id === testCategoryId,
         );
         expect(hasTestCategory).toBe(true);
       }
@@ -492,8 +497,8 @@ describeDb("Variant Attribute Filtering", () => {
       expect(response1.body.data.products.length).toBe(response2.body.data.products.length);
 
       // Should return same product IDs
-      const ids1 = response1.body.data.products.map((p: any) => p.id).sort();
-      const ids2 = response2.body.data.products.map((p: any) => p.id).sort();
+      const ids1 = response1.body.data.products.map((p: { id: string }) => p.id).sort();
+      const ids2 = response2.body.data.products.map((p: { id: string }) => p.id).sort();
       expect(ids1).toEqual(ids2);
     });
   });

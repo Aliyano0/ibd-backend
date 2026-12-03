@@ -270,7 +270,7 @@ describeDb("Product Variant Management", () => {
         .expect(200);
 
       expect(response.body.success).toBe(true);
-      response.body.data.variants.forEach((variant: any) => {
+      response.body.data.variants.forEach((variant: { isActive: boolean }) => {
         expect(variant.isActive).toBe(true);
       });
     });

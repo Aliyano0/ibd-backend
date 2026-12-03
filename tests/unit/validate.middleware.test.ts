@@ -4,13 +4,14 @@
  * transforms all reached the handlers as raw client input.
  */
 
-import { describe, it, expect, jest } from "@jest/globals";
+import { describe, it, expect } from "@jest/globals";
+import { fakeNext, fakeRequest, fakeResponse } from "../helpers/express-fakes.js";
 import { z } from "zod";
 import { validate, validateBody } from "@middleware/validate.middleware.js";
 
-const run = async (mw: ReturnType<typeof validate>, req: Record<string, unknown>) => {
-  const next = jest.fn();
-  await mw(req as any, {} as any, next as any);
+const run = async (mw: ReturnType<typeof validate>, req: object) => {
+  const next = fakeNext();
+  await mw(fakeRequest(req), fakeResponse(), next);
   return next;
 };
 
@@ -22,7 +23,7 @@ describe("validate middleware — body", () => {
   });
 
   it("replaces req.body with the cleaned output (trim, default, transform)", async () => {
-    const req: any = { body: { name: "  Sara  ", phone: "0333 2359864" } };
+    const req = { body: { name: "  Sara  ", phone: "0333 2359864" } };
     const next = await run(validateBody(schema), req);
 
     expect(next).toHaveBeenCalledWith(); // no error
@@ -30,7 +31,7 @@ describe("validate middleware — body", () => {
   });
 
   it("drops fields the schema does not declare (mass-assignment guard)", async () => {
-    const req: any = {
+    const req = {
       body: { name: "Sara", phone: "03332359864", userId: "someone-else", role: "ADMIN", id: "x" },
     };
     await run(validateBody(schema), req);
@@ -42,17 +43,17 @@ describe("validate middleware — body", () => {
 
   it("keeps declared optional fields, including a honeypot", async () => {
     const withHoneypot = z.object({ name: z.string(), _honeypot: z.string().optional() });
-    const req: any = { body: { name: "Sara", _honeypot: "bot" } };
+    const req = { body: { name: "Sara", _honeypot: "bot" } };
     await run(validateBody(withHoneypot), req);
     expect(req.body._honeypot).toBe("bot"); // the controller still sees it and can reject the bot
   });
 
   it("on invalid input leaves the body untouched and forwards a ValidationError", async () => {
     const original = { name: "S", phone: "1" };
-    const req: any = { body: { ...original } };
+    const req = { body: { ...original } };
     const next = await run(validateBody(schema), req);
 
-    const err = (next.mock.calls[0] as any[])[0];
+    const err = next.mock.calls[0]?.[0] as Error | undefined;
     expect(err?.name).toBe("ValidationError");
     expect(req.body).toEqual(original);
   });
@@ -64,7 +65,7 @@ describe("validate middleware — query and params stay raw", () => {
       isActive: z.coerce.boolean().optional(),
       page: z.coerce.number().default(1),
     });
-    const req: any = { query: { isActive: "false" }, params: {} };
+    const req = { query: { isActive: "false" }, params: {} };
     const next = await run(validate({ query }), req);
 
     expect(next).toHaveBeenCalledWith();
@@ -73,7 +74,7 @@ describe("validate middleware — query and params stay raw", () => {
 
   it("does not touch params either", async () => {
     const params = z.object({ id: z.string().trim() });
-    const req: any = { params: { id: " abc " } };
+    const req = { params: { id: " abc " } };
     await run(validate({ params }), req);
     expect(req.params).toEqual({ id: " abc " });
   });

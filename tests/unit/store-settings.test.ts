@@ -22,7 +22,10 @@ const log = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn
 
 jest.unstable_mockModule("@config/database.js", () => ({
   prisma: {
-    storeSetting: { findMany: () => findMany(), upsert: (a: any) => upsert(a) },
+    storeSetting: {
+      findMany: () => findMany(),
+      upsert: (a: Parameters<typeof upsert>[0]) => upsert(a),
+    },
     $transaction: (ops: Array<Promise<unknown>>) => Promise.all(ops),
   },
 }));
