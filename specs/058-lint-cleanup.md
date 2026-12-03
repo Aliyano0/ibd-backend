@@ -1,7 +1,7 @@
 # 058 — Backend lint warnings cleanup
 
 Storefront side: `ibd-frontend/specs/055-lint-cleanup.md` · Progress: [058-Progress.md](./058-Progress.md)
-Status: **built 2026-12-03** (0 warnings), on `chore/lint-cleanup`, not pushed. Rules-to-errors still proposed.
+Status: **built 2026-12-03** (0 warnings), on `chore/lint-cleanup`, not pushed. Rules are errors and the findings are fixed (owner, 2026-12-03).
 
 ## 0. Start here (new session)
 **Build order:** security (053/050) → manual orders (054/051) → courier (055/052) → review links (056/053) → timed discounts (057/054) → lint cleanup (058/055). This is **step 6 of 6**. Run one spec at a time: several touch the same order code.
@@ -64,6 +64,8 @@ Count 0, limit 0. Then **propose** (do not apply without the owner) turning thes
 ### Bug found, to fix on its own (not in this cleanup)
 Product and variant image uploads ignore the typed alt text: the analysis default `"Product image"` always wins over
 `req.body.altText` (`product.controller.ts`, both upload handlers).
+
+Fixed after the cleanup, with the other findings: see `058-Progress.md`.
 
 ### Notes for phase 1
 `validateBody` replaces `req.body` with the parsed result, so controllers can use the types the validators already

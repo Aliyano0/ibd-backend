@@ -11,4 +11,14 @@ Spec: [058-lint-cleanup.md](./058-lint-cleanup.md) · Run on 2026-12-03, **all p
 | 5 | Upload result without defaults (campaign and kit pictures) | same file | pass |
 | 6 | Phases 1–3 compiled output | `dist` compared before and after each phase; differences reviewed (removed `async`, local variables, the listed restructures) | reviewed |
 
+## Follow-up fixes (2026-12-03)
+Each test failed before its fix.
+
+| # | Case | How |
+|---|---|---|
+| 7 | Typed alt text is stored (product and variant); blank, missing or non-text falls back to the default | `tests/unit/image-alt-text.test.ts` |
+| 8 | A Google account with no body is deleted; a password account is asked for the password; a number is refused | `tests/unit/account-deletion-body.test.ts` |
+| 9 | Documented Brevo event processed; filter, number, list or no body refused; bad time and reason replaced | `tests/unit/brevo-webhook-payload.test.ts` |
+| 10 | The formerly legacy lint rules are errors and the project passes | `npm run lint:ci`, `eslint --print-config` |
+
 Not run: a real Cloudinary upload, a real XPay call, and email sending (all off locally).

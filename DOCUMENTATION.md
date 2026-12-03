@@ -1713,6 +1713,15 @@ Current settings (optimized):
 
 ---
 
+### Fixes found during the lint cleanup (spec 058, 2026-12-03)
+
+`specs/058-lint-cleanup-API.md`
+
+- Image uploads keep the `altText` an admin sends; without one, "Product image" is saved.
+- `DELETE /api/v1/auth/account` validates its body. No body is allowed (Google accounts have no password).
+- The Brevo webhook accepts only text for `event` and `message-id`.
+- All lint rules are errors; `npm run lint:ci` allows no warnings.
+
 ## Deployment
 
 ### CI and the production gate (spec 051)

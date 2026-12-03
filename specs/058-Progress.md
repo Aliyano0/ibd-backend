@@ -9,6 +9,8 @@ Spec: [058-lint-cleanup.md](./058-lint-cleanup.md)
 | 2. Sign-in and users | App code | ✅ done | 2026-12-03 | 222 → 185, limit 185; see below |
 | 3. Remaining app code | App code | ✅ done | 2026-12-03 | 185 → 103, limit 103; app code at 0 |
 | 4. Tests | `no-explicit-any` | ✅ done | 2026-12-03 | 103 → **0**, limit 0 |
+| 5. Rules as errors | Owner approved | ✅ done | 2026-12-03 | `LEGACY_WARN` removed |
+| 6. Follow-up fixes | Findings from phases 1–2 | ✅ done | 2026-12-03 | Alt text, account deletion, Brevo webhook |
 
 2026-12-03: branch `chore/lint-cleanup` cut from `main`; recount 288 warnings; owner decisions recorded in the spec. No code changed yet; phase 1 is next.
 
@@ -48,3 +50,15 @@ Spec: [058-lint-cleanup.md](./058-lint-cleanup.md)
 - Real types in 18 test files; `tests/helpers/express-fakes.ts` gives unit tests partial requests, responses and `next`.
 - Checks: format, lint (0), typecheck, build, 2159/2159 tests. API notes and test cases written.
 - **Proposed, not applied (owner decides):** turn the rules in `LEGACY_WARN` (`eslint.config.mjs`) into errors.
+
+### Rules as errors and follow-up fixes (2026-12-03, owner approved)
+- `LEGACY_WARN` removed from `eslint.config.mjs`; the rules are errors. `lint:ci` stays at `--max-warnings 0`.
+- Typed alt text on image uploads is now stored. The admin screens send none today, so only API callers see it.
+- `DELETE /auth/account` has a body schema. The 500 hit every Google account, which sends no body, so those accounts
+  could not be deleted. This is also in `origin/main`.
+- Brevo webhook: `event` and `message-id` must be text. Before, an object `message-id` reached `updateMany` as a
+  filter (behind the webhook secret). Unusable `ts` and `reason` no longer answer 500.
+- Seen, not changed: account deletion checks a password but has only the general API rate limit; password change has
+  its own limiter.
+- XPay is disabled; the owner will review it when live credentials arrive.
+

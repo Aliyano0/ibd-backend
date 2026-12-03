@@ -2,16 +2,17 @@
 
 Spec: [058-lint-cleanup.md](./058-lint-cleanup.md)
 
-**No endpoint, request, response or status code changes.** No migration, no new setting.
+The cleanup itself changed no endpoint, request, response or status code, and needs no migration or new setting.
 
-- Image uploads (`POST …/products/:id/images`, `POST …/variants/:variantId/images`) still answer with
-  `aiAnalysis: { "moderationPassed": true }` and still save `altText: "Product image"`. The other `aiAnalysis` keys were
-  always absent from the JSON.
+- Image uploads (`POST …/products/:id/images`, `POST …/variants/:variantId/images`) answer with
+  `aiAnalysis: { "moderationPassed": true }`. The other `aiAnalysis` keys were always absent from the JSON.
 
-## Known behaviour found during the cleanup (not changed; each to be fixed on its own with a test)
+## Follow-up fixes (2026-12-03)
 
-| Endpoint | Behaviour today | Expected |
+| Endpoint | Before | Now |
 |---|---|---|
-| `POST …/products/:id/images`, `POST …/variants/:variantId/images` | A typed `altText` is ignored; "Product image" is saved | The typed text is saved |
-| `DELETE /api/v1/auth/account` | No body schema: no JSON body, or a non-text password, answers 500 | 400 |
-| `POST /api/v1/webhooks/brevo` | `event` and `message-id` are checked for presence, not type (needs the webhook secret) | 400 for non-text |
+| `POST …/products/:id/images`, `POST …/variants/:variantId/images` | A typed `altText` was ignored; "Product image" was saved | The typed text is saved, trimmed; without it, "Product image" as before |
+| `DELETE /api/v1/auth/account`, no body (every Google account) | 500 | 200; a password account gets 400 "Password is required to delete your account" |
+| `DELETE /api/v1/auth/account`, `password` not text | 500 | 422 `VALIDATION_ERROR` |
+| `POST /api/v1/webhooks/brevo`, `event` or `message-id` not text, or no body | 200 or 500; an object `message-id` reached the database as a filter | 400 "Invalid payload", no database call |
+| `POST /api/v1/webhooks/brevo`, unusable `ts` or `reason` | 500 | 200; the current time and the default reason are used |
