@@ -20,5 +20,6 @@ Each test failed before its fix.
 | 8 | A Google account with no body is deleted; a password account is asked for the password; a number is refused | `tests/unit/account-deletion-body.test.ts` |
 | 9 | Documented Brevo event processed; filter, number, list or no body refused; bad time and reason replaced | `tests/unit/brevo-webhook-payload.test.ts` |
 | 10 | The formerly legacy lint rules are errors and the project passes | `npm run lint:ci`, `eslint --print-config` |
+| 11 | New product pictures start at 0 or continue after the highest place, also across gaps | `tests/unit/image-upload-order.test.ts` |
 
 Not run: a real Cloudinary upload, a real XPay call, and email sending (all off locally).

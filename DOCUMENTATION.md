@@ -1718,6 +1718,7 @@ Current settings (optimized):
 `specs/058-lint-cleanup-API.md`
 
 - Image uploads keep the `altText` an admin sends; without one, "Product image" is saved.
+- New product pictures go after the existing ones, so the order an admin saves (`PUT /api/v1/images/:id`) stays.
 - `DELETE /api/v1/auth/account` validates its body. No body is allowed (Google accounts have no password).
 - The Brevo webhook accepts only text for `event` and `message-id`.
 - All lint rules are errors; `npm run lint:ci` allows no warnings.

@@ -16,3 +16,4 @@ The cleanup itself changed no endpoint, request, response or status code, and ne
 | `DELETE /api/v1/auth/account`, `password` not text | 500 | 422 `VALIDATION_ERROR` |
 | `POST /api/v1/webhooks/brevo`, `event` or `message-id` not text, or no body | 200 or 500; an object `message-id` reached the database as a filter | 400 "Invalid payload", no database call |
 | `POST /api/v1/webhooks/brevo`, unusable `ts` or `reason` | 500 | 200; the current time and the default reason are used |
+| `POST …/products/:id/images`, `displayOrder` of new pictures | 0, 1, … for every upload | Continues after the product's highest `displayOrder` |

@@ -11,6 +11,7 @@ Spec: [058-lint-cleanup.md](./058-lint-cleanup.md)
 | 4. Tests | `no-explicit-any` | ✅ done | 2026-12-03 | 103 → **0**, limit 0 |
 | 5. Rules as errors | Owner approved | ✅ done | 2026-12-03 | `LEGACY_WARN` removed |
 | 6. Follow-up fixes | Findings from phases 1–2 | ✅ done | 2026-12-03 | Alt text, account deletion, Brevo webhook |
+| 7. Product image order | With storefront 055 phase 8 | ✅ done | 2026-12-03 | Uploads go after existing pictures |
 
 2026-12-03: branch `chore/lint-cleanup` cut from `main`; recount 288 warnings; owner decisions recorded in the spec. No code changed yet; phase 1 is next.
 
@@ -61,4 +62,10 @@ Spec: [058-lint-cleanup.md](./058-lint-cleanup.md)
 - Seen, not changed: account deletion checks a password but has only the general API rate limit; password change has
   its own limiter.
 - XPay is disabled; the owner will review it when live credentials arrive.
+
+### Product image order (2026-12-03, owner approved)
+- The storefront now saves a dragged order through `PUT /images/:id`. Product uploads numbered new pictures from 0, so
+  they tied with the saved first picture; they now continue after the highest place (`nextProductImageOrder`).
+- Not changed: variant picture uploads still number from 0; nothing reorders those.
+- Checks: format, lint (0), typecheck, build, 118 suites / 2174 tests on a new local database.
 
