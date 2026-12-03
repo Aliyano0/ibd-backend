@@ -697,7 +697,8 @@ export const uploadProductImages = async (
     // Upload images to Cloudinary
     const uploadResults = await UploadService.uploadMultipleImages(req.files, "products");
 
-    // Save image URLs to database
+    // Save image URLs to database, after the pictures the product already has
+    const firstPlace = await productService.nextProductImageOrder(productId);
     const images = [];
     for (let i = 0; i < uploadResults.length; i++) {
       const uploadResult = uploadResults[i];
@@ -708,7 +709,7 @@ export const uploadProductImages = async (
           productId,
           url: uploadResult.url,
           altText: altText,
-          displayOrder: i,
+          displayOrder: firstPlace + i,
         });
 
         // Kept in the response for existing callers (not stored in the database)

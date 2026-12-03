@@ -10,6 +10,7 @@ const save = jest.fn(async (data: { altText?: string }) => {
 
 jest.unstable_mockModule("@services/product.service.js", () => ({
   addProductImage: save,
+  nextProductImageOrder: async () => 0,
   addVariantImage: save,
 }));
 jest.unstable_mockModule("@services/product.service.optimized.js", () => ({
