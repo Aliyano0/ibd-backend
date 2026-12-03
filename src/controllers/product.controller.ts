@@ -27,6 +27,12 @@ import type {
   UpdateVariantImageData,
 } from "@validators/product.validator.js";
 
+/** The alt text the admin sent with an upload. The route has no body schema, so anything but text is ignored. */
+const typedAltText = (body: unknown): string => {
+  const value = (body as { altText?: unknown } | undefined)?.altText;
+  return typeof value === "string" ? value.trim() : "";
+};
+
 // ============================================
 // CATEGORY CONTROLLERS
 // ============================================
@@ -394,9 +400,7 @@ export const uploadVariantImages = async (
     for (let i = 0; i < uploadResults.length; i++) {
       const uploadResult = uploadResults[i];
       if (uploadResult) {
-        // The upload's default alt text wins over a typed one (known defect, spec 058).
-        const altText =
-          uploadResult.altText || (req.body as { altText?: string }).altText || "Variant image";
+        const altText = typedAltText(req.body) || uploadResult.altText || "Variant image";
 
         const image = await productService.addVariantImage({
           variantId,
@@ -698,9 +702,7 @@ export const uploadProductImages = async (
     for (let i = 0; i < uploadResults.length; i++) {
       const uploadResult = uploadResults[i];
       if (uploadResult) {
-        // The upload's default alt text wins over a typed one (known defect, spec 058).
-        const altText =
-          uploadResult.altText || (req.body as { altText?: string }).altText || "Product image";
+        const altText = typedAltText(req.body) || uploadResult.altText || "Product image";
 
         const image = await productService.addProductImage({
           productId,
