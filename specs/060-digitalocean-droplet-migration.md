@@ -253,6 +253,10 @@ variant picking, quantity, add to cart); the three product cards (`ProductCarous
 privacy and terms pages (same page frame); admin product new and edit; admin category trees (drag-and-drop and inline
 edit); admin deal forms and previews. Details and order: storefront spec 057 §3.
 
+**Planned (2026-12-03):** backend steps in [061-shared-code-refactor.md](./061-shared-code-refactor.md), the email
+templates in [062-email-sending-rework.md](./062-email-sending-rework.md), storefront steps in
+`ibd-frontend/specs/058-shared-code-refactor.md`.
+
 **Recommendation:** do not refactor as part of the migration. Each item is its own small spec, done one at a time
 behind the existing tests and a browser check, starting with the email layout (backend) and the product cards
 (storefront), where a change today must be made 17 or 3 times.
