@@ -1135,7 +1135,9 @@ export const getVariantsByProduct = async (
     ...variant,
     imageCount: _count.images,
     attributes:
-      typeof variant.attributes === "string" ? JSON.parse(variant.attributes) : variant.attributes,
+      typeof variant.attributes === "string"
+        ? (JSON.parse(variant.attributes) as unknown)
+        : variant.attributes,
   }));
 
   // Spec 057 §5.1: the quick view picks its option from this list, so each option carries the same sale fields

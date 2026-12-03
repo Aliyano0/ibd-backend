@@ -8,6 +8,24 @@ import { sendSuccess, sendCreated } from "@utils/response.js";
 import { getStringParam } from "@utils/request.js";
 import { isAdminRequest, isStaffRequest } from "@utils/admin-request.js";
 import { NotFoundError } from "@utils/errors.js";
+import type {
+  AddInventoryLogData,
+  AddProductImageData,
+  AddSpecificationData,
+  AddVariantImageData,
+  CategoryQuery,
+  CreateCategoryData,
+  CreateProductData,
+  CreateVariantData,
+  ProductQuery,
+  SetDefaultVariantData,
+  UpdateCategoryData,
+  UpdateProductData,
+  UpdateProductImageData,
+  UpdateSpecificationData,
+  UpdateVariantData,
+  UpdateVariantImageData,
+} from "@validators/product.validator.js";
 
 // ============================================
 // CATEGORY CONTROLLERS
@@ -19,7 +37,7 @@ export const createCategory = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const category = await productService.createCategory(req.body);
+    const category = await productService.createCategory(req.body as CreateCategoryData);
     sendCreated(res, category, "Category created successfully");
   } catch (error) {
     next(error);
@@ -32,7 +50,10 @@ export const getCategories = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const result = await productService.getCategories(req.query as any, isAdminRequest(req));
+    const result = await productService.getCategories(
+      req.query as CategoryQuery,
+      isAdminRequest(req),
+    );
     sendSuccess(res, result);
   } catch (error) {
     next(error);
@@ -74,7 +95,7 @@ export const updateCategory = async (
 ): Promise<void> => {
   try {
     const id = getStringParam(req.params.id, "category ID");
-    const category = await productService.updateCategory(id, req.body);
+    const category = await productService.updateCategory(id, req.body as UpdateCategoryData);
     sendSuccess(res, category, "Category updated successfully");
   } catch (error) {
     next(error);
@@ -105,7 +126,7 @@ export const createProduct = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const product = await productService.createProduct(req.body);
+    const product = await productService.createProduct(req.body as CreateProductData);
     sendCreated(res, product, "Product created successfully");
   } catch (error) {
     next(error);
@@ -126,7 +147,7 @@ export const getProducts = async (
       delete query.includeInactive;
     }
 
-    const result = await getProductsOptimized(query as any);
+    const result = await getProductsOptimized(query as ProductQuery);
     sendSuccess(res, result);
   } catch (error) {
     next(error);
@@ -154,9 +175,7 @@ export const getProductBySlug = async (
 ): Promise<void> => {
   try {
     const slug = getStringParam(req.params.slug, "product slug");
-    // The cached lookup is typed loosely; this narrows it to the one field read below. (The lint rule is wrong here:
-    // without the assertion the property does not exist on the inferred type.)
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
+    // The cached lookup is typed loosely; this narrows it to the one field read below.
     const product = (await getProductBySlugOptimized(slug)) as { isActive?: boolean } | null;
 
     // The slug lookup is cached and includes `isActive`; hide a deleted product from everyone but admins.
@@ -177,7 +196,7 @@ export const updateProduct = async (
 ): Promise<void> => {
   try {
     const id = getStringParam(req.params.id, "product ID");
-    const product = await productService.updateProduct(id, req.body);
+    const product = await productService.updateProduct(id, req.body as UpdateProductData);
     sendSuccess(res, product, "Product updated successfully");
   } catch (error) {
     next(error);
@@ -208,7 +227,7 @@ export const createVariant = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const variant = await productService.createVariant(req.body);
+    const variant = await productService.createVariant(req.body as CreateVariantData);
     sendCreated(res, variant, "Variant created successfully");
   } catch (error) {
     next(error);
@@ -246,7 +265,7 @@ export const updateVariant = async (
 ): Promise<void> => {
   try {
     const id = getStringParam(req.params.id, "variant ID");
-    const variant = await productService.updateVariant(id, req.body);
+    const variant = await productService.updateVariant(id, req.body as UpdateVariantData);
     sendSuccess(res, variant, "Variant updated successfully");
   } catch (error) {
     next(error);
@@ -274,7 +293,10 @@ export const setDefaultVariant = async (
 ): Promise<void> => {
   try {
     const productId = getStringParam(req.params.productId, "product ID");
-    const product = await productService.setDefaultVariant(productId, req.body);
+    const product = await productService.setDefaultVariant(
+      productId,
+      req.body as SetDefaultVariantData,
+    );
     sendSuccess(res, product, "Default variant set successfully");
   } catch (error) {
     next(error);
@@ -291,7 +313,7 @@ export const addVariantImage = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const image = await productService.addVariantImage(req.body);
+    const image = await productService.addVariantImage(req.body as AddVariantImageData);
     sendCreated(res, image, "Variant image added successfully");
   } catch (error) {
     next(error);
@@ -319,7 +341,7 @@ export const updateVariantImage = async (
 ): Promise<void> => {
   try {
     const id = getStringParam(req.params.id, "variant image ID");
-    const image = await productService.updateVariantImage(id, req.body);
+    const image = await productService.updateVariantImage(id, req.body as UpdateVariantImageData);
     sendSuccess(res, image, "Variant image updated successfully");
   } catch (error) {
     next(error);
@@ -367,13 +389,14 @@ export const uploadVariantImages = async (
     // Upload images to Cloudinary
     const uploadResults = await UploadService.uploadMultipleImages(req.files, "variants");
 
-    // Save image URLs to database with AI-generated metadata
+    // Save image URLs to database
     const images = [];
     for (let i = 0; i < uploadResults.length; i++) {
       const uploadResult = uploadResults[i];
       if (uploadResult) {
-        // Use AI-generated alt text if available, otherwise use provided or default
-        const altText = uploadResult.altText || req.body.altText || "Variant image";
+        // The upload's default alt text wins over a typed one (known defect, spec 058).
+        const altText =
+          uploadResult.altText || (req.body as { altText?: string }).altText || "Variant image";
 
         const image = await productService.addVariantImage({
           variantId,
@@ -382,16 +405,10 @@ export const uploadVariantImages = async (
           displayOrder: i,
         });
 
-        // Add AI analysis metadata to response (not stored in DB for MVP)
+        // Kept in the response for existing callers (not stored in the database)
         const imageWithMetadata = {
           ...image,
-          aiAnalysis: {
-            caption: uploadResult.caption,
-            qualityScore: uploadResult.qualityScore,
-            moderationPassed: uploadResult.moderationPassed,
-            moderationFlags: uploadResult.moderationFlags,
-            tags: uploadResult.analysis?.tags,
-          },
+          aiAnalysis: { moderationPassed: uploadResult.moderationPassed },
         };
 
         images.push(imageWithMetadata);
@@ -414,7 +431,7 @@ export const addProductImage = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const image = await productService.addProductImage(req.body);
+    const image = await productService.addProductImage(req.body as AddProductImageData);
     sendCreated(res, image, "Image added successfully");
   } catch (error) {
     next(error);
@@ -442,7 +459,7 @@ export const updateProductImage = async (
 ): Promise<void> => {
   try {
     const id = getStringParam(req.params.id, "image ID");
-    const image = await productService.updateProductImage(id, req.body);
+    const image = await productService.updateProductImage(id, req.body as UpdateProductImageData);
     sendSuccess(res, image, "Image updated successfully");
   } catch (error) {
     next(error);
@@ -473,7 +490,7 @@ export const addSpecification = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const specification = await productService.addSpecification(req.body);
+    const specification = await productService.addSpecification(req.body as AddSpecificationData);
     sendCreated(res, specification, "Specification added successfully");
   } catch (error) {
     next(error);
@@ -501,7 +518,10 @@ export const updateSpecification = async (
 ): Promise<void> => {
   try {
     const id = getStringParam(req.params.id, "specification ID");
-    const specification = await productService.updateSpecification(id, req.body);
+    const specification = await productService.updateSpecification(
+      id,
+      req.body as UpdateSpecificationData,
+    );
     sendSuccess(res, specification, "Specification updated successfully");
   } catch (error) {
     next(error);
@@ -533,7 +553,7 @@ export const addInventoryLog = async (
 ): Promise<void> => {
   try {
     const createdBy = req.user?.id;
-    const result = await productService.addInventoryLog(req.body, createdBy);
+    const result = await productService.addInventoryLog(req.body as AddInventoryLogData, createdBy);
     sendCreated(res, result, "Inventory log added successfully");
   } catch (error) {
     next(error);
@@ -673,13 +693,14 @@ export const uploadProductImages = async (
     // Upload images to Cloudinary
     const uploadResults = await UploadService.uploadMultipleImages(req.files, "products");
 
-    // Save image URLs to database with AI-generated metadata
+    // Save image URLs to database
     const images = [];
     for (let i = 0; i < uploadResults.length; i++) {
       const uploadResult = uploadResults[i];
       if (uploadResult) {
-        // Use AI-generated alt text if available, otherwise use provided or default
-        const altText = uploadResult.altText || req.body.altText || "Product image";
+        // The upload's default alt text wins over a typed one (known defect, spec 058).
+        const altText =
+          uploadResult.altText || (req.body as { altText?: string }).altText || "Product image";
 
         const image = await productService.addProductImage({
           productId,
@@ -688,16 +709,10 @@ export const uploadProductImages = async (
           displayOrder: i,
         });
 
-        // Add AI analysis metadata to response (not stored in DB for MVP)
+        // Kept in the response for existing callers (not stored in the database)
         const imageWithMetadata = {
           ...image,
-          aiAnalysis: {
-            caption: uploadResult.caption,
-            qualityScore: uploadResult.qualityScore,
-            moderationPassed: uploadResult.moderationPassed,
-            moderationFlags: uploadResult.moderationFlags,
-            tags: uploadResult.analysis?.tags,
-          },
+          aiAnalysis: { moderationPassed: uploadResult.moderationPassed },
         };
 
         images.push(imageWithMetadata);

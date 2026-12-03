@@ -1,4 +1,8 @@
 import type { Request, Response, NextFunction } from "express";
+import type {
+  CreateShippingMethodInput,
+  UpdateShippingMethodInput,
+} from "@validators/shippingMethod.validator.js";
 import * as shippingMethodService from "@services/shippingMethod.service.js";
 import { sendSuccess } from "@utils/response.js";
 
@@ -71,7 +75,9 @@ export const createShippingMethod = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const shippingMethod = await shippingMethodService.createShippingMethod(req.body);
+    const shippingMethod = await shippingMethodService.createShippingMethod(
+      req.body as CreateShippingMethodInput,
+    );
     sendSuccess(res, shippingMethod, "Shipping method created successfully", 201);
   } catch (error) {
     next(error);
@@ -91,7 +97,10 @@ export const updateShippingMethod = async (
     if (!id) {
       throw new Error("Shipping method ID is required");
     }
-    const shippingMethod = await shippingMethodService.updateShippingMethod(id, req.body);
+    const shippingMethod = await shippingMethodService.updateShippingMethod(
+      id,
+      req.body as UpdateShippingMethodInput,
+    );
     sendSuccess(res, shippingMethod, "Shipping method updated successfully");
   } catch (error) {
     next(error);

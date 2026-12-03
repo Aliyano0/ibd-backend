@@ -1,4 +1,5 @@
 import { prisma } from "@config/database.js";
+import type { Prisma } from "@prisma/client";
 import { BadRequestError, NotFoundError } from "@utils/errors.js";
 import logger from "@utils/logger.js";
 
@@ -203,10 +204,10 @@ export const createPromoCode = async (data: {
   code: string;
   discountType: "PERCENTAGE" | "FIXED_AMOUNT";
   discountValue: number;
-  minOrderValue?: number;
-  maxDiscount?: number;
-  usageLimit?: number;
-  perUserLimit?: number;
+  minOrderValue?: number | undefined;
+  maxDiscount?: number | undefined;
+  usageLimit?: number | undefined;
+  perUserLimit?: number | undefined;
   startDate: Date;
   endDate: Date;
 }) => {
@@ -263,17 +264,17 @@ export const createPromoCode = async (data: {
  */
 export const updatePromoCode = async (
   id: string,
-  data: Partial<{
-    discountType: "PERCENTAGE" | "FIXED_AMOUNT";
-    discountValue: number;
-    minOrderValue: number | null;
-    maxDiscount: number | null;
-    usageLimit: number | null;
-    perUserLimit: number | null;
-    startDate: Date;
-    endDate: Date;
-    isActive: boolean;
-  }>,
+  data: {
+    discountType?: "PERCENTAGE" | "FIXED_AMOUNT" | undefined;
+    discountValue?: number | undefined;
+    minOrderValue?: number | null | undefined;
+    maxDiscount?: number | null | undefined;
+    usageLimit?: number | null | undefined;
+    perUserLimit?: number | null | undefined;
+    startDate?: Date | undefined;
+    endDate?: Date | undefined;
+    isActive?: boolean | undefined;
+  },
 ) => {
   const promoCode = await prisma.promoCode.findUnique({
     where: { id },
@@ -305,7 +306,8 @@ export const updatePromoCode = async (
 
   const updated = await prisma.promoCode.update({
     where: { id },
-    data,
+    // Optional fields may be typed `| undefined`, which Prisma's types refuse; Prisma ignores such a field.
+    data: data as Prisma.PromoCodeUpdateInput,
   });
 
   logger.info("Promo code updated", {

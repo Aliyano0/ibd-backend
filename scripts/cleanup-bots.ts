@@ -8,6 +8,7 @@
  *   npm run cleanup:bots -- --execute --hard-delete  # Permanently delete
  */
 
+import type { User } from "@prisma/client";
 import { PrismaClient } from "@prisma/client";
 import {
   isDisposableEmail,
@@ -32,7 +33,10 @@ interface BotAccount {
 /**
  * Analyze an account for bot patterns
  */
-function analyzeAccount(user: any): { isBot: boolean; reasons: string[] } {
+function analyzeAccount(user: Pick<User, "email" | "fullName" | "emailVerified" | "createdAt">): {
+  isBot: boolean;
+  reasons: string[];
+} {
   const reasons: string[] = [];
 
   // Check disposable email

@@ -7,7 +7,7 @@ Spec: [058-lint-cleanup.md](./058-lint-cleanup.md)
 | 0. Decisions and spec | Owner answers | ✅ done | 2026-11-28 | |
 | 1. Payments, orders, webhooks | App code | ✅ done | 2026-12-03 | 288 → 222, limit 222; see below |
 | 2. Sign-in and users | App code | ✅ done | 2026-12-03 | 222 → 185, limit 185; see below |
-| 3. Remaining app code | App code | ⬜ not started | | |
+| 3. Remaining app code | App code | ✅ done | 2026-12-03 | 185 → 103, limit 103; app code at 0 |
 | 4. Tests | `no-explicit-any` | ⬜ not started | | |
 
 2026-12-03: branch `chore/lint-cleanup` cut from `main`; recount 288 warnings; owner decisions recorded in the spec. No code changed yet; phase 1 is next.
@@ -30,3 +30,16 @@ Spec: [058-lint-cleanup.md](./058-lint-cleanup.md)
 - Checks: format, lint (185), typecheck, build, 2157/2157 tests on a new local database.
 - Found, not changed: `DELETE /auth/account` has no body schema. A request with no JSON body, or a password that is not
   text, answers 500 instead of 400. To fix on its own with a test.
+
+### Phase 3 (2026-12-03)
+- Product, cart, promo code and shipping method controllers use the types their route schemas export; cleanup job,
+  metrics, logger, cache, filters, email parameters and two scripts typed. The Express `id` field moved into
+  `types/express.d.ts` (this removes the namespace).
+- Removed the four Cloudinary AI placeholders, `analyzeImage`, their types and unused result fields. Product and variant
+  uploads still add `altText: "Product image"` and `moderationPassed: true`; the response's `aiAnalysis` serialises as
+  before. `tests/unit/upload-image-result.test.ts` was written and passed before the removal.
+- Two casts to Prisma update types (bulk variant update, promo code update): Zod optional fields are `| undefined`,
+  which `exactOptionalPropertyTypes` refuses; Prisma ignores them.
+- Small code-shape changes with the same behaviour: bulk update builds its data without mutating a copy; logger wraps
+  its methods with `Object.assign`.
+- Checks: format, lint (103), typecheck, build, 2159/2159 tests on a new local database.

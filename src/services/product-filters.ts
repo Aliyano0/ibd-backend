@@ -99,7 +99,7 @@ export const buildProductWhere = async (
     query.packSize
   ) {
     // Build variant attribute conditions
-    const attributeConditions: any[] = [];
+    const attributeConditions: Prisma.ProductVariantWhereInput[] = [];
 
     if (query.size) {
       attributeConditions.push({
