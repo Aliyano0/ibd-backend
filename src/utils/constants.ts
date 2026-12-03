@@ -15,6 +15,7 @@ export const HTTP_STATUS = {
   FORBIDDEN: 403,
   NOT_FOUND: 404,
   CONFLICT: 409,
+  PAYLOAD_TOO_LARGE: 413,
   UNPROCESSABLE_ENTITY: 422,
   TOO_MANY_REQUESTS: 429,
   INTERNAL_SERVER_ERROR: 500,
@@ -28,8 +29,12 @@ export const ERROR_CODES = {
   INVALID_CREDENTIALS: "INVALID_CREDENTIALS",
   TOKEN_EXPIRED: "TOKEN_EXPIRED",
   TOKEN_INVALID: "TOKEN_INVALID",
+  // Spec 053 §3: a valid JWT whose user is gone, inactive or has a different tokenVersion.
+  TOKEN_REVOKED: "TOKEN_REVOKED",
   UNAUTHORIZED: "UNAUTHORIZED",
   FORBIDDEN: "FORBIDDEN",
+  // Spec 053 §7: body-parser's `entity.too.large` used to fall through as a 500.
+  PAYLOAD_TOO_LARGE: "PAYLOAD_TOO_LARGE",
   EMAIL_NOT_VERIFIED: "EMAIL_NOT_VERIFIED",
 
   // Validation
@@ -46,6 +51,10 @@ export const ERROR_CODES = {
   // Spec 051 §7.6: a product with sizes or colours was sent without one.
   VARIANT_REQUIRED: "VARIANT_REQUIRED",
   ORDER_NOT_FOUND: "ORDER_NOT_FOUND",
+  // Spec 053 §5: a replayed Idempotency-Key is still being processed.
+  ORDER_IN_PROGRESS: "ORDER_IN_PROGRESS",
+  IDEMPOTENCY_MISMATCH: "IDEMPOTENCY_MISMATCH",
+  IDEMPOTENCY_KEY_REQUIRED: "IDEMPOTENCY_KEY_REQUIRED",
   PRODUCT_UNAVAILABLE: "PRODUCT_UNAVAILABLE",
   CART_EMPTY: "CART_EMPTY",
 

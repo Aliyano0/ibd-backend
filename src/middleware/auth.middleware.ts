@@ -1,12 +1,67 @@
 import type { Request, Response, NextFunction } from "express";
-import { UnauthorizedError, ForbiddenError } from "@utils/errors.js";
+import { ApiError, UnauthorizedError, ForbiddenError } from "@utils/errors.js";
 import { verifyAccessToken } from "@config/jwt.js";
+import { prisma } from "@config/database.js";
 import type { UserRole } from "@/src/types/common.types.js";
-import { STAFF_ROLES } from "@utils/constants.js";
+import type { AuthUser } from "@/src/types/express.js";
+import { ERROR_CODES, STAFF_ROLES } from "@utils/constants.js";
+import {
+  dropCachedAuthUser,
+  getCachedAuthUser,
+  setCachedAuthUser,
+} from "@utils/auth-user-cache.js";
+
+/**
+ * Spec 053 §3: a valid JWT is not sufficient. The user row must still exist,
+ * be active and carry the same tokenVersion. The role is taken from the row so
+ * a role change or deactivation ends an old access token before it expires.
+ */
+const resolveAuthUser = async (token: string): Promise<AuthUser> => {
+  const claims = verifyAccessToken(token);
+  let row = getCachedAuthUser(claims.id);
+
+  if (!row) {
+    const found = await prisma.user.findUnique({
+      where: { id: claims.id },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        tokenVersion: true,
+        isActive: true,
+      },
+    });
+
+    if (!found) {
+      throw new UnauthorizedError("Session is no longer valid", ERROR_CODES.TOKEN_REVOKED);
+    }
+
+    row = {
+      id: found.id,
+      email: found.email,
+      role: found.role,
+      tokenVersion: found.tokenVersion,
+      isActive: found.isActive,
+    };
+    setCachedAuthUser(claims.id, row);
+  }
+
+  if (!row.isActive || claims.tokenVersion !== row.tokenVersion) {
+    dropCachedAuthUser(claims.id);
+    throw new UnauthorizedError("Session is no longer valid", ERROR_CODES.TOKEN_REVOKED);
+  }
+
+  return {
+    id: row.id,
+    email: row.email,
+    role: row.role,
+    tokenVersion: row.tokenVersion,
+  };
+};
 
 /**
  * Authentication middleware
- * Verifies JWT token and attaches user to request
+ * Verifies JWT token and attaches the current user row to the request
  */
 
 export const authenticate = async (
@@ -21,11 +76,7 @@ export const authenticate = async (
       throw new UnauthorizedError("No token provided");
     }
 
-    const token = authHeader.substring(7);
-
-    // Verify JWT token
-    const user = verifyAccessToken(token);
-    req.user = user;
+    req.user = await resolveAuthUser(authHeader.substring(7));
 
     next();
   } catch (error) {
@@ -70,20 +121,20 @@ export const optionalAuthenticate = async (
       return;
     }
 
-    const token = authHeader.substring(7);
-
-    // Try to verify JWT token
     try {
-      const user = verifyAccessToken(token);
-      req.user = user;
-    } catch (_error) {
-      // Silently fail for optional auth
+      req.user = await resolveAuthUser(authHeader.substring(7));
+    } catch (error) {
+      // Spec 053 §3: an expired or malformed token still means "guest", as before.
+      // A *revoked* login must not silently turn a signed-in order into a guest order.
+      if (error instanceof ApiError && error.code === ERROR_CODES.TOKEN_REVOKED) {
+        next(error);
+        return;
+      }
     }
 
     next();
-  } catch (_error) {
-    // Silently fail for optional auth
-    next();
+  } catch (error) {
+    next(error);
   }
 };
 

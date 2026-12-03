@@ -1930,11 +1930,41 @@ Neon; spec §7.1 has the commands for running them.
 Format, rollout and secret rotation: `specs/051-production-foundation-and-signed-api.md`; headers and error reasons:
 `specs/051-production-foundation-and-signed-api-API.md`.
 
+### Token revocation (spec 053, phase 1)
+
+Access and refresh JWTs carry `tv` (tokens without it count as 0, so the deploy signs nobody out). `authenticate` reads a
+60-second cached user row: the role comes from that row, and a missing, inactive or version-mismatched user gets `401
+TOKEN_REVOKED` on protected **and** optional-auth routes. The version is raised and sessions deleted on logout-all,
+password reset, both password-change paths, role change, deactivation and account deletion; single-device logout still
+removes one session only. The account lock is 10 wrong passwords. Refresh, reset and verification tokens are stored as
+SHA-256 hashes, with a fallback lookup for rows made before the deploy. Details: `specs/053-api-security-hardening.md`,
+`specs/053-api-security-hardening-API.md`. Bot checks and refresh-token rotation are deferred (owner decision 6).
+
+Spec 053 also adds failure-counted rate limits: login 5/15 min per IP + email and 30/15 min per IP, reset/verify 10/15
+min, password change 5/15 min per user, refresh 60/15 min per token hash, saved-checkout reads 30/15 min. A bearer
+header only bypasses guest CSRF when it verifies; receipt tokens use `RECEIPT_TOKEN_SECRET` (fallback `JWT_SECRET`);
+JSON/form bodies are limited to 2 MB and oversize requests get `413 PAYLOAD_TOO_LARGE`.
+
+### One order per checkout (spec 053, phase 3)
+
+`POST /orders` **requires** an optional-by-rollback `Idempotency-Key` UUID header: without it the answer is `400
+IDEMPOTENCY_KEY_REQUIRED`. The service enforces this for both the web and admin (054) order paths. The additive
+migration is `idempotency_keys` (unique on scope + key, scope = user id or a SHA-256 of the guest email), the claim is
+written before any work and its `orderId` inside the order transaction, so a claim without an order can never point at
+a saved one. A repeat with the same key and body returns the saved order with no email and no stock movement; a changed
+body gets `422 IDEMPOTENCY_MISMATCH`; a key still running gets `409 ORDER_IN_PROGRESS`; a claim older than two minutes
+is retaken; a failed attempt releases the claim. The daily cleanup job deletes claims older than 24 hours. Guest scope
+is a hash, so the transient table holds no addresses. `CHECKOUT_IDEMPOTENCY_REQUIRED=false` is a temporary cutover
+rollback, not the steady state. Tests: `tests/unit/idempotency-key.test.ts`,
+`tests/integration/order-idempotency.db.test.ts`.
+
+Secret rotation (every name, where it is set, what breaks, how to check): `specs/053-secret-rotation-runbook.md`.
+
 ### Security Measures Implemented
 
 1. **Authentication**
-   - JWT tokens with expiration
-   - Refresh token rotation
+   - JWT tokens with expiration and a token version (`tv`) checked against the user row (spec 053)
+   - Refresh-token rotation is deferred (spec 053 §9: the storefront must first prove every refresh path can save the cookie)
    - Password hashing (bcrypt)
    - Email verification
 

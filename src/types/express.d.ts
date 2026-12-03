@@ -5,6 +5,8 @@ export interface AuthUser {
   id: string;
   email: string;
   role: UserRole;
+  /** Spec 053 §3: compared with the user row's tokenVersion on every request. An absent value means 0. */
+  tokenVersion?: number;
 }
 
 declare global {

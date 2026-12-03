@@ -676,7 +676,14 @@ SENTRY_DSN=your-sentry-dsn
 - **SEC-011:** Environment variables for sensitive configuration
 - **SEC-012:** Regular security audits and dependency updates
 - **SEC-013:** Better-auth built-in protection against timing attacks
-- **SEC-014:** Refresh token rotation to prevent token reuse attacks
+- **SEC-014:** Refresh token rotation to prevent token reuse attacks (deferred; spec 053 §9 — every storefront refresh
+  path must first prove it can save the rotated cookie)
+- **SEC-015:** Access tokens carry a token version checked against the user row; logout-everywhere, password
+  change/reset, role change, deactivation and account deletion end existing logins immediately. Refresh, reset and
+  verification tokens are stored as SHA-256 hashes, with a one-release fallback for plain rows (spec 053 §3).
+- **SEC-016:** Failure-counted limits on login (per IP + email and per IP), password reset/verification, password
+  change, token refresh and saved-checkout reads; a bearer header skips guest CSRF only when it verifies; JSON/form
+  bodies are limited to 2 MB (spec 053 §4, §7).
 
 ### 4.8 Performance Requirements
 

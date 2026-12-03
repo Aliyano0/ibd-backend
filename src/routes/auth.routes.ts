@@ -9,6 +9,14 @@ import * as googleAuthController from "@controllers/google-auth.controller.js";
 import { validateBody } from "@middleware/validate.middleware.js";
 import { authenticate } from "@middleware/auth.middleware.js";
 import { registerRateLimiter, authRateLimiter } from "@middleware/rateLimit.middleware.js";
+import {
+  changePasswordLimiter,
+  loginEmailLimiter,
+  loginIpLimiter,
+  refreshLimiter,
+  resetPasswordLimiter,
+  verifyEmailLimiter,
+} from "@middleware/rateLimiter.js";
 import { trackRegistration } from "@middleware/registrationTracking.middleware.js";
 import {
   registerSchema,
@@ -40,7 +48,12 @@ router.post(
 );
 
 // Verify email
-router.post("/verify-email", validateBody(verifyEmailSchema), authController.verifyEmail);
+router.post(
+  "/verify-email",
+  verifyEmailLimiter,
+  validateBody(verifyEmailSchema),
+  authController.verifyEmail,
+);
 
 // Resend verification email
 router.post(
@@ -51,10 +64,21 @@ router.post(
 );
 
 // Login
-router.post("/login", authRateLimiter, validateBody(loginSchema), authController.login);
+router.post(
+  "/login",
+  loginEmailLimiter,
+  loginIpLimiter,
+  validateBody(loginSchema),
+  authController.login,
+);
 
 // Refresh access token
-router.post("/refresh", validateBody(refreshTokenSchema), authController.refreshToken);
+router.post(
+  "/refresh",
+  validateBody(refreshTokenSchema),
+  refreshLimiter,
+  authController.refreshToken,
+);
 
 // Request password reset
 router.post(
@@ -73,7 +97,12 @@ router.post(
 );
 
 // Reset password
-router.post("/reset-password", validateBody(resetPasswordSchema), authController.resetPassword);
+router.post(
+  "/reset-password",
+  resetPasswordLimiter,
+  validateBody(resetPasswordSchema),
+  authController.resetPassword,
+);
 
 // Logout (doesn't require authentication, just refresh token)
 router.post("/logout", validateBody(refreshTokenSchema), authController.logout);
@@ -89,6 +118,7 @@ router.get("/me", authenticate, authController.getCurrentUser);
 router.post(
   "/change-password",
   authenticate,
+  changePasswordLimiter,
   validateBody(changePasswordSchema),
   authController.changePassword,
 );

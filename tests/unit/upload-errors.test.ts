@@ -5,8 +5,12 @@
 import { describe, expect, it, beforeAll } from "@jest/globals";
 import request from "supertest";
 import type { Express } from "express";
-import { createApp } from "../../src/app.ts";
-import { generateAccessToken } from "../../src/config/jwt.ts";
+import { installNoDbAuthStub } from "../helpers/no-db-auth-stub.js";
+
+// Spec 053 §3: this suite only exercises upload middleware, never the database.
+installNoDbAuthStub();
+const { createApp } = await import("../../src/app.ts");
+const { generateAccessToken } = await import("../../src/config/jwt.ts");
 
 const MB = 1024 * 1024;
 const jpeg = { filename: "photo.jpg", contentType: "image/jpeg" };

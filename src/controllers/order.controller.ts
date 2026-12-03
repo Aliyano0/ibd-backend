@@ -1,5 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import * as orderService from "@services/order.service.js";
+import { createOrderWithIdempotency } from "@services/idempotency.service.js";
+import { checkoutIdempotencyRequired } from "@config/idempotency.js";
 import { sendSuccess, sendCreated } from "@utils/response.js";
 import { getStringParam } from "@utils/request.js";
 import { isStaffRequest } from "@utils/admin-request.js";
@@ -41,7 +43,15 @@ export const createOrder = async (
     // Get userId if authenticated (optional for guest)
     const userId = req.user?.id;
 
-    const order = await orderService.createOrder(req.body, userId);
+    // Spec 053 §5: an optional key makes a retried checkout return the same
+    // order instead of creating a second one. Absent on the old storefront.
+    const idempotencyKey = req.get("idempotency-key")?.trim() || undefined;
+
+    // Spec 053 §5 / rollout decision 2026-11-30: required by default. The env
+    // switch only exists as a temporary rollback during the cutover.
+    const { order } = await createOrderWithIdempotency(req.body, userId, idempotencyKey, {
+      requireKey: checkoutIdempotencyRequired(),
+    });
     sendCreated(res, order, "Order created successfully");
   } catch (error) {
     next(error);

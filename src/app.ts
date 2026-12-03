@@ -95,8 +95,11 @@ export const createApp = (): Express => {
   // are checked against exactly what XPay sent, rather than a re-serialization of
   // the parsed object. It is the global parser on purpose — an `express.raw()`
   // mounted on the webhook route later would receive an empty stream.
-  app.use(express.json({ limit: "10mb", verify: captureRawBody }));
-  app.use(express.urlencoded({ extended: true, limit: "10mb" }));
+  // Spec 053 §7: the largest legitimate bodies are the 50-item bulk variant and
+  // category writes (short names/SKUs and a handful of URLs) — well under 1 MB.
+  // 2 MB leaves generous headroom while bounding anonymous memory abuse.
+  app.use(express.json({ limit: "2mb", verify: captureRawBody }));
+  app.use(express.urlencoded({ extended: true, limit: "2mb" }));
 
   // Cookie parser middleware (for Google OAuth cookies)
   app.use(cookieParser());

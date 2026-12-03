@@ -10,6 +10,7 @@ import {
   receiptReUploadLimiter,
   draftOrderLimiter,
   draftLinkLimiter,
+  draftReadLimiter,
   xpayIntentLimiter,
   xpayStatusLimiter,
 } from "@middleware/rateLimiter.js";
@@ -46,7 +47,7 @@ router.post(
   draftOrderController.saveDraftOrder,
 );
 
-router.get("/orders/draft/:token", draftOrderController.getDraftOrder);
+router.get("/orders/draft/:token", draftReadLimiter, draftOrderController.getDraftOrder);
 
 // Guest-initiated "email me my saved checkout" link (Spec 040 §7).
 // Public + honeypot-guarded; answers generically whether or not a draft exists.

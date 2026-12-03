@@ -18,6 +18,8 @@ interface TokenPayload {
   userId: string;
   email: string;
   role: string;
+  /** Spec 053 §3: token version. Tokens made before this field existed count as 0. */
+  tv?: number;
 }
 
 /**
@@ -28,6 +30,7 @@ export const generateAccessToken = (user: AuthUser): string => {
     userId: user.id,
     email: user.email,
     role: user.role,
+    tv: user.tokenVersion ?? 0,
   };
 
   return jwt.sign(payload, JWT_SECRET, {
@@ -43,6 +46,7 @@ export const generateRefreshToken = (user: AuthUser): string => {
     userId: user.id,
     email: user.email,
     role: user.role,
+    tv: user.tokenVersion ?? 0,
   };
 
   return jwt.sign(payload, JWT_REFRESH_SECRET, {
@@ -61,6 +65,7 @@ export const verifyAccessToken = (token: string): AuthUser => {
       id: decoded.userId,
       email: decoded.email,
       role: decoded.role as UserRole,
+      tokenVersion: decoded.tv ?? 0,
     };
   } catch (error) {
     if (error instanceof jwt.TokenExpiredError) {
@@ -81,6 +86,7 @@ export const verifyRefreshToken = (token: string): AuthUser => {
       id: decoded.userId,
       email: decoded.email,
       role: decoded.role as UserRole,
+      tokenVersion: decoded.tv ?? 0,
     };
   } catch (error) {
     if (error instanceof jwt.TokenExpiredError) {

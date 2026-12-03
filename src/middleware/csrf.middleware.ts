@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
 import { ForbiddenError } from "@utils/errors.js";
+import { verifyAccessToken } from "@config/jwt.js";
 
 // ============================================
 // CSRF PROTECTION MIDDLEWARE
@@ -154,11 +155,17 @@ export const verifyCsrfToken = (req: Request, _res: Response, next: NextFunction
  * Skip for certain routes or authenticated API calls
  */
 export const optionalCsrfProtection = (req: Request, res: Response, next: NextFunction): void => {
-  // Skip CSRF for authenticated requests with Authorization header
-  // (JWT provides sufficient protection for authenticated requests)
+  // Spec 053 §7: a bearer header only bypasses CSRF if it actually verifies.
+  // Previously any `Bearer …` string skipped the check, so a bot could send a
+  // forged header and reach a guest endpoint without a CSRF token.
   const authHeader = req.get("Authorization");
-  if (authHeader && authHeader.startsWith("Bearer ")) {
-    return next();
+  if (authHeader?.startsWith("Bearer ")) {
+    try {
+      verifyAccessToken(authHeader.substring(7));
+      return next();
+    } catch {
+      // Fall through to the normal CSRF check for an invalid or expired token.
+    }
   }
 
   // Apply CSRF protection for guest/unauthenticated requests

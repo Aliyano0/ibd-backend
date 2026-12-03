@@ -73,7 +73,58 @@ const ORDER_OPTION_ADVICE = "Remove it from your cart, then add it again with th
 const parseAddress = (value: unknown): unknown =>
   typeof value === "string" ? JSON.parse(value) : value;
 
-export const createOrder = async (data: CreateOrderData, userId?: string) => {
+/** Spec 053 §5: the same shape on an original response and an idempotent replay. */
+const ORDER_CREATE_USER_SELECT = {
+  id: true,
+  email: true,
+  fullName: true,
+  phoneNumber: true,
+} satisfies Prisma.UserSelect;
+
+const ORDER_CREATE_INCLUDE = {
+  // Only the four fields the storefront's `Order.user` type uses. `user: true`
+  // also returned the password hash, tokenVersion, lock state and googleId in
+  // the order response — including on an idempotent replay (review 2026-11-30).
+  user: { select: ORDER_CREATE_USER_SELECT },
+  promoCode: true,
+  shippingMethod: true,
+  items: {
+    include: {
+      product: {
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          images: { take: 1, orderBy: { displayOrder: "asc" } },
+        },
+      },
+    },
+  },
+} satisfies Prisma.OrderInclude;
+
+const shapeCreatedOrder = (
+  order: Prisma.OrderGetPayload<{ include: typeof ORDER_CREATE_INCLUDE }>,
+) => ({
+  ...order,
+  shippingAddress: parseAddress(order.shippingAddress),
+  billingAddress: parseAddress(order.billingAddress),
+});
+
+/** Reload an order in exactly the shape `createOrder` returned, for a replay. */
+export const loadCreatedOrder = async (orderId: string) => {
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    include: ORDER_CREATE_INCLUDE,
+  });
+  if (!order) throw new NotFoundError("Order not found");
+  return shapeCreatedOrder(order);
+};
+
+export const createOrder = async (
+  data: CreateOrderData,
+  userId?: string,
+  options: { idempotencyClaimId?: string } = {},
+) => {
   const isGuest = !userId;
 
   // Validate guest-specific requirements
@@ -487,27 +538,18 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
           })),
         },
       },
-      include: {
-        user: true,
-        promoCode: true,
-        shippingMethod: true,
-        items: {
-          include: {
-            product: {
-              select: {
-                id: true,
-                name: true,
-                slug: true,
-                images: {
-                  take: 1,
-                  orderBy: { displayOrder: "asc" },
-                },
-              },
-            },
-          },
-        },
-      },
+      include: ORDER_CREATE_INCLUDE,
     });
+
+    // Spec 053 §5: mark the claim inside the order transaction. If anything below
+    // fails, the rollback removes both the order and this link, so a claim never
+    // points at an order that was not saved.
+    if (options.idempotencyClaimId) {
+      await tx.idempotencyKey.update({
+        where: { id: options.idempotencyClaimId },
+        data: { orderId: newOrder.id },
+      });
+    }
 
     // Reduce stock for each item atomically (prevents race conditions)
     for (const item of orderItems) {
@@ -748,11 +790,7 @@ export const createOrder = async (data: CreateOrderData, userId?: string) => {
   }
 
   // Parse addresses back to objects for response
-  return {
-    ...order,
-    shippingAddress: parseAddress(order.shippingAddress),
-    billingAddress: parseAddress(order.billingAddress),
-  };
+  return shapeCreatedOrder(order);
 };
 
 /**
