@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from "express";
 import * as cartService from "@services/cart.service.js";
 import { sendSuccess } from "@utils/response.js";
 import { getStringParam } from "@utils/request.js";
+import type { AddKitToCartData, UpdateCartKitData } from "@validators/cart.validator.js";
 
 // ============================================
 // CART CONTROLLERS
@@ -94,6 +95,60 @@ export const getCartItemCount = async (
     const userId = req.user!.id;
     const result = await cartService.getCartItemCount(userId);
     sendSuccess(res, result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Add a kit to the cart (spec 057 §6)
+ */
+export const addKitToCart = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const cart = await cartService.addKitToCart(req.user!.id, req.body as AddKitToCartData);
+    sendSuccess(res, cart, "Kit added to cart successfully");
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Change a kit line's quantity
+ */
+export const updateCartKit = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const cartKitId = getStringParam(req.params.cartKitId, "cart kit ID");
+    const cart = await cartService.updateCartKit(
+      req.user!.id,
+      cartKitId,
+      (req.body as UpdateCartKitData).quantity,
+    );
+    sendSuccess(res, cart, "Kit updated");
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Remove a kit line from the cart
+ */
+export const removeKitFromCart = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const cartKitId = getStringParam(req.params.cartKitId, "cart kit ID");
+    const cart = await cartService.removeKitFromCart(req.user!.id, cartKitId);
+    sendSuccess(res, cart, "Kit removed from cart successfully");
   } catch (error) {
     next(error);
   }

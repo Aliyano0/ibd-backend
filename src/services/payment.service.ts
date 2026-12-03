@@ -1,3 +1,4 @@
+import { collapseKitLines } from "@services/kit-email.js";
 import { prisma } from "@config/database.js";
 import { BadRequestError, NotFoundError, ConflictError } from "@utils/errors.js";
 import logger from "@utils/logger.js";
@@ -235,7 +236,7 @@ export const verifyPayment = async (
         if (fullOrder) {
           const emailOrder = {
             ...fullOrder,
-            items: fullOrder.items.map((item) => ({
+            items: collapseKitLines(fullOrder.items).map((item) => ({
               productName: item.productName,
               variantName: item.variantName,
               quantity: item.quantity,
@@ -271,7 +272,7 @@ export const verifyPayment = async (
             customerName,
             customerEmail,
             userId: fullOrder.userId ?? "",
-            items: fullOrder.items.map((item) => {
+            items: collapseKitLines(fullOrder.items).map((item) => {
               let variantAttributes: Record<string, string> | null = null;
               if (item.variantAttributes) {
                 try {

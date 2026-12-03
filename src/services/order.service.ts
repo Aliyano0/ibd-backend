@@ -20,7 +20,6 @@ import {
   sendOrderShippedEmail,
 } from "./email.service.js";
 import { variantRequiredError } from "./variant-selection.js";
-import { validatePromoCode } from "./promoCode.service.js";
 import { buildOrderReceiptData } from "./order-email.service.js";
 import logger from "@utils/logger.js";
 import { generateUniqueDisplayNumber, normalizeDisplayNumber } from "@utils/order-number.js";
@@ -35,6 +34,16 @@ import {
 import { cloudinary } from "@config/cloudinary.js";
 import { verifyReceiptToken } from "./receipt-token.service.js";
 import { markXPayWork } from "@utils/xpay-work.js";
+import { loadDealContext, priceBasket, toPricableProduct } from "@services/basket.service.js";
+import {
+  assertKitsOrderable,
+  buildKitOrderLines,
+  kitsTotal,
+  parseChoices,
+  resolveKits,
+  type KitRequest,
+} from "@services/kit-basket.service.js";
+import type { BasketLine } from "@services/basket-pricing.js";
 import {
   sendOrderPendingVerificationEmail,
   sendAdminPaymentReceiptEmail,
@@ -187,7 +196,7 @@ export const createOrder = async (
 
   // Validate guest-specific requirements
   if (isGuest) {
-    if (!data.items || data.items.length === 0) {
+    if ((!data.items || data.items.length === 0) && (!data.kits || data.kits.length === 0)) {
       throw new BadRequestError("Cart items are required for guest orders");
     }
     if (!data.guestEmail || !data.guestPhone || !data.guestFullName) {
@@ -201,6 +210,9 @@ export const createOrder = async (
     quantity: number;
     unitPrice: number;
     totalPrice: number;
+    regularUnitPrice: number;
+    dealType: string | null;
+    dealName: string | null;
     productName: string;
     sku: string;
     variantName: string | null;
@@ -208,18 +220,42 @@ export const createOrder = async (
     giftWrap: boolean;
     giftWrapFee: number;
     giftMessage: string | null;
+    // Kit parts only (spec 057 §6)
+    kitId?: string;
+    kitName?: string;
+    kitGroupId?: string;
+    kitQuantity?: number;
   }> = [];
   let subtotal = 0;
+  // Automatic discounts from sales and quantity deals (spec 057 §5.1, §5.2)
+  let autoDiscountAmount = 0;
+  let autoDiscountName: string | null = null;
   // Gift wrap (spec 047): the switch and the fee come from the server's settings, never from the request
   const wrapCtx = await getGiftWrapContext();
   let cartId: string | null = null;
 
+  // Each line is checked in its loop below, then every line is priced together after the loops: a quantity deal
+  // counts units across lines (spec 057 §5.2), so no line's price is known until all of them are.
+  type LineBase = Omit<
+    (typeof orderItems)[number],
+    "unitPrice" | "totalPrice" | "regularUnitPrice" | "dealType" | "dealName"
+  >;
+  const pending: Array<{ line: BasketLine; item: LineBase }> = [];
+  // Kits asked for: from the request for a guest, from the cart for a customer (spec 057 §6)
+  let kitRequests: KitRequest[];
+
   if (isGuest) {
     // Guest flow: validate items from request body
-    for (const item of data.items!) {
+    kitRequests = data.kits ?? [];
+    for (const item of data.items ?? []) {
       const product = await prisma.product.findUnique({
         where: { id: item.productId },
-        include: { variants: true },
+        // `brandId` is hidden by the client's global omit; a brand sale needs it to price the line.
+        omit: { brandId: false },
+        include: {
+          variants: true,
+          categories: { select: { categoryId: true } },
+        },
       });
 
       if (!product || !product.isActive) {
@@ -268,28 +304,32 @@ export const createOrder = async (
         }
       }
 
-      const price = variant ? variant.price : product.price;
-      const unitPrice = Number(price);
-      const totalPrice = unitPrice * item.quantity;
-      subtotal += totalPrice;
+      const regularPrice = Number(variant ? variant.price : product.price);
 
       // A guest explicitly asked for wrap on this line: refuse clearly if it is not allowed
       const wrapped = item.giftWrap === true;
       if (wrapped) assertGiftWrapAllowed(wrapCtx, product);
 
-      orderItems.push({
-        productId: item.productId,
-        variantId: item.variantId || null,
-        quantity: item.quantity,
-        unitPrice,
-        totalPrice,
-        productName: product.name,
-        sku: variant ? variant.sku : product.sku,
-        variantName,
-        variantAttributes,
-        giftWrap: wrapped,
-        giftWrapFee: feeForLine(wrapCtx, wrapped),
-        giftMessage: wrapped ? cleanGiftMessage(item.giftMessage) : null,
+      pending.push({
+        line: {
+          key: String(pending.length),
+          product: toPricableProduct(product),
+          variantId: item.variantId || null,
+          regularUnitPrice: regularPrice,
+          quantity: item.quantity,
+        },
+        item: {
+          productId: item.productId,
+          variantId: item.variantId || null,
+          quantity: item.quantity,
+          productName: product.name,
+          sku: variant ? variant.sku : product.sku,
+          variantName,
+          variantAttributes,
+          giftWrap: wrapped,
+          giftWrapFee: feeForLine(wrapCtx, wrapped),
+          giftMessage: wrapped ? cleanGiftMessage(item.giftMessage) : null,
+        },
       });
     }
   } else {
@@ -297,19 +337,32 @@ export const createOrder = async (
     const cart = await prisma.cart.findUnique({
       where: { userId },
       include: {
+        kits: true,
         items: {
           include: {
-            product: { include: { variants: { where: { isActive: true }, select: { id: true } } } },
+            product: {
+              // `brandId` is hidden by the client's global omit; a brand sale needs it to price the line.
+              omit: { brandId: false },
+              include: {
+                variants: { where: { isActive: true }, select: { id: true } },
+                categories: { select: { categoryId: true } },
+              },
+            },
           },
         },
       },
     });
 
-    if (!cart || cart.items.length === 0) {
+    if (!cart || (cart.items.length === 0 && cart.kits.length === 0)) {
       throw new BadRequestError("Cart is empty");
     }
 
     cartId = cart.id;
+    kitRequests = cart.kits.map((entry) => ({
+      kitId: entry.kitId,
+      quantity: entry.quantity,
+      choices: parseChoices(entry.choices),
+    }));
 
     // Validate stock availability and calculate totals
     for (const item of cart.items) {
@@ -366,28 +419,32 @@ export const createOrder = async (
         }
       }
 
-      // Use current price (price at time of order)
-      const price = variant ? variant.price : item.product.price;
-      const unitPrice = Number(price);
-      const totalPrice = unitPrice * item.quantity;
-      subtotal += totalPrice;
+      // Use current price (price at time of order); the live deals are applied once every line is known
+      const regularPrice = Number(variant ? variant.price : item.product.price);
 
       // A choice stored in the cart only counts while the feature is on and the product allows it
       const wrapped = isWrapStillAllowed(wrapCtx, item.product, item.giftWrap);
 
-      orderItems.push({
-        productId: item.productId,
-        variantId: item.variantId,
-        quantity: item.quantity,
-        unitPrice,
-        totalPrice,
-        productName: item.product.name,
-        sku: variant ? variant.sku : item.product.sku,
-        variantName,
-        variantAttributes,
-        giftWrap: wrapped,
-        giftWrapFee: feeForLine(wrapCtx, wrapped),
-        giftMessage: wrapped ? cleanGiftMessage(item.giftMessage) : null,
+      pending.push({
+        line: {
+          key: String(pending.length),
+          product: toPricableProduct(item.product),
+          variantId: item.variantId,
+          regularUnitPrice: regularPrice,
+          quantity: item.quantity,
+        },
+        item: {
+          productId: item.productId,
+          variantId: item.variantId,
+          quantity: item.quantity,
+          productName: item.product.name,
+          sku: variant ? variant.sku : item.product.sku,
+          variantName,
+          variantAttributes,
+          giftWrap: wrapped,
+          giftWrapFee: feeForLine(wrapCtx, wrapped),
+          giftMessage: wrapped ? cleanGiftMessage(item.giftMessage) : null,
+        },
       });
     }
   }
@@ -396,24 +453,53 @@ export const createOrder = async (
   const billingAddress =
     data.sameAsShipping || !data.billingAddress ? data.shippingAddress : data.billingAddress;
 
-  // Validate and calculate discount from promo code
-  let discountAmount = 0;
-  let promoCodeId: string | null = null;
+  // Price the whole basket (spec 057 §5): sales and quantity deals per line, then spend and save and the promo
+  // code on the full-price goods only. Only the bigger of the two savings applies, and a code that loses is not
+  // used (so it is not counted as used either).
+  // Kits (spec 057 §6): every kit must be live, with its choices made and the stock covering it, or the order is
+  // refused. A kit is never full price: it adds to the goods total but is left out of spend and save and of a code.
+  const resolvedKits = await resolveKits(kitRequests);
+  assertKitsOrderable(resolvedKits);
+  const basket = await priceBasket(
+    pending.map((entry) => entry.line),
+    await loadDealContext(),
+    { promoCode: data.promoCode, userId, kitsTotal: kitsTotal(resolvedKits) },
+  );
+  basket.lines.forEach((priced, index) => {
+    orderItems.push({
+      ...pending[index]!.item,
+      unitPrice: priced.unitPrice,
+      totalPrice: priced.lineTotal,
+      regularUnitPrice: priced.regularUnitPrice,
+      dealType: priced.dealType,
+      dealName: priced.dealName,
+    });
+  });
+  // One line per kit part, sharing a group id; `totalPrice` is the part's share of the kit price (it adds up exactly).
+  for (const line of buildKitOrderLines(resolvedKits)) orderItems.push(line);
+  subtotal = basket.subtotal;
+  autoDiscountAmount = basket.autoDiscountAmount;
+  autoDiscountName = basket.autoDiscountName;
 
-  if (data.promoCode) {
-    const promoValidation = await validatePromoCode(data.promoCode, subtotal, userId);
+  if (basket.promo.status === "invalid") {
+    throw new BadRequestError(basket.promo.message || "Invalid promo code");
+  }
+  const discountAmount = basket.discountAmount;
+  const promoCodeId: string | null = basket.promoCodeId;
+  const spendDealName: string | null = basket.spendDealName;
 
-    if (!promoValidation.valid) {
-      throw new BadRequestError(promoValidation.message || "Invalid promo code");
-    }
-
-    discountAmount = promoValidation.discountAmount || 0;
-    promoCodeId = promoValidation.promoCodeId || null;
-
+  if (basket.promo.status === "applied") {
     logger.info("Promo code applied to order", {
       code: data.promoCode,
       discountAmount,
       subtotal,
+      userId,
+    });
+  } else if (basket.promo.status === "beaten") {
+    logger.info("Promo code not used: spend and save saves at least as much", {
+      code: data.promoCode,
+      wouldSave: basket.promo.wouldSave,
+      spendDealName,
       userId,
     });
   }
@@ -571,6 +657,9 @@ export const createOrder = async (
         subtotal,
         shippingCost,
         discountAmount,
+        autoDiscountAmount,
+        autoDiscountName,
+        spendDealName,
         taxAmount: tax,
         total: calculatedTotal,
         giftWrapTotal,
@@ -590,6 +679,13 @@ export const createOrder = async (
             quantity: item.quantity,
             unitPrice: item.unitPrice,
             totalPrice: item.totalPrice,
+            regularUnitPrice: item.regularUnitPrice,
+            dealType: item.dealType,
+            dealName: item.dealName,
+            kitId: item.kitId ?? null,
+            kitName: item.kitName ?? null,
+            kitGroupId: item.kitGroupId ?? null,
+            kitQuantity: item.kitQuantity ?? null,
             giftWrap: item.giftWrap,
             giftWrapFee: item.giftWrapFee,
             giftMessage: item.giftMessage,
@@ -660,6 +756,9 @@ export const createOrder = async (
     // Clear cart for authenticated users
     if (!isGuest && cartId) {
       await tx.cartItem.deleteMany({
+        where: { cartId },
+      });
+      await tx.cartKit.deleteMany({
         where: { cartId },
       });
     }
@@ -1606,6 +1705,14 @@ export const trackGuestOrder = async (email: string, orderNumber: string) => {
       quantity: item.quantity,
       unitPrice: Number(item.unitPrice),
       totalPrice: Number(item.totalPrice),
+      // Deals and kits (spec 057 FE 4c): the same facts the account's order view shows, so the tracking page can
+      // name the deal on a line and show a kit as one block. `totalPrice` is the truth for a kit part.
+      regularUnitPrice: item.regularUnitPrice == null ? null : Number(item.regularUnitPrice),
+      dealType: item.dealType ?? null,
+      dealName: item.dealName ?? null,
+      kitName: item.kitName ?? null,
+      kitGroupId: item.kitGroupId ?? null,
+      kitQuantity: item.kitQuantity ?? null,
       giftWrap: item.giftWrap,
       giftWrapFee: Number(item.giftWrapFee),
       giftMessage: item.giftMessage,
@@ -1614,6 +1721,13 @@ export const trackGuestOrder = async (email: string, orderNumber: string) => {
     shippingAddress: parseAddress(order.shippingAddress),
     subtotal: Number(order.subtotal),
     giftWrapTotal: Number(order.giftWrapTotal),
+    // Without these the lines never add up to the total: total = subtotal + shipping + tax - discount + gift wrap.
+    shippingCost: Number(order.shippingCost ?? 0),
+    tax: Number(order.taxAmount ?? 0),
+    discountAmount: Number(order.discountAmount ?? 0),
+    autoDiscountAmount: Number(order.autoDiscountAmount ?? 0),
+    autoDiscountName: order.autoDiscountName ?? null,
+    spendDealName: order.spendDealName ?? null,
     total: Number(order.total),
     trackingNumber: order.trackingNumber,
     shipment: toPublicShipment(order.shipments?.[0] ?? null),

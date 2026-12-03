@@ -9,6 +9,8 @@ import logger from "@utils/logger.js";
 export interface PromoCodeValidationResult {
   valid: boolean;
   message?: string;
+  /** Why a code failed, when a caller needs to word it differently (spec 057 §5.3) */
+  reason?: "min_order";
   promoCodeId?: string;
   code?: string;
   discountType?: "PERCENTAGE" | "FIXED_AMOUNT";
@@ -120,6 +122,7 @@ export const validatePromoCode = async (
     });
     return {
       valid: false,
+      reason: "min_order",
       message: `Minimum order value of Rs. ${Number(promo.minOrderValue).toLocaleString()} required`,
     };
   }

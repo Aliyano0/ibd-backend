@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { kitRequestSchema } from "./quote.validator.js";
 import { giftMessageSchema } from "@utils/gift-wrap.js";
 
 // ═══════════════════════════════════════════════════════════════
@@ -96,6 +97,10 @@ export const createOrderSchema = z
         }),
       )
       .optional(),
+
+    // Kits in the cart (spec 057 §6): optional, so the old storefront works. A guest sends them here; a signed-in
+    // customer's kits come from the cart, as their items do.
+    kits: z.array(kitRequestSchema).max(20).optional(),
 
     // Optional account creation during checkout
     createAccount: z.boolean().optional().default(false),
@@ -307,7 +312,10 @@ export const createManualOrderSchema = z
           giftMessage: z.string().max(120).optional(),
         }),
       )
-      .min(1, "At least one item is required"),
+      .default([]),
+
+    // Kits (spec 057 §6): at their set price, never hand-priced. At least one item or kit is needed.
+    kits: z.array(kitRequestSchema).max(20).optional(),
 
     // Delivery — required (spec 051 §7.7)
     shippingMethodId: z.string({ message: DELIVERY_REQUIRED }).min(1, DELIVERY_REQUIRED),
@@ -333,6 +341,13 @@ export const createManualOrderSchema = z
     expectedTotal: z.number().nonnegative("Expected total must be 0 or more"),
   })
   .superRefine((data, ctx) => {
+    if (data.items.length === 0 && (data.kits?.length ?? 0) === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["items"],
+        message: "At least one item is required",
+      });
+    }
     // Admin discount requires reason when > 0
     if ((data.discountAmount ?? 0) > 0 && !data.discountReason) {
       ctx.addIssue({

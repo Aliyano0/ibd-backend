@@ -5,7 +5,7 @@ import * as storeSettingsController from "@controllers/store-settings.controller
 import { authenticate } from "@middleware/auth.middleware.js";
 import { requireRole } from "@middleware/role.middleware.js";
 import { validate } from "@middleware/validate.middleware.js";
-import { uploadMultipleImages } from "@middleware/upload.middleware.js";
+import { uploadMultipleImages, uploadSingleImage } from "@middleware/upload.middleware.js";
 import { validateBody } from "@middleware/validate.middleware.js";
 import {
   dashboardStatsQuerySchema,
@@ -30,6 +30,37 @@ import {
   updateBrandSchema,
   reorderBrandsSchema,
 } from "@validators/brand.validator.js";
+import * as campaignController from "@controllers/campaign.controller.js";
+import * as saleController from "@controllers/sale.controller.js";
+import * as quantityDealController from "@controllers/quantity-deal.controller.js";
+import * as spendDealController from "@controllers/spend-deal.controller.js";
+import * as kitController from "@controllers/kit.controller.js";
+import {
+  createKitSchema,
+  updateKitSchema,
+  switchKitSchema,
+  copyKitSchema,
+} from "@validators/kit.validator.js";
+import {
+  createQuantityDealSchema,
+  updateQuantityDealSchema,
+  createSpendDealSchema,
+  updateSpendDealSchema,
+  switchDealSchema,
+  copyDealSchema,
+} from "@validators/basket-deal.validator.js";
+import {
+  createCampaignSchema,
+  updateCampaignSchema,
+  switchCampaignSchema,
+  copyCampaignSchema,
+} from "@validators/campaign.validator.js";
+import {
+  createSaleSchema,
+  updateSaleSchema,
+  switchSaleSchema,
+  copySaleSchema,
+} from "@validators/sale.validator.js";
 
 const router = Router();
 
@@ -148,6 +179,121 @@ router.post("/brands", validateBody(createBrandSchema), brandController.createBr
 router.put("/brands/reorder", validateBody(reorderBrandsSchema), brandController.reorderBrands);
 router.put("/brands/:id", validateBody(updateBrandSchema), brandController.updateBrand);
 router.delete("/brands/:id", brandController.removeBrand);
+
+// ============================================
+// CAMPAIGNS (spec 057)
+// ============================================
+router.get("/campaigns", campaignController.listCampaigns);
+router.post("/campaigns", validateBody(createCampaignSchema), campaignController.createCampaign);
+// Hero image upload (spec 054 FE 3): one `image` file, returns its Cloudinary address. Before "/campaigns/:id/…".
+router.post("/campaigns/hero-image", uploadSingleImage, campaignController.uploadCampaignHero);
+// Before "/campaigns/:id" so "/copy" etc. are not mistaken for an id.
+router.post(
+  "/campaigns/:id/copy",
+  validateBody(copyCampaignSchema),
+  campaignController.copyCampaign,
+);
+router.get("/campaigns/:id", campaignController.getCampaign);
+router.put("/campaigns/:id", validateBody(updateCampaignSchema), campaignController.updateCampaign);
+router.patch(
+  "/campaigns/:id/switch",
+  validateBody(switchCampaignSchema),
+  campaignController.toggleCampaign,
+);
+router.delete("/campaigns/:id", campaignController.archiveCampaign);
+
+// ============================================
+// SALES (spec 057)
+// ============================================
+router.get("/sales", saleController.listSales);
+router.post("/sales", validateBody(createSaleSchema), saleController.createSale);
+router.post("/sales/preview", validateBody(createSaleSchema), saleController.previewSale);
+// Before "/sales/:id" so "/preview" etc. are not mistaken for an id.
+router.get("/sales/:id", saleController.getSale);
+router.put("/sales/:id", validateBody(updateSaleSchema), saleController.updateSale);
+router.patch("/sales/:id/switch", validateBody(switchSaleSchema), saleController.toggleSale);
+router.delete("/sales/:id", saleController.archiveSale);
+router.post("/sales/:id/copy", validateBody(copySaleSchema), saleController.copySale);
+
+// ============================================
+// QUANTITY DEALS (spec 057)
+// ============================================
+router.get("/quantity-deals", quantityDealController.listQuantityDeals);
+router.post(
+  "/quantity-deals",
+  validateBody(createQuantityDealSchema),
+  quantityDealController.createQuantityDeal,
+);
+router.post(
+  "/quantity-deals/preview",
+  validateBody(createQuantityDealSchema),
+  quantityDealController.previewQuantityDeal,
+);
+// Before "/quantity-deals/:id" so "/preview" is not mistaken for an id.
+router.get("/quantity-deals/:id", quantityDealController.getQuantityDeal);
+router.put(
+  "/quantity-deals/:id",
+  validateBody(updateQuantityDealSchema),
+  quantityDealController.updateQuantityDeal,
+);
+router.patch(
+  "/quantity-deals/:id/switch",
+  validateBody(switchDealSchema),
+  quantityDealController.toggleQuantityDeal,
+);
+router.delete("/quantity-deals/:id", quantityDealController.archiveQuantityDeal);
+router.post(
+  "/quantity-deals/:id/copy",
+  validateBody(copyDealSchema),
+  quantityDealController.copyQuantityDeal,
+);
+
+// ============================================
+// SPEND AND SAVE (spec 057)
+// ============================================
+router.get("/spend-deals", spendDealController.listSpendDeals);
+router.post(
+  "/spend-deals",
+  validateBody(createSpendDealSchema),
+  spendDealController.createSpendDeal,
+);
+router.post(
+  "/spend-deals/preview",
+  validateBody(createSpendDealSchema),
+  spendDealController.previewSpendDeal,
+);
+router.get("/spend-deals/:id", spendDealController.getSpendDeal);
+router.put(
+  "/spend-deals/:id",
+  validateBody(updateSpendDealSchema),
+  spendDealController.updateSpendDeal,
+);
+router.patch(
+  "/spend-deals/:id/switch",
+  validateBody(switchDealSchema),
+  spendDealController.toggleSpendDeal,
+);
+router.delete("/spend-deals/:id", spendDealController.archiveSpendDeal);
+router.post(
+  "/spend-deals/:id/copy",
+  validateBody(copyDealSchema),
+  spendDealController.copySpendDeal,
+);
+
+// ============================================
+// KITS (spec 057)
+// ============================================
+router.get("/kits", kitController.listKits);
+router.post("/kits", validateBody(createKitSchema), kitController.createKit);
+router.post("/kits/preview", validateBody(createKitSchema), kitController.previewKit);
+// One kit picture to Cloudinary (spec 054 FE 5); before "/kits/:id".
+router.post("/kits/image", uploadSingleImage, kitController.uploadKitImage);
+// Before "/kits/:id" so "/preview" is not mistaken for an id.
+router.get("/kits/:id", kitController.getKit);
+router.put("/kits/:id", validateBody(updateKitSchema), kitController.updateKit);
+router.patch("/kits/:id/switch", validateBody(switchKitSchema), kitController.toggleKit);
+router.delete("/kits/:id", kitController.archiveKit);
+router.post("/kits/:id/copy", validateBody(copyKitSchema), kitController.copyKit);
 
 // ============================================
 // FEATURE SWITCHES (ADMIN ONLY — spec 047)

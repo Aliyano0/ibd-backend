@@ -43,6 +43,8 @@ and the values live only where the table says.
 | `IP_HASH_SECRET` | Space | Nothing functional: log and abuse-record hashes change. In production with signing on, a **missing** value stops boot | Update Space → restart | Logs still show a hash, not an address |
 | `RECEIPT_TOKEN_SECRET` | Space | Outstanding signed receipt URLs stop verifying; new ones are issued on demand. `JWT_SECRET` is the fallback when unset | Update Space → restart | Admin opens a bank-transfer receipt |
 | `METRICS_TOKEN` | Space **and** GitHub | The scrape job gets `404`; an unset token turns the route off (fail closed) | Update Space and the GitHub secret together | `GET /metrics` with the bearer returns 200 |
+| `STOREFRONT_REVALIDATE_SECRET` | Space **and** Vercel | The API's call that clears the storefront's catalogue cache when a sale starts or ends is refused (`401`). Nothing breaks: the storefront clears its cache on its own timer (up to a day) and hides an ended sale in the browser; a starting sale just shows later | Generate ≥ 32 random chars → set the same value on the Space and on Vercel → restart and redeploy. Brief mismatch is harmless (see "What breaks") | At the next sale boundary the Space logs show no "Storefront refused the cache-clearing call" |
+| `STOREFRONT_REVALIDATE_URL` (not a secret) | Space | No call is made (logged as "not configured") | Set to the storefront's canonical https origin → restart | Same as above |
 
 **Two-step rotation for the signed channel** (`INTERNAL_API_HMAC_SECRET`):
 
@@ -74,6 +76,7 @@ and the values live only where the table says.
 |---|---|---|---|---|
 | `AUTH_SECRET` | Vercel | Every session cookie fails to decrypt: all customers are signed out and must log in again | Generate ≥ 32 random chars → update Vercel → redeploy | Sign in, open the account page, sign out |
 | `INTERNAL_API_HMAC_SECRET` | Vercel | In `enforce`, every server action gets `403 INVALID_INTERNAL_SIGNATURE` | Two-step, above | A product page, a cart update and a checkout load |
+| `STOREFRONT_REVALIDATE_SECRET` | Vercel | Requests from the API to `/api/revalidate-catalog` are refused (`401`); see the backend row above | Same value as the Space → redeploy | Same as above |
 | `AUTH_URL` (not a secret) | Vercel | Session and callback URLs point at the wrong host; sign-in loops | Set to the canonical https origin → redeploy | Sign in and return to the same host |
 | `NEXT_PUBLIC_API_URL` (not a secret) | Vercel | The browser calls the wrong API host | Update → redeploy (it is inlined at build time) | Network tab shows the expected API origin |
 

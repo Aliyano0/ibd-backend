@@ -10,6 +10,8 @@ import {
   getGiftWrapContext,
 } from "@services/gift-wrap.service.js";
 import { variantRequiredError } from "@services/variant-selection.js";
+import { loadDealContext, priceBasket, toPricableProduct } from "@services/basket.service.js";
+import type { BasketLine, SpendDealResult } from "@services/basket-pricing.js";
 import type { OrderSource, OrderChannel } from "@prisma/client";
 
 /**
@@ -89,6 +91,15 @@ export type PreparedOrderItem = {
   giftWrapFee: number;
   giftMessage: string | null;
   listUnitPrice?: number | null;
+  /** Spec 057: the price before any deal and the deal that set this line's price (manual orders only today) */
+  regularUnitPrice?: number | null;
+  dealType?: string | null;
+  dealName?: string | null;
+  /** Kit parts only (spec 057 §6): the kit, how many, and the group the part lines share */
+  kitId?: string | null;
+  kitName?: string | null;
+  kitGroupId?: string | null;
+  kitQuantity?: number | null;
 };
 
 type GiftWrapContext = Awaited<ReturnType<typeof getGiftWrapContext>>;
@@ -193,6 +204,7 @@ export const prepareCatalogueItems = async (
 export const resolveShippingCost = async (
   shippingMethodId: string | null | undefined,
   subtotal: number,
+  options: { log?: boolean } = {},
 ): Promise<{ shippingMethodId: string | null; shippingCost: number }> => {
   let shippingCost = 0;
   let resolvedId: string | null = null;
@@ -232,15 +244,17 @@ export const resolveShippingCost = async (
 
     resolvedId = shippingMethod.id;
 
-    logger.info("Shipping method applied to order", {
-      shippingMethodId: resolvedId,
-      shippingCost,
-      shippingMethodName: shippingMethod.name,
-      subtotal,
-      threshold,
-      conditionalCost,
-      baseCost,
-    });
+    // A price quote asks on every cart change; it is not an order, so it stays quiet.
+    if (options.log !== false)
+      logger.info("Shipping method applied to order", {
+        shippingMethodId: resolvedId,
+        shippingCost,
+        shippingMethodName: shippingMethod.name,
+        subtotal,
+        threshold,
+        conditionalCost,
+        baseCost,
+      });
   }
 
   return { shippingMethodId: resolvedId, shippingCost };
@@ -422,14 +436,28 @@ export const prepareManualOrderItems = async (
   orderItems: PreparedOrderItem[];
   subtotal: number;
   giftWrapTotal: number;
+  /** What sales and quantity deals took off the lines they priced (inside `subtotal`; spec 057) */
+  autoDiscountAmount: number;
+  autoDiscountName: string | null;
+  /** The spend-and-save deal the goods earn, if any. The caller decides whether it beats a manual discount. */
+  spend: SpendDealResult | null;
 }> => {
-  const orderItems: PreparedOrderItem[] = [];
-  let subtotal = 0;
+  // Every line is checked in this loop; the lines staff did not price by hand are priced together after it,
+  // because a quantity deal counts units across lines (spec 057 §5.2, §9).
+  type Checked = {
+    base: Omit<PreparedOrderItem, "unitPrice" | "totalPrice" | "listUnitPrice">;
+    cataloguePrice: number;
+    override: number | undefined;
+    line: BasketLine;
+  };
+  const checked: Checked[] = [];
 
   for (const item of items) {
     const product = await prisma.product.findUnique({
       where: { id: item.productId },
-      include: { variants: true },
+      // `brandId` is hidden by the client's global omit; a brand deal needs it to price the line.
+      omit: { brandId: false },
+      include: { variants: true, categories: { select: { categoryId: true } } },
     });
 
     // Staff may sell a product hidden from the storefront (in-store sale, spec 051 decision
@@ -483,9 +511,6 @@ export const prepareManualOrderItems = async (
     }
 
     // Admin may override unitPrice via checkbox; moderators cannot (decision 3)
-    let finalUnitPrice = cataloguePrice;
-    let listUnitPrice: number | null = null;
-
     if (item.unitPrice !== undefined) {
       if (!isAdmin) {
         throw new BadRequestError("Only admins may override line prices");
@@ -493,32 +518,71 @@ export const prepareManualOrderItems = async (
       if (item.unitPrice < 0 || item.unitPrice > 99999999.99) {
         throw new BadRequestError("Unit price must be between 0 and 99999999.99");
       }
-      finalUnitPrice = item.unitPrice;
-      if (Math.abs(finalUnitPrice - cataloguePrice) > 0.005) {
-        listUnitPrice = cataloguePrice;
-      }
     }
-
-    const totalPrice = finalUnitPrice * item.quantity;
-    subtotal += totalPrice;
 
     const wrapped = item.giftWrap === true;
     if (wrapped) assertGiftWrapAllowed(wrapCtx, product);
 
+    checked.push({
+      base: {
+        productId: item.productId,
+        variantId: item.variantId || null,
+        quantity: item.quantity,
+        productName: product.name,
+        sku: variant ? variant.sku : product.sku,
+        variantName,
+        variantAttributes,
+        giftWrap: wrapped,
+        giftWrapFee: feeForLine(wrapCtx, wrapped),
+        giftMessage: wrapped ? cleanGiftMessage(item.giftMessage) : null,
+      },
+      cataloguePrice,
+      override: item.unitPrice,
+      line: {
+        key: String(checked.length),
+        product: toPricableProduct(product),
+        variantId: item.variantId || null,
+        regularUnitPrice: cataloguePrice,
+        quantity: item.quantity,
+      },
+    });
+  }
+
+  // Catalogue prices are prefilled with the live item deals (spec 057 §9). A line staff priced by hand keeps its
+  // price and is left out of the deals: it neither counts toward a quantity deal nor toward spend and save.
+  const basket = await priceBasket(
+    checked.filter((entry) => entry.override === undefined).map((entry) => entry.line),
+    await loadDealContext(),
+  );
+  const pricedByKey = new Map(basket.lines.map((priced) => [priced.key, priced]));
+
+  const orderItems: PreparedOrderItem[] = [];
+  let subtotal = 0;
+  for (const entry of checked) {
+    const priced = pricedByKey.get(entry.line.key);
+    // What the system would charge: the deal price, or the catalogue price when no deal applies.
+    const prefilled = priced ? priced.unitPrice : entry.cataloguePrice;
+    const finalUnitPrice = entry.override ?? prefilled;
+    // `listUnitPrice` is what the screen showed before staff changed it (staff-only).
+    const listUnitPrice =
+      entry.override !== undefined && Math.abs(finalUnitPrice - prefilled) > 0.005
+        ? prefilled
+        : null;
+
+    const totalPrice = finalUnitPrice * entry.base.quantity;
+    subtotal += totalPrice;
     orderItems.push({
-      productId: item.productId,
-      variantId: item.variantId || null,
-      quantity: item.quantity,
+      ...entry.base,
       unitPrice: finalUnitPrice,
       totalPrice,
-      productName: product.name,
-      sku: variant ? variant.sku : product.sku,
-      variantName,
-      variantAttributes,
-      giftWrap: wrapped,
-      giftWrapFee: feeForLine(wrapCtx, wrapped),
-      giftMessage: wrapped ? cleanGiftMessage(item.giftMessage) : null,
       listUnitPrice,
+      ...(priced
+        ? {
+            regularUnitPrice: priced.regularUnitPrice,
+            dealType: priced.dealType,
+            dealName: priced.dealName,
+          }
+        : {}),
     });
   }
 
@@ -526,6 +590,9 @@ export const prepareManualOrderItems = async (
     orderItems,
     subtotal,
     giftWrapTotal: orderItems.reduce((sum, item) => sum + item.giftWrapFee, 0),
+    autoDiscountAmount: basket.autoDiscountAmount,
+    autoDiscountName: basket.autoDiscountName,
+    spend: basket.spend.applied,
   };
 };
 
@@ -536,6 +603,10 @@ export type ManualInsertOrderInput = InsertOrderInput & {
   createdByStaffId?: string | null;
   listShippingCost?: number | null;
   discountReason?: string | null;
+  /** Spec 057: what item deals took off (inside the subtotal) and the spend-and-save deal whose saving is in `discountAmount` */
+  autoDiscountAmount?: number;
+  autoDiscountName?: string | null;
+  spendDealName?: string | null;
   /** COD and bank transfer *not yet received* start PENDING; a received manual transfer is PAID (spec 054 §4.4). */
   paymentStatus?: PaymentStatus;
   orderItems: PreparedOrderItem[];
@@ -560,6 +631,9 @@ export const insertManualOrder = (tx: Prisma.TransactionClient, input: ManualIns
       listShippingCost: input.listShippingCost ?? null,
       discountAmount: input.discountAmount,
       discountReason: input.discountReason ?? null,
+      autoDiscountAmount: input.autoDiscountAmount ?? 0,
+      autoDiscountName: input.autoDiscountName ?? null,
+      spendDealName: input.spendDealName ?? null,
       taxAmount: input.tax,
       total: input.total,
       giftWrapTotal: input.giftWrapTotal,
@@ -580,6 +654,13 @@ export const insertManualOrder = (tx: Prisma.TransactionClient, input: ManualIns
           unitPrice: item.unitPrice,
           totalPrice: item.totalPrice,
           listUnitPrice: item.listUnitPrice ?? null,
+          regularUnitPrice: item.regularUnitPrice ?? null,
+          dealType: item.dealType ?? null,
+          dealName: item.dealName ?? null,
+          kitId: item.kitId ?? null,
+          kitName: item.kitName ?? null,
+          kitGroupId: item.kitGroupId ?? null,
+          kitQuantity: item.kitQuantity ?? null,
           giftWrap: item.giftWrap,
           giftWrapFee: item.giftWrapFee,
           giftMessage: item.giftMessage,

@@ -28,6 +28,8 @@ jest.unstable_mockModule("@config/database.js", () => ({
   prisma: {
     product: { findMany: (args: any) => findMany(args), count: () => count() },
     category: { findMany: async () => [] },
+    // Sale pricing reads the timed-sales switch on every list read (spec 057); off by default.
+    storeSetting: { findMany: async () => [] },
   },
 }));
 

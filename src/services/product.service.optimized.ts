@@ -19,6 +19,8 @@ import {
   presentStaffBrand,
 } from "@services/product-brand.js";
 import { parseBrandSlugs } from "@utils/brand-filter.js";
+import { isTimedSalesEnabled, type SalePricingInput } from "@services/pricing.service.js";
+import { withSalePricingDetail, withSalePricingList } from "@services/product-sale-pricing.js";
 import {
   activeVariantPrices,
   summarizeVariantOptions,
@@ -33,10 +35,46 @@ const CACHE_TTL = {
 };
 
 /**
+ * What the caches below hold: the answer without sale pricing, plus the few fields needed to price it.
+ * Sale pricing is added on every read (spec 057 §5.1), so a switch, edit or archive shows at once and an
+ * ended sale is never served from a cached answer.
+ */
+type Priced = {
+  id: string;
+  price: unknown;
+  variantOptions?: { fromPrice: number; priceVaries: boolean } | null;
+};
+
+type CachedList<T extends Priced> = {
+  result: { products: T[]; pagination: unknown };
+  pricing: SalePricingInput[];
+};
+
+type CachedProduct<T extends Priced & { variants?: Array<{ id: string; price: unknown }> }> = {
+  answer: T;
+  pricing: SalePricingInput;
+};
+
+const withListSalePricing = async <T extends Priced>(entry: CachedList<T>) => ({
+  ...entry.result,
+  products: await withSalePricingList(entry.result.products, entry.pricing),
+});
+
+const withProductSalePricing = <
+  T extends Priced & { variants?: Array<{ id: string; price: unknown }> },
+>(
+  entry: CachedProduct<T>,
+) => withSalePricingDetail(entry.answer, entry.pricing);
+
+/**
  * Optimized getProducts - Fast product listing
  * Uses selective field fetching and caching
  */
-export const getProductsOptimized = async (query: ProductQuery) => {
+export const getProductsOptimized = async (
+  query: ProductQuery,
+  /** Not a public filter: the campaign page's product set (spec 054 FE 3). Part of the cache key. */
+  scope?: Prisma.ProductWhereInput,
+) => {
   const page = parseInt(query.page) || 1;
   const limit = parseInt(query.limit) || 10;
   const skip = (page - 1) * limit;
@@ -69,16 +107,18 @@ export const getProductsOptimized = async (query: ProductQuery) => {
     pageCount: query.pageCount,
     material: query.material,
     packSize: query.packSize,
+    scope,
   });
   const cacheKey = cacheKeys.productList(queryString);
 
   // Check cache first
-  const cached = cache.get(cacheKey);
+  const cached = cache.get<CachedList<Priced>>(cacheKey);
   if (cached) {
-    return cached;
+    return withListSalePricing(cached);
   }
 
-  const where = await buildProductWhere(query);
+  const filters = await buildProductWhere(query);
+  const where: Prisma.ProductWhereInput = scope ? { AND: [filters, scope] } : filters;
 
   // Order by
   let orderBy: Prisma.ProductOrderByWithRelationInput = { createdAt: "desc" };
@@ -102,13 +142,28 @@ export const getProductsOptimized = async (query: ProductQuery) => {
     }
   }
 
-  // Fetch products with selective fields (much faster than include)
-  const [products, total] = await Promise.all([
-    prisma.product.findMany({
+  // Spec 057 §7.4: with timed sales on, "price" order follows the sale price when there is one. The database
+  // cannot order by "sale price, else price", so the ordering is decided on (id, price, currentPrice) alone and
+  // only the requested page's rows are then loaded. Without sales the plain query below is used.
+  const byPrice = query.sortBy === "price_asc" || query.sortBy === "price_desc";
+  let pagePlan: { ids: string[]; total: number } | null = null;
+  if (byPrice && (await isTimedSalesEnabled())) {
+    const ranked = await prisma.product.findMany({
       where,
-      skip,
-      take: limit,
-      orderBy,
+      select: { id: true, price: true, currentPrice: true },
+    });
+    const effective = (row: { price: unknown; currentPrice: unknown }) =>
+      Number(row.currentPrice ?? row.price);
+    const direction = query.sortBy === "price_asc" ? 1 : -1;
+    ranked.sort((a, b) => direction * (effective(a) - effective(b)) || a.id.localeCompare(b.id));
+    pagePlan = { ids: ranked.slice(skip, skip + limit).map((row) => row.id), total: ranked.length };
+  }
+
+  // Fetch products with selective fields (much faster than include)
+  const [rows, total] = await Promise.all([
+    prisma.product.findMany({
+      where: pagePlan ? { id: { in: pagePlan.ids } } : where,
+      ...(pagePlan ? {} : { skip, take: limit, orderBy }),
       select: {
         id: true,
         name: true,
@@ -168,8 +223,14 @@ export const getProductsOptimized = async (query: ProductQuery) => {
         },
       },
     }),
-    prisma.product.count({ where }),
+    pagePlan ? Promise.resolve(pagePlan.total) : prisma.product.count({ where }),
   ]);
+  const products = pagePlan
+    ? (() => {
+        const order = new Map(pagePlan.ids.map((id, index) => [id, index]));
+        return [...rows].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+      })()
+    : rows;
 
   // `includeInactive` reaches here for staff only (the controller drops it for everyone else), and it is part of
   // the cache key, so the staff shape is never served to a shopper.
@@ -186,10 +247,20 @@ export const getProductsOptimized = async (query: ProductQuery) => {
     },
   };
 
-  // Cache the result
-  cache.set(cacheKey, result, CACHE_TTL.PRODUCT_LIST);
+  // Cache the answer and the pricing inputs; sale pricing is added fresh on every read.
+  const entry = {
+    result,
+    pricing: products.map((product) => ({
+      id: product.id,
+      price: Number(product.price),
+      brandId: product.brand?.id ?? null,
+      // Option prices are on the row already; ids are not needed on a list
+      variants: product.variants.map((variant) => ({ price: variant.price })),
+    })),
+  };
+  cache.set(cacheKey, entry, CACHE_TTL.PRODUCT_LIST);
 
-  return result;
+  return withListSalePricing(entry);
 };
 
 /**
@@ -200,9 +271,12 @@ export const getProductBySlugOptimized = async (slug: string) => {
   const cacheKey = cacheKeys.productBySlug(slug);
 
   // Check cache first
-  const cached = cache.get(cacheKey);
+  const cached =
+    cache.get<CachedProduct<Priced & { variants?: Array<{ id: string; price: unknown }> }>>(
+      cacheKey,
+    );
   if (cached) {
-    return cached;
+    return withProductSalePricing(cached);
   }
 
   const product = await prisma.product.findUnique({
@@ -304,10 +378,20 @@ export const getProductBySlugOptimized = async (slug: string) => {
     variantOptions: summarizeVariantOptions(product.variants),
   };
 
-  // Cache the result
-  cache.set(cacheKey, answer, CACHE_TTL.PRODUCT_DETAIL);
+  // Cache the answer and the pricing inputs; sale pricing is added fresh on every read.
+  const entry = {
+    answer,
+    pricing: {
+      id: product.id,
+      price: Number(product.price),
+      brandId: product.brand?.id ?? null,
+      categoryIds: product.categories.map((c) => c.categoryId),
+      variants: product.variants.map((variant) => ({ id: variant.id, price: variant.price })),
+    },
+  };
+  cache.set(cacheKey, entry, CACHE_TTL.PRODUCT_DETAIL);
 
-  return answer;
+  return withProductSalePricing(entry);
 };
 
 /**

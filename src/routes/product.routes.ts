@@ -2,6 +2,10 @@ import { Router } from "express";
 import * as productController from "@controllers/product.controller.js";
 import * as brandController from "@controllers/brand.controller.js";
 import * as bulkOpsController from "@controllers/bulk-operations.controller.js";
+import * as campaignController from "@controllers/campaign.controller.js";
+import * as saleController from "@controllers/sale.controller.js";
+import * as spendDealController from "@controllers/spend-deal.controller.js";
+import * as kitController from "@controllers/kit.controller.js";
 import { authenticate, requireAdmin, optionalAuthenticate } from "@middleware/auth.middleware.js";
 import { validateBody, validateQuery } from "@middleware/validate.middleware.js";
 import { uploadMultipleImages } from "@middleware/upload.middleware.js";
@@ -361,6 +365,55 @@ router.get(
   authenticate,
   requireAdmin,
   productController.getInventoryLogs,
+);
+
+// ============================================
+// PUBLIC CAMPAIGNS (spec 057)
+// ============================================
+router.get(
+  "/campaigns",
+  cachePublicResponse(),
+  optionalAuthenticate,
+  campaignController.listPublicCampaigns,
+);
+router.get(
+  "/campaigns/slugs",
+  cachePublicResponse(),
+  optionalAuthenticate,
+  campaignController.listPublicCampaignSlugs,
+);
+router.get(
+  "/campaigns/slug/:slug/products",
+  cachePublicResponse(),
+  optionalAuthenticate,
+  campaignController.getPublicCampaignProducts,
+);
+router.get(
+  "/campaigns/slug/:slug",
+  cachePublicResponse(),
+  optionalAuthenticate,
+  campaignController.getPublicCampaignBySlug,
+);
+
+// ============================================
+// PUBLIC SALES (spec 057)
+// ============================================
+router.get("/sales", cachePublicResponse(), optionalAuthenticate, saleController.listPublicSales);
+// Live kits (spec 057 §6, §8): empty while the Kits switch is off. The by-slug route is declared first only for
+// readability; the two paths cannot clash.
+router.get("/kits", cachePublicResponse(), optionalAuthenticate, kitController.listPublicKits);
+router.get(
+  "/kits/slug/:slug",
+  cachePublicResponse(),
+  optionalAuthenticate,
+  kitController.getPublicKitBySlug,
+);
+// Live spend-and-save terms (spec 057 §8): empty while the Spend and save switch is off.
+router.get(
+  "/spend-deals",
+  cachePublicResponse(),
+  optionalAuthenticate,
+  spendDealController.listPublicSpendDeals,
 );
 
 export default router;

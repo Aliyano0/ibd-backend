@@ -45,7 +45,14 @@ describe("feature switches", () => {
     expect(await svc.isFeatureEnabled("giftWrap")).toBe(false);
     expect(await svc.getGiftWrapFee()).toBe(200);
     expect(await svc.getPublicStoreSettings()).toEqual({
-      features: { giftWrap: false, reviewInvites: false },
+      features: {
+        giftWrap: false,
+        reviewInvites: false,
+        timedSales: false,
+        kits: false,
+        quantityDeals: false,
+        spendAndSave: false,
+      },
       giftWrapFee: 200,
     });
   });

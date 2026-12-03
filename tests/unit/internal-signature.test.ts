@@ -257,6 +257,10 @@ describe("enforce mode — storefront service calls", () => {
     "/api/v1/store-settings",
     "/api/v1/variants/v1/images",
     "/api/v1/payments/xpay/config",
+    "/api/v1/campaigns/slugs",
+    "/api/v1/campaigns/slug/back-to-school/products",
+    "/api/v1/kits",
+    "/api/v1/kits/slug/study-starter",
   ])("serves the public read %s with a static signature", async (url) => {
     const res = await request(app).get(url).set(staticHeaders(url));
     expect(res.status).toBe(200);

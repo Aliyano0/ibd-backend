@@ -2,6 +2,7 @@ import { prisma } from "@config/database.js";
 import { BadRequestError, NotFoundError } from "@utils/errors.js";
 import logger from "@utils/logger.js";
 import { activeVariantPrices, summarizeVariantOptions } from "@services/variant-selection.js";
+import { withSalePricingList } from "@services/product-sale-pricing.js";
 
 // ============================================
 // WISHLIST SERVICE (Spec 040 §4)
@@ -23,8 +24,13 @@ export interface WishlistProductItem {
   image: string | null;
   stockQuantity: number;
   hasVariants: boolean;
-  /** `null` when there is nothing to choose (spec 051 §7.6) */
-  variantOptions: { fromPrice: number; priceVaries: boolean } | null;
+  /** `null` when there is nothing to choose (spec 051 §7.6); `fromSalePrice` once a sale lowers an option (spec 057) */
+  variantOptions: { fromPrice: number; priceVaries: boolean; fromSalePrice?: number } | null;
+  /** Live sale (spec 057): the regular price and today's sale price, as product cards carry them. `salePrice` is null when no sale applies. */
+  regularPrice?: number;
+  salePrice?: number | null;
+  saleEndsAt?: Date | null;
+  dealName?: string | null;
   /** False when the product exists but has been deactivated/removed from sale */
   available: boolean;
 }
@@ -57,7 +63,7 @@ export const getWishlist = async (userId: string): Promise<WishlistProductItem[]
     },
   });
 
-  return items.map((item) => ({
+  const entries: WishlistProductItem[] = items.map((item) => ({
     id: item.id,
     productId: item.productId,
     addedAt: item.createdAt,
@@ -71,6 +77,35 @@ export const getWishlist = async (userId: string): Promise<WishlistProductItem[]
     variantOptions: summarizeVariantOptions(item.product.variants),
     available: item.product.isActive,
   }));
+
+  // Today's sale prices, decided on every read like the product cards' (spec 057 §5.1, §8): the same four fields,
+  // with `salePrice` null while nothing is on sale. A quantity deal or spend and save needs a cart, so the
+  // wishlist does not show them.
+  const priced = await withSalePricingList(
+    entries.map((entry) => ({
+      id: entry.productId,
+      price: entry.price,
+      variantOptions: entry.variantOptions,
+    })),
+  );
+  return entries.map((entry, index) => {
+    const sale = priced[index] as {
+      regularPrice?: number;
+      salePrice?: number | null;
+      saleEndsAt?: Date | null;
+      dealName?: string | null;
+      variantOptions?: WishlistProductItem["variantOptions"];
+    };
+    if (sale.regularPrice === undefined) return entry;
+    return {
+      ...entry,
+      regularPrice: sale.regularPrice,
+      salePrice: sale.salePrice ?? null,
+      saleEndsAt: sale.saleEndsAt ?? null,
+      dealName: sale.dealName ?? null,
+      variantOptions: sale.variantOptions ?? entry.variantOptions,
+    };
+  });
 };
 
 /**

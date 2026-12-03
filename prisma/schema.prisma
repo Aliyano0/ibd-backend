@@ -170,6 +170,9 @@ model Product {
   description         String?
   sku                 String                 @unique
   price               Decimal                @db.Decimal(10, 2)
+  /// Spec 057 §7.4: the listing price while a timed sale applies (on the same basis as `price`). Empty means
+  /// `price`. For the price filter and sort only; orders never read it.
+  currentPrice        Decimal?               @db.Decimal(10, 2)
   stockQuantity       Int                    @default(0)
   lowStockThreshold   Int                    @default(10)
   isFeatured          Boolean                @default(false)
@@ -199,6 +202,7 @@ model Product {
   variants            ProductVariant[]
   reviews             Review[]
   wishlistItems       WishlistItem[]
+  kitItems            KitItem[]
 
   @@index([slug])
   @@index([sku])
@@ -248,6 +252,7 @@ model ProductVariant {
   updatedAt     DateTime               @updatedAt
   product       Product                @relation(fields: [productId], references: [id], onDelete: Cascade)
   images        ProductVariantImage[]
+  kitItems      KitItem[]
 
   @@index([productId])
   @@index([sku])
@@ -371,6 +376,7 @@ model Cart {
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
   items     CartItem[]
+  kits      CartKit[]
   user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("carts")
@@ -513,6 +519,13 @@ model Order {
   shippingMethodId  String?           @map("shipping_method_id")
   promoCodeId       String?           @map("promo_code_id")
   discountAmount    Decimal @default(0) @map("discount_amount") @db.Decimal(10, 2)
+  /// Sum of automatic discounts (timed sales, quantity deals, spend and save) applied to the order (spec 057).
+  autoDiscountAmount Decimal              @default(0) @map("auto_discount_amount") @db.Decimal(10, 2)
+  /// Name of the automatic deal that contributed to `autoDiscountAmount` (spec 057).
+  autoDiscountName   String?              @map("auto_discount_name")
+  /// Name of the spend-and-save deal whose saving is in `discountAmount` (spec 057 §5.3). Empty when a promo code
+  /// or a manual discount is what `discountAmount` holds.
+  spendDealName      String?              @map("spend_deal_name")
   /// Sum of the line gift-wrap fees (spec 047). Part of `total`, but NOT of the free-delivery amount, which is goods only.
   giftWrapTotal     Decimal @default(0) @map("gift_wrap_total") @db.Decimal(10, 2)
   invoice           Invoice?
@@ -581,6 +594,22 @@ model OrderItem {
   quantity          Int
   unitPrice         Decimal  @db.Decimal(10, 2)
   totalPrice        Decimal  @db.Decimal(10, 2)
+  /// The regular unit price before any deal was applied (spec 057).
+  regularUnitPrice  Decimal?  @map("regular_unit_price") @db.Decimal(10, 2)
+  /// The deal type that set this line's price, if any (spec 057).
+  dealType          String?   @map("deal_type")
+  /// The name of the deal that set this line's price, if any (spec 057).
+  dealName          String?   @map("deal_name")
+  /// Kits (spec 057 §6): a kit is sold as one order line per part, all sharing `kitGroupId`. `kitId` and `kitName`
+  /// are plain copies (not a link): orders keep the name they were bought under, and a used kit is archived,
+  /// never deleted. For these lines `totalPrice` is the truth (the kit price split over the parts): it is not
+  /// `unitPrice` × `quantity`.
+  kitId             String?  @map("kit_id")
+  kitName           String?  @map("kit_name")
+  kitGroupId        String?  @map("kit_group_id")
+  /// How many kits this group is, so a screen can say "2 × Back to School Kit". Each part line's `quantity` is the
+  /// units per kit times this.
+  kitQuantity       Int?     @map("kit_quantity")
   /// Spec 054: catalogue price snapshot when a staff member overrode the line price; null otherwise.
   listUnitPrice     Decimal? @map("list_unit_price") @db.Decimal(10, 2)
   /// Gift wrap (spec 047): one fee per line. `giftWrapFee` is the fee charged at purchase time (a snapshot, so a later
@@ -595,6 +624,7 @@ model OrderItem {
 
   @@index([orderId])
   @@index([productId])
+  @@index([kitGroupId])
   @@map("order_items")
 }
 
@@ -767,6 +797,8 @@ model DraftOrder {
   shippingAddress        Json
   billingAddress         Json
   items                  Json          // [{ productId, variantId?, quantity }]
+  /// Kits in the checkout (spec 057 §6): [{ kitId, quantity, choices }]. Null for a checkout without kits.
+  kits                   Json?
 
   paymentMethod          PaymentMethod
   paymentAccountSelected String?
@@ -976,4 +1008,180 @@ model StoreSetting {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("store_settings")
+}
+
+// ============================================
+// TIMED DISCOUNTS, CAMPAIGNS AND KITS (spec 057)
+// ============================================
+
+/// A time-bounded promotion with a name, dates and optional homepage banner.
+/// A sale may belong to a campaign; when it does, it is live only while both
+/// the sale and its campaign are live (§3).
+model Campaign {
+  id             String         @id @default(cuid())
+  name           String
+  slug           String         @unique
+  title          String?
+  intro          String?
+  /// Cloudinary URL for the hero image, or absent when a colour is used instead.
+  heroImage      String?
+  heroColor      String?
+  bannerText     String?
+  showOnHomepage Boolean        @default(false)
+  seoTitle       String?
+  seoDescription String?
+  startsAt       DateTime
+  endsAt         DateTime?
+  isActive       Boolean        @default(true)
+  archivedAt     DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  sales          Sale[]
+  quantityDeals  QuantityDeal[]
+  spendDeals     SpendDeal[]
+  kits           Kit[]
+
+  @@index([isActive])
+  @@index([startsAt, endsAt])
+  @@map("campaigns")
+}
+
+/// A timed sale: a percentage or fixed-amount discount on targeted products,
+/// categories and/or brands. All amounts are calculated from the regular price.
+model Sale {
+  id           String       @id @default(cuid())
+  name         String
+  discountType DiscountType @default(PERCENTAGE)
+  value        Decimal      @db.Decimal(10, 2)
+  /// Targets: { products?: string[], categories?: string[], brands?: string[] }.
+  /// A category target covers its subcategories (§5.1).
+  targets      Json
+  startsAt     DateTime
+  endsAt       DateTime?
+  isActive     Boolean      @default(true)
+  campaignId   String?
+  campaign     Campaign?    @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  archivedAt   DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([campaignId])
+  @@index([isActive])
+  @@index([startsAt, endsAt])
+  @@map("sales")
+}
+
+/// A quantity deal: buy N or more of targeted items for a lower unit price.
+/// `scope` is SAME_PRODUCT (units of one product, all options together) or
+/// MIXED_GROUP (units of all targeted items together).
+model QuantityDeal {
+  id         String    @id @default(cuid())
+  name       String
+  scope      String // "SAME_PRODUCT" | "MIXED_GROUP"
+  /// Targets: { products?: string[], categories?: string[], brands?: string[] }.
+  targets    Json
+  /// Tiers: [{ minQuantity: int (>=2), type: "PERCENTAGE"|"FIXED_AMOUNT", value: decimal }].
+  tiers      Json
+  startsAt   DateTime
+  endsAt     DateTime?
+  isActive   Boolean   @default(true)
+  campaignId String?
+  campaign   Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([campaignId])
+  @@index([isActive])
+  @@index([startsAt, endsAt])
+  @@map("quantity_deals")
+}
+
+/// A spend-and-save deal: spend at least `minimum` on full-price items to save.
+model SpendDeal {
+  id           String       @id @default(cuid())
+  name         String
+  minimum      Decimal      @db.Decimal(10, 2)
+  discountType DiscountType @default(PERCENTAGE)
+  value        Decimal      @db.Decimal(10, 2)
+  /// Optional cap on the discount amount.
+  maximum      Decimal?     @db.Decimal(10, 2)
+  startsAt     DateTime
+  endsAt       DateTime?
+  isActive     Boolean      @default(true)
+  campaignId   String?
+  campaign     Campaign?    @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  archivedAt   DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([campaignId])
+  @@index([isActive])
+  @@index([startsAt, endsAt])
+  @@map("spend_deals")
+}
+
+/// A kit: a fixed set of products sold at a set price. The shopper picks size
+/// or colour where the admin allows it.
+model Kit {
+  id          String    @id @default(cuid())
+  name        String
+  slug        String    @unique
+  description String?
+  /// Up to 5 Cloudinary image URLs, in display order. Empty: the storefront shows the first image of each part.
+  images      String[]  @default([])
+  price       Decimal   @db.Decimal(10, 2)
+  /// Optional window; when absent the kit is always available while switched on.
+  startsAt    DateTime?
+  endsAt      DateTime?
+  isActive    Boolean   @default(true)
+  campaignId  String?
+  campaign    Campaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  archivedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  items       KitItem[]
+  cartKits    CartKit[]
+
+  @@index([isActive])
+  @@index([startsAt, endsAt])
+  @@map("kits")
+}
+
+model KitItem {
+  id                   String          @id @default(cuid())
+  kitId                String
+  productId            String
+  variantId            String? // When set, this variant is fixed; when absent the shopper chooses.
+  shopperChoosesOption Boolean         @default(false) @map("shopper_chooses_option")
+  quantity             Int
+  kit                  Kit             @relation(fields: [kitId], references: [id], onDelete: Cascade)
+  product              Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant              ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+
+  @@index([kitId])
+  @@index([productId])
+  @@map("kit_items")
+}
+
+/// A kit in an account cart (spec 057 §6). One line holds `quantity` kits that share one set of `choices`
+/// (the option the shopper picked for each part they choose: { [kitItemId]: variantId }). Picking differently is
+/// a second line. The same kit with the same choices is one line.
+model CartKit {
+  id        String   @id @default(cuid())
+  cartId    String
+  kitId     String
+  quantity  Int      @default(1)
+  choices   Json     @default("{}")
+  /// Stable text form of `choices`, so the same kit with the same picks is found as one line.
+  choicesKey String  @default("") @map("choices_key")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  kit       Kit      @relation(fields: [kitId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, kitId, choicesKey])
+  @@index([cartId])
+  @@index([kitId])
+  @@map("cart_kits")
 }

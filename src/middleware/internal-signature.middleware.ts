@@ -43,6 +43,8 @@ export const SERVICE_GET_PREFIXES = [
   "/store-settings",
   "/variants",
   "/payments/xpay/config",
+  "/campaigns",
+  "/kits",
 ] as const;
 
 /** Under an allowed prefix but never for a service call. */

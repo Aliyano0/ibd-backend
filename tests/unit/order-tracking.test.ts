@@ -110,6 +110,61 @@ describe("trackGuestOrder", () => {
     expect(result).not.toHaveProperty("payment");
   });
 
+  it("carries the price parts, so the lines add up to the total (spec 057 FE 4c)", async () => {
+    findFirst.mockResolvedValue({
+      ...row,
+      subtotal: "900.00",
+      shippingCost: "250.00",
+      taxAmount: "0.00",
+      discountAmount: "100.00",
+      autoDiscountAmount: "150.00",
+      autoDiscountName: "Pen bulk price",
+      spendDealName: "Spend 800 save 100",
+      giftWrapTotal: "0.00",
+      total: "1050.00",
+      items: [
+        {
+          id: "itm_1",
+          productName: "Pen",
+          sku: "PEN",
+          quantity: 3,
+          unitPrice: "300.00",
+          totalPrice: "900.00",
+          regularUnitPrice: "350.00",
+          dealType: "QUANTITY",
+          dealName: "Pen bulk price",
+          kitName: null,
+          kitGroupId: null,
+          kitQuantity: null,
+          giftWrapFee: "0",
+          product: null,
+        },
+      ],
+    });
+    const result: any = await trackGuestOrder("sara@example.com", "IBD-QK418");
+    expect(result).toMatchObject({
+      subtotal: 900,
+      shippingCost: 250,
+      tax: 0,
+      discountAmount: 100,
+      autoDiscountAmount: 150,
+      autoDiscountName: "Pen bulk price",
+      spendDealName: "Spend 800 save 100",
+      total: 1050,
+    });
+    expect(result.subtotal + result.shippingCost + result.tax - result.discountAmount).toBe(
+      result.total,
+    );
+    expect(result.items[0]).toMatchObject({
+      regularUnitPrice: 350,
+      dealType: "QUANTITY",
+      dealName: "Pen bulk price",
+      kitGroupId: null,
+    });
+    // Staff-only wording never reaches a customer.
+    expect(result).not.toHaveProperty("discountReason");
+  });
+
   it("carries the chosen size or colour and the product slug, as the emails do (spec 051 §7.9)", async () => {
     findFirst.mockResolvedValue({
       ...row,

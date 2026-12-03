@@ -22,6 +22,7 @@ import { prisma } from "@config/database.js";
 import { sendAdminOrderNotification, sendOrderReceiptEmail } from "./email.service.js";
 import type { OrderReceiptData } from "./email.service.js";
 import logger from "@utils/logger.js";
+import { collapseKitLines } from "@services/kit-email.js";
 import { emailGiftWrap } from "@services/gift-wrap.service.js";
 
 /**
@@ -56,6 +57,9 @@ export interface OrderReceiptSource {
     giftWrap?: boolean | null;
     giftWrapFee?: unknown;
     giftMessage?: string | null;
+    kitGroupId?: string | null;
+    kitName?: string | null;
+    kitQuantity?: number | null;
   }>;
   giftWrapTotal?: unknown;
 }
@@ -139,7 +143,7 @@ export const buildOrderReceiptData = (
     customerName: identity.customerName,
     customerEmail: identity.customerEmail,
     userId: order.userId ?? "",
-    items: order.items.map((item) => ({
+    items: collapseKitLines(order.items).map((item) => ({
       name: item.productName,
       sku: item.sku,
       quantity: item.quantity,

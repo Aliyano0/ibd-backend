@@ -13,6 +13,7 @@ import {
 import { sendXPayReconciliationReport } from "./xpay-reconcile-report.job.js";
 import { sendOpsDigest } from "./ops-digest.job.js";
 import { sendDueReviewInvites } from "@services/review-invite.service.js";
+import { startDealBoundaryScheduler } from "@services/deal-boundary.service.js";
 
 /**
  * Scheduled jobs (Spec 023)
@@ -152,6 +153,10 @@ export const initializeJobs = (): void => {
   cron.schedule("5 3 * * *", () => {
     runDetached("job.ops-digest", withJobMetrics("ops-digest", sendOpsDigest));
   });
+
+  // Spec 057 §7.3: catch up on deal boundaries missed while down, then wait for the next one. Not a cron: it
+  // sleeps until the next start or end and queries the database only then.
+  runDetached("job.deal-boundary-start", startDealBoundaryScheduler);
 
   initialized = true;
   logger.info(

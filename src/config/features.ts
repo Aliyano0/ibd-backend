@@ -60,6 +60,38 @@ export const FEATURES = {
       max: 30,
     },
   },
+  timedSales: {
+    id: "timedSales",
+    key: "feature.timed_sales",
+    label: "Timed sales",
+    description:
+      "Time-limited percentage or fixed-amount discounts on products, categories and brands. Shoppers see the struck-through regular price and the sale end date.",
+    defaultEnabled: false,
+  },
+  kits: {
+    id: "kits",
+    key: "feature.kits",
+    label: "Kits",
+    description:
+      "Fixed sets of products sold at a set price. The shopper picks size or colour where the admin allows it.",
+    defaultEnabled: false,
+  },
+  quantityDeals: {
+    id: "quantityDeals",
+    key: "feature.quantity_deals",
+    label: "Quantity deals",
+    description:
+      "Buy more, save more: tiered discounts when a shopper buys N or more units of targeted items.",
+    defaultEnabled: false,
+  },
+  spendAndSave: {
+    id: "spendAndSave",
+    key: "feature.spend_and_save",
+    label: "Spend and save",
+    description:
+      "Spend at least a minimum on full-price items to get an automatic discount. The biggest saving applies when several deals match.",
+    defaultEnabled: false,
+  },
 } as const satisfies Record<string, FeatureDefinition>;
 
 export type FeatureId = keyof typeof FEATURES;

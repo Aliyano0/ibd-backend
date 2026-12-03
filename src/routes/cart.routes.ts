@@ -2,7 +2,12 @@ import { Router } from "express";
 import * as cartController from "@controllers/cart.controller.js";
 import { authenticate } from "@middleware/auth.middleware.js";
 import { validateBody } from "@middleware/validate.middleware.js";
-import { addToCartSchema, updateCartItemSchema } from "@validators/cart.validator.js";
+import {
+  addToCartSchema,
+  updateCartItemSchema,
+  addKitToCartSchema,
+  updateCartKitSchema,
+} from "@validators/cart.validator.js";
 
 const router = Router();
 
@@ -26,6 +31,21 @@ router.put(
 
 // Remove item from cart
 router.delete("/cart/items/:cartItemId", authenticate, cartController.removeFromCart);
+
+// Kits in the cart (spec 057 §6)
+router.post(
+  "/cart/kits",
+  authenticate,
+  validateBody(addKitToCartSchema),
+  cartController.addKitToCart,
+);
+router.put(
+  "/cart/kits/:cartKitId",
+  authenticate,
+  validateBody(updateCartKitSchema),
+  cartController.updateCartKit,
+);
+router.delete("/cart/kits/:cartKitId", authenticate, cartController.removeKitFromCart);
 
 // Clear cart
 router.delete("/cart", authenticate, cartController.clearCart);

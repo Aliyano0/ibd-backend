@@ -16,6 +16,7 @@ import { captureRawBody } from "@middleware/raw-body.middleware.js";
 import { internalSignature } from "@middleware/internal-signature.middleware.js";
 import { httpMetrics } from "@utils/http-metrics.middleware.js";
 import { clearPublicCacheOnWrite } from "@utils/public-cache.js";
+import { refreshListingPricesOnWrite } from "@utils/listing-price-hook.js";
 import { APP_CONFIG } from "@utils/constants.js";
 import healthRoutes from "@routes/health.routes.js";
 import authRoutes from "@routes/auth.routes.js";
@@ -123,6 +124,8 @@ export const createApp = (): Express => {
   // Spec 050: a successful write (admin edit, order, review…) empties the public catalogue cache,
   // so the next storefront read sees the change. Logins, carts and profile writes are exempt.
   app.use(clearPublicCacheOnWrite(apiPrefix));
+  // Spec 057 §7.4: product, category and brand edits can change which sale reaches a product.
+  app.use(refreshListingPricesOnWrite(apiPrefix));
 
   // Health check routes
   app.use(`${apiPrefix}/health`, healthRoutes);

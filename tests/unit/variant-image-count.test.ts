@@ -13,10 +13,16 @@ const findMany = jest.fn<(a: any) => Promise<any>>(async () => [
   { id: "v2", productId: "p1", attributes: { color: "blue" }, _count: { images: 0 } },
 ]);
 const db = {
-  product: { findUnique: jest.fn(async () => ({ id: "p1", isActive: true })) },
+  product: { findUnique: jest.fn(async () => ({ id: "p1", isActive: true, price: 100 })) },
   productVariant: { findMany: (a: any) => findMany(a) },
 };
 jest.unstable_mockModule("@config/database.js", () => ({ prisma: db }));
+// Sale pricing is not what this file is about (its own test is in campaign-sale-api.db.test.ts, "O-var"):
+// pass the rows through.
+jest.unstable_mockModule("@services/product-sale-pricing.js", () => ({
+  withSalePricingList: async (rows: unknown) => rows,
+  withSalePricingDetail: async (product: unknown) => product,
+}));
 
 const svc = await import("@services/product.service.js");
 
