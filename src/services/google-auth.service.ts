@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { google } from "googleapis";
+import { OAuth2Client } from "google-auth-library";
 import { prisma } from "@config/database.js";
 import { generateTokenPair } from "@config/jwt.js";
 import { InternalServerError, BadRequestError, ForbiddenError } from "@utils/errors.js";
@@ -7,6 +7,22 @@ import type { User, Prisma } from "@prisma/client";
 import type { AuthUser } from "@/src/types/express.js";
 import type { GoogleAuthOptions } from "../types/common.js";
 import { hashToken } from "@utils/token-hash.js";
+
+/**
+ * Spec 060: Google sign-in uses `google-auth-library` directly. The `googleapis` package (204 MB, type
+ * definitions for every Google API) was imported only for this flow and made the TypeScript build need more
+ * memory than a 2 GB server has.
+ */
+export const GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo";
+
+/** The fields of Google's v2 userinfo answer this flow reads. */
+interface GoogleUserInfo {
+  id?: string | null;
+  email?: string | null;
+  verified_email?: boolean | null;
+  name?: string | null;
+  picture?: string | null;
+}
 
 // Initialize OAuth2 client
 const getOAuth2Client = () => {
@@ -20,7 +36,7 @@ const getOAuth2Client = () => {
     );
   }
 
-  return new google.auth.OAuth2(clientId, clientSecret, callbackUrl);
+  return new OAuth2Client({ clientId, clientSecret, redirectUri: callbackUrl });
 };
 
 /**
@@ -104,8 +120,10 @@ export const handleGoogleCallback = async (
   oauth2Client.setCredentials(tokens);
 
   // Fetch user profile from Google
-  const oauth2 = google.oauth2({ version: "v2", auth: oauth2Client });
-  const { data: googleProfile } = await oauth2.userinfo.get();
+  // Spec 060: the same endpoint `googleapis`' oauth2.userinfo.get() called, through google-auth-library alone.
+  const { data: googleProfile } = await oauth2Client.request<GoogleUserInfo>({
+    url: GOOGLE_USERINFO_URL,
+  });
 
   if (!googleProfile.email) {
     throw new BadRequestError("Failed to retrieve email from Google");

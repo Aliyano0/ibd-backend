@@ -1,0 +1,132 @@
+# Production deploy to the DigitalOcean droplet (spec 060). Replaces deploy-production.yml (Hugging Face Space) at the
+# cutover; until then it is never run. Like that workflow, **the manual gate is that it never starts on its own**: push
+# to main, wait for CI to go green, then Actions → "Deploy to droplet" → Run workflow → branch main → type `deploy`.
+#
+# Why the image is built here and uploaded: a 1 vCPU / 2 GB droplet cannot build this project reliably (spec 060 §3),
+# and uploading the image (`docker save | ssh docker load`) needs no registry, so no registry storage bill and no
+# registry password on the droplet. Only the SSH key below can reach the server.
+#
+# Order: build the image (a failed build stops before anything changes), upload it (the running API is untouched),
+# migrate the production database, switch the API (deploy/droplet/deploy.sh, which rolls back by itself when the new
+# image is unhealthy), then a smoke test through the public address. Migrations must stay additive (expand, then contract
+# in a later release): if the switch fails, the old code runs on the new schema.
+#
+# Settings (Settings → Secrets and variables → Actions, repository level):
+#   variables:  DROPLET_HOST (the droplet's IP or name), DROPLET_USER (deploy), API_URL (https://api.<your domain>)
+#   secrets:    DROPLET_SSH_KEY (private half of a key made only for this workflow)
+#               DROPLET_KNOWN_HOSTS (the droplet's host key line, from `ssh-keyscan -t ed25519 <host>`, checked by hand)
+#               PROD_DATABASE_DIRECT_URL (the production Neon DIRECT connection string, already set for the Space deploy)
+name: Deploy to droplet
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type "deploy" to migrate and deploy production on the droplet
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  # To read whether CI succeeded for this commit.
+  actions: read
+
+jobs:
+  deploy:
+    name: Build, upload, migrate, switch, smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Shared with deploy-production.yml: two production deploys never overlap, and a migration is never cut off.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Check the confirmation, the branch and that CI passed for this commit
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$CONFIRM" != "deploy" ]; then
+            echo "::error::Type deploy in the confirm box to deploy production."
+            exit 1
+          fi
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Production is deployed from main only (this run is on $GITHUB_REF)."
+            exit 1
+          fi
+          passed="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq .total_count)"
+          if [ "$passed" -lt 1 ]; then
+            echo "::error::CI has not succeeded for $GITHUB_SHA. Wait for it to finish green, then run this again."
+            exit 1
+          fi
+      - name: Check the deploy settings
+        env:
+          DROPLET_HOST: ${{ vars.DROPLET_HOST }}
+          DROPLET_USER: ${{ vars.DROPLET_USER }}
+          API_URL: ${{ vars.API_URL }}
+          DROPLET_SSH_KEY: ${{ secrets.DROPLET_SSH_KEY }}
+          DROPLET_KNOWN_HOSTS: ${{ secrets.DROPLET_KNOWN_HOSTS }}
+          PROD_DATABASE_DIRECT_URL: ${{ secrets.PROD_DATABASE_DIRECT_URL }}
+        run: |
+          missing=""
+          for name in DROPLET_HOST DROPLET_USER API_URL DROPLET_SSH_KEY DROPLET_KNOWN_HOSTS PROD_DATABASE_DIRECT_URL; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing deploy settings:$missing"
+            exit 1
+          fi
+          echo "TAG=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the production image
+        run: docker build --pull -t "ibd-backend:$TAG" .
+      - name: Set up SSH to the droplet
+        env:
+          DROPLET_SSH_KEY: ${{ secrets.DROPLET_SSH_KEY }}
+          DROPLET_KNOWN_HOSTS: ${{ secrets.DROPLET_KNOWN_HOSTS }}
+          DROPLET_HOST: ${{ vars.DROPLET_HOST }}
+          DROPLET_USER: ${{ vars.DROPLET_USER }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DROPLET_SSH_KEY" > ~/.ssh/droplet
+          chmod 600 ~/.ssh/droplet
+          printf '%s\n' "$DROPLET_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # The host key is pinned (known_hosts above); an unknown or changed key stops the deploy.
+          printf 'Host droplet\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/droplet\n  IdentitiesOnly yes\n  BatchMode yes\n  StrictHostKeyChecking yes\n  ServerAliveInterval 30\n' \
+            "$DROPLET_HOST" "$DROPLET_USER" > ~/.ssh/config
+          ssh droplet 'docker version --format "Docker {{.Server.Version}} on the droplet"; free -m | sed -n 1,3p'
+      - name: Upload the image to the droplet
+        run: |
+          docker image ls "ibd-backend:$TAG" --format 'Uploading {{.Repository}}:{{.Tag}} ({{.Size}})'
+          docker save "ibd-backend:$TAG" | gzip -1 | ssh droplet 'gunzip | docker load'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - name: Apply migrations to the production database
+        run: npx prisma migrate deploy
+        env:
+          DIRECT_URL: ${{ secrets.PROD_DATABASE_DIRECT_URL }}
+      - name: Switch the API to the new image (rolls back by itself if unhealthy)
+        run: ssh droplet "bash -s -- $TAG" < deploy/droplet/deploy.sh
+      - name: Smoke test through the public address
+        env:
+          API_URL: ${{ vars.API_URL }}
+        run: |
+          for i in $(seq 1 12); do
+            code="$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$API_URL/api/v1/health/db" || true)"
+            if [ "$code" = "200" ]; then
+              echo "Public health check: 200"
+              exit 0
+            fi
+            echo "Public health check answered $code; retrying"
+            sleep 5
+          done
+          echo "::error::$API_URL/api/v1/health/db did not answer 200. The API is running on the droplet; check Caddy and DNS."
+          exit 1
+      - name: Remove the SSH key from the runner
+        if: always()
+        run: rm -f ~/.ssh/droplet ~/.ssh/config

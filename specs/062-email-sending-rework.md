@@ -1,0 +1,165 @@
+# 062 — Email sending rework: Brevo API and one shared email theme
+
+**Status:** plan for discussion (2026-12-03). Nothing built. Builds on the July 2026 email upgrade (`specs/email-upgrade/`),
+which added the token security, rate limits, `EmailLog` and the Brevo webhook; all of that stays.
+
+## 1. Goals
+
+1. **Send through Brevo's API directly**: one `fetch` call instead of the Brevo SDK and the SMTP (Nodemailer) path.
+2. **One shared email theme that matches the storefront**: the same colours, fonts, logo, buttons and footer details as
+   the site, written once and used by every email.
+3. **Safe by default**: every value placed in an email is escaped automatically, so a customer name or gift message
+   can never inject markup.
+4. Smaller and faster builds (spec 060 §4): the Brevo SDK is today the largest set of type files TypeScript loads.
+
+Not in scope: new emails, marketing emails, changes to when emails are sent.
+
+## 2. Today (measured 2026-12-03)
+
+| Item | Today |
+|---|---|
+| Templates | `services/email.service.ts`, 2,731 lines, **19 send functions** (plus one alias), **17 complete HTML documents** each with its own `<head>`, styles, header and footer; 6 use a `<style>` block (some email apps drop it). Two more documents in `ops-alert.service.ts` and `jobs/ops-digest.job.ts` |
+| Look | Arial, navy `#1a365d` (not the storefront's `#2d3473`), grey boxes, text "Iqbal Book Depot" instead of the logo. Different from the site, and slightly different from one email to the next |
+| Escaping | By hand: `escapeHtml(...)` is called 23 times. Any value someone forgets to wrap is placed as raw HTML |
+| Sending | `EMAIL_SERVICE` chooses Nodemailer (SMTP, the default) or Brevo. Brevo goes through `@getbrevo/brevo` (19 MB, 815 type files) for one call. `sendTransactionalEmail` and the `BREVO_TEMPLATE_*` settings (templates kept in the Brevo dashboard) are not used by any code |
+| Tracking | `EmailLog` row per send; `POST /api/v1/webhooks/brevo` updates it by `messageId` (delivered, opened, clicked, bounced). Unchanged by this spec |
+| Test guard | `tests/setup.ts` forces the credential-less path, and `tests/unit/email-test-guard.test.ts` pins it, after a test run once sent 21 real emails |
+
+The 19 emails:
+
+- **Customers (13):** verification, password reset, welcome, order receipt, order awaiting payment check, payment
+  approved, payment rejected, order shipped, order delivered, review invite, abandoned cart, card payment failed, card
+  payment expired.
+- **Shop staff and operations (6, plus 2 documents elsewhere):** new web order, new manual order, payment receipt to
+  check, card amount mismatch, XPay reconciliation report (also used as the ops alert), bulk-order inquiry; ops alert
+  (`ops-alert.service.ts`) and daily ops digest (`ops-digest.job.ts`).
+- Building blocks used inside those emails: gift-wrap line, courier tracking block, pending-verification text, shipped
+  email body, kit lines (`kit-email.ts`).
+
+## 3. React Email or plain templates?
+
+Measured 2026-12-03 in a scratch project with `react-email` 6.11.18 (since version 6 the components, `render` and the CLI
+are one package), `react` and `react-dom` 19.3.1:
+
+| | React Email | Plain TypeScript templates |
+|---|---|---|
+| Added to the production image | **74 MB**, 91 packages (React, React DOM, Prettier, Babel, esbuild, Prism, Tailwind engine) | 0 |
+| Extra files for TypeScript | about 30 (plus React's types) | 0 |
+| Memory | +34 MB after the first render | none |
+| Speed | 125 ms for the first email, then about 2 ms each | Plain string building (not measured; no startup cost) |
+| Backend changes needed | JSX in `tsconfig.json`, `.tsx` in Jest, ESLint and the build; React as a runtime dependency of an API | none |
+| What it gives | Ready components that handle Outlook quirks, a preview server, Tailwind classes in emails | We write about 10 small helpers once (§4.2); preview by a script (§4.4) |
+
+**Verdict: React Email fits** (74 MB in a 2 GB server with 1.5 GB free is not a problem, and it rendered fine), **but
+plain templates fit better here.** About 20 emails with one look do not need a component framework. React Email would
+put React and a bundler into a lean API to save writing about 10 helpers, and its Tailwind support would not read the
+storefront's Tailwind 4 theme anyway (the colours would still be copied). Recommended: plain TypeScript templates.
+
+## 4. Design
+
+### 4.1 Sending: `services/email/brevo-client.ts`
+
+- `POST https://api.brevo.com/v3/smtp/email` with the `api-key` header, `sender` (`EMAIL_FROM`, `EMAIL_FROM_NAME`),
+  `to`, `subject`, `htmlContent`, optional `replyTo` (the shop address on customer emails) and `tags` (the email type,
+  for Brevo's reports and the webhook).
+- Response `messageId` is stored in `EmailLog` as today.
+- 10 s timeout (`AbortSignal.timeout`). **One** retry, only for `429` or `503` and only when Brevo said so; never after
+  a timeout, because Brevo has no idempotency key and the email may have gone out. The existing
+  `utils/circuit-breaker.ts` stops calling Brevo for a minute after repeated failures.
+- Never throws to the caller (as today: a failed email must not fail an order); it logs and records `FAILED`.
+- No API key (development, tests): the email is logged, not sent, exactly like today's credential-less path. The test
+  guard changes from "SMTP without a password" to "no Brevo key, and `fetch` to `api.brevo.com` fails the test".
+- Plain-text part: Brevo's documentation shows one body type per request (`htmlContent` or `textContent`). Phase 1
+  checks with a real send whether both may be given; if not, HTML only, as today.
+
+### 4.2 Theme and helpers: `services/email/theme.ts`, `services/email/components.ts`
+
+**Theme, taken from the storefront** (`ibd-frontend/app/globals.css`, spec 043 D1–D3, `components/Footer.tsx`,
+`lib/business.ts`):
+
+| Token | Value | Used for |
+|---|---|---|
+| Navy | `#2d3473` | Headings, buttons, links |
+| Ink | `#1a1a2e` | Body text |
+| Cream | `#f9f8f5` | Page background around the card |
+| Navy deep | `#1e2552` | Footer band (like the site footer) |
+| Border | `#e5e7eb` | Card and table lines |
+| Clay `#b4654a` / clay soft `#f6e9e4` / clay dark `#9c5238` | Sale prices, warnings |
+| Sage `#4f7a62` / sage soft `#e6efe9` | Success (payment approved, delivered) |
+| Amber `#9a6a26` | Waiting states (payment being checked) |
+| Headings font | Fraunces, falling back to Georgia, serif |
+| Body font | DM Sans, falling back to Helvetica Neue, Arial, sans-serif |
+| Button | Navy background, white bold 14 px text, 12 px corners (the site's `rounded-xl`), 12 px × 20 px padding |
+| Logo | `ibd-logo-main.png` (1415 × 367, white background), served from Cloudinary at 2× its email width; always on white (spec 043 D1) |
+| Footer | Address, hours, phone and WhatsApp from `lib/business.ts`, as on the site |
+
+**What "matches exactly" can mean in email:** colours, logo, spacing, buttons and wording can match exactly everywhere.
+The fonts match in Apple Mail, iOS Mail and some Android apps; **Gmail and Outlook for Windows do not load web fonts**,
+so there the fallbacks (Georgia, Arial) show. That is a limit of those email apps, not of the approach.
+
+**Keeping the theme in step with the site:** the token values live in one JSON file, `email-theme.json`, copied
+byte-for-byte into the storefront's tests (the same method as the signing vectors, spec 059 CT-2). A storefront test
+checks that `globals.css` still has those values, so a colour change on the site fails a test until the email theme
+follows. (That storefront test is a small storefront change; it will be recorded in a storefront spec when built.)
+
+**Helpers** (each returns an HTML string; table-based layout for Outlook; every style inline):
+
+`layout({ preheader, title, body })` (page, logo header, card, footer), `heading()`, `paragraph()`, `button({ href,
+label })` (with the link written out underneath for clients that block buttons), `infoBox({ tone })` (sage, amber,
+clay), `keyValueRows()`, `orderItemsTable()` (product, option, quantity, price, gift wrap, kit lines), `totals()`,
+`divider()`, `trackingBlock()`.
+
+**Escaping by default:** templates are written with a tagged template, `` html`<p>Hello ${name}</p>` ``, that escapes
+every value automatically. Only output of the helpers themselves is passed through unescaped (a branded `SafeHtml`
+type, so TypeScript refuses a plain string there). The escaper also turns `{{` into `&#123;&#123;`, so customer text
+can never be read as a Brevo template placeholder.
+
+### 4.3 Templates: `services/email/templates/*.ts`
+
+One file per email: a function from typed data to `{ subject, preheader, html }`. `email.service.ts` keeps its 19
+exported send functions with the same names and arguments, so no caller changes; each becomes "build the data, render the
+template, send". Wording stays as it is today unless the owner asks for changes during review (§6).
+
+### 4.4 Previewing
+
+`npm run email:preview` renders every template with sample data into `email-previews/` (ignored by git) with an index
+page, for a browser at phone and desktop width. Before go-live, the owner receives each template once through Brevo to
+see it in Gmail (web and Android), iOS Mail and Outlook.
+
+## 5. Phases
+
+| # | Phase | Contents |
+|---|---|---|
+| 1 | Brevo client | `brevo-client.ts`, the test guard moved to it, one real test send to the owner's inbox (also settles the plain-text question) |
+| 2 | Theme and helpers | `email-theme.json`, `theme.ts`, `components.ts`, `html` tagged template, `npm run email:preview`, unit tests |
+| 3 | Customer emails | The 13 customer emails moved to templates, one or two per commit, preview checked |
+| 4 | Staff and ops emails | The 6 staff emails, ops alert and ops digest |
+| 5 | Clean-up | Remove `@getbrevo/brevo`, `nodemailer`, `brevo.service.ts`, the SMTP code and settings (`EMAIL_SERVICE`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_SECURE`, `EMAIL_USER`, `EMAIL_PASSWORD`, `BREVO_TEMPLATE_*`); docs (`DOCUMENTATION.md`, `.env.example`, API docs) |
+| 6 | Owner review and go-live | Real sends of every email to the owner; deploy; watch `EmailLog` and the Brevo webhook for a day |
+
+About 3 to 4 days. It can run alongside spec 061; both avoid each other's files.
+
+## 6. Planned checks (test-case file written as each phase is built)
+
+- Each template: renders with sample data; every dynamic value is escaped (a name like `<b>"x"</b> {{params.x}}`
+  appears as text); no `<style>` block; no `{{`; total size under 100 KB (Gmail cuts longer emails with "Message
+  clipped"); all images have `alt`; the logo is an absolute HTTPS URL; text contrast at least 4.5:1 (the storefront
+  tokens already pass, spec 043 D3).
+- Brevo client: request shape, `messageId` stored, `429` retried once, timeout not retried, no key = logged only,
+  circuit breaker opens; the test guard fails if anything reaches `api.brevo.com`.
+- The webhook still updates `EmailLog` for messages sent by the new client (local, with a signed sample event).
+- Theme contract: `email-theme.json` identical in both repositories; storefront `globals.css` matches it.
+- Full suite, typecheck, lint, build; `tsc` memory recorded before and after (spec 060 §3).
+- Owner review of every email in real inboxes (phase 6).
+
+## 7. Questions for the owner
+
+1. **Production today:** is `EMAIL_SERVICE=brevo` set on the Space (sending through Brevo), or is it sending through
+   SMTP? Phase 5 removes SMTP; if production uses SMTP, phase 6 also switches it to Brevo, and the Brevo sender domain
+   (SPF, DKIM, DMARC) must be checked first.
+2. Remove the SMTP path entirely (recommended), or keep it as a fallback for when Brevo is down? (Keeping it means
+   keeping a second set of credentials and code paths that are rarely tested.)
+3. Customer emails: add the WhatsApp button and the store hours in the footer, like the site footer? (Recommended:
+   most customers use WhatsApp, spec 043 D23.)
+4. Wording: keep today's text and change only the look (recommended for this spec), or review the copy too?
+5. Reply-to on customer emails: the shop's address (so replies reach a person), or none (today's "do not reply")?

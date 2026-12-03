@@ -1,0 +1,15 @@
+# 061 — Progress: shared code instead of repeated code (backend)
+
+Spec: [061-shared-code-refactor.md](./061-shared-code-refactor.md) · Storefront: `ibd-frontend/specs/058-Progress.md`
+
+| Phase | Scope | Status | Date | Notes |
+|---|---|---|---|---|
+| 0. Plan | Audit, steps B1–B7, checks | ✅ done | 2026-12-03 | For discussion; 3 owner questions in §6 |
+| 1. B1a | Exact order copies → `order-shared.ts` | ⬜ | | |
+| 2. B2 | Product listing in one place; unused functions removed | ⬜ | | |
+| 3. B4 | Shared order field schemas | ⬜ | | Needs the phone-rule decision |
+| 4. B5 | Shipping-method update schema from create | ⬜ | | |
+| 5. B3 | One `startSession` for password and Google sign-in | ⬜ | | |
+| 6. B6 | Named selects, pagination helper | ⬜ | | |
+| 7. B7 | One `SaleTargets` type | ⬜ | | |
+| 8. B1b | Web checkout steps use the shared functions | ⬜ | | Last; full checkout and race tests after each commit |

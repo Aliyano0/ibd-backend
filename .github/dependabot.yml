@@ -21,8 +21,6 @@ updates:
       - dependency-name: "@prisma/*"
         versions: [">=8"]
       # Held majors: each needs its own migration and a look at the code that uses it.
-      - dependency-name: "googleapis"
-        versions: [">=174"]
       - dependency-name: "dotenv"
         versions: [">=17"]
       - dependency-name: "node-cron"

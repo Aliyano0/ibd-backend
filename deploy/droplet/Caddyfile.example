@@ -1,0 +1,25 @@
+# Spec 060: Caddy in front of the API on the droplet. Copy to /etc/caddy/Caddyfile, replace the host name, then
+# `sudo systemctl reload caddy`. Caddy gets and renews the HTTPS certificate itself (ports 80 and 443 must be open).
+api.example.com {
+	encode zstd gzip
+
+	reverse_proxy 127.0.0.1:5000 {
+		# While deploy.sh restarts the API, hold requests (up to 20 s) instead of answering 502. A request whose
+		# connection was refused is always retried, POSTs included, because nothing reached the API.
+		lb_try_duration 20s
+		lb_try_interval 250ms
+
+		# Marks the API down as soon as it stops and up once it answers again, so no request reaches the half-started
+		# container. Liveness only: when the database is down the API should still answer its own 503.
+		health_uri /api/v1/health
+		health_interval 2s
+		health_timeout 2s
+	}
+
+	log {
+		output file /var/log/caddy/api-access.log {
+			roll_size 20MiB
+			roll_keep 5
+		}
+	}
+}

@@ -73,6 +73,22 @@ const place = async (items: CreateOrderData["items"]) => {
 const stockOf = async (id: string) =>
   (await prisma.product.findUniqueOrThrow({ where: { id } })).stockQuantity;
 
+/**
+ * The order total with any spend-and-save saving added back. Spend deals are store-wide, and other DB suites
+ * (basket-quote, basket-integrations, basket-deals-api) create them while this file runs in a parallel worker, so an
+ * order here can pick one up at random (spec 060 §9). Only a spend deal may explain a difference: its saving is in
+ * `discountAmount` with `spendDealName` set.
+ */
+const totalBeforeSpendDeal = (order: {
+  total: unknown;
+  discountAmount: unknown;
+  spendDealName: string | null;
+}) => {
+  const saving = Number(order.discountAmount);
+  if (saving !== 0) expect(order.spendDealName).toBeTruthy();
+  return Number(order.total) + saving;
+};
+
 beforeAll(async () => {
   if (!dbTestsAvailable()) return;
   await DatabaseClient.connect();
@@ -161,7 +177,7 @@ describeDb("gift wrap placement (spec 047)", () => {
   it("an order without wrap is unaffected, whatever the switch", async () => {
     const order = await place([{ productId: wrappableId, quantity: 2 }]);
     expect(Number(order.giftWrapTotal)).toBe(0);
-    expect(Number(order.total)).toBe(2 * UNIT_PRICE);
+    expect(totalBeforeSpendDeal(order)).toBe(2 * UNIT_PRICE);
     expect(order.items.every((i) => i.giftWrap === false && Number(i.giftWrapFee) === 0)).toBe(
       true,
     );
@@ -181,7 +197,7 @@ describeDb("gift wrap placement (spec 047)", () => {
 
     expect(Number(order.subtotal)).toBe(3 * UNIT_PRICE);
     expect(Number(order.giftWrapTotal)).toBe(200);
-    expect(Number(order.total)).toBe(3 * UNIT_PRICE + 200);
+    expect(totalBeforeSpendDeal(order)).toBe(3 * UNIT_PRICE + 200);
     const [line] = order.items;
     expect(line!.giftWrap).toBe(true);
     expect(Number(line!.giftWrapFee)).toBe(200);
@@ -207,7 +223,7 @@ describeDb("gift wrap placement (spec 047)", () => {
         { productId: wrappable2.id, quantity: 1, giftWrap: true },
       ]);
       expect(Number(order.giftWrapTotal)).toBe(400);
-      expect(Number(order.total)).toBe(UNIT_PRICE + 500 + 400);
+      expect(totalBeforeSpendDeal(order)).toBe(UNIT_PRICE + 500 + 400);
     } finally {
       await prisma.orderItem.deleteMany({ where: { productId: wrappable2.id } });
       await prisma.product.delete({ where: { id: wrappable2.id } });

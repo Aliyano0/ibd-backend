@@ -204,6 +204,7 @@ ibd-backend/
    GOOGLE_CLIENT_ID="your-client-id.apps.googleusercontent.com"
    GOOGLE_CLIENT_SECRET="your-client-secret"
    GOOGLE_CALLBACK_URL="http://localhost:5000/api/v1/auth/google/callback"
+   # Google sign-in uses `google-auth-library` directly (spec 060); `googleapis` is no longer a dependency.
 
    # Cloudinary
    CLOUDINARY_CLOUD_NAME="your-cloud-name"
@@ -1723,6 +1724,25 @@ Production is deployed **only** when you start `deploy-production.yml` by hand (
 `main` → type `deploy`). It refuses a commit whose CI run did not succeed, applies migrations, pushes to the Space,
 waits for that commit to be running and checks the health endpoint. Details: `specs/051-production-foundation-and-signed-api.md`.
 Node 24 is required.
+
+### DigitalOcean droplet deployment (spec 060)
+
+The API is moving from the Hugging Face Space to a DigitalOcean droplet (1 vCPU, 2 GB RAM). Until the cutover the Space
+stays live and the droplet workflow is not run.
+
+- **Deploy:** Actions → "Deploy to droplet" (`.github/workflows/deploy-droplet.yml`) → branch `main` → type `deploy`.
+  The same gates as the Space deploy (CI must have passed). The image is built on GitHub's runner, uploaded over SSH
+  (`docker save | ssh docker load`, no registry), migrations are applied, then `deploy/droplet/deploy.sh` stops the old
+  container, starts the new one and rolls back by itself if `/api/v1/health/db` is not 200 within 2 minutes.
+- **On the droplet:** Caddy (HTTPS, `deploy/droplet/Caddyfile.example`) → the API on `127.0.0.1:5000`. Environment in
+  `/etc/ibd/backend.env`; optional script settings (memory cap) in `/etc/ibd/deploy.env`.
+- **Hand rollback:** on the droplet, `bash deploy.sh <older tag>` (`docker images ibd-backend` lists the 3 kept tags).
+- **One-time setup and safety nets:** `deploy/droplet/setup.sh` (run once as root) adds 2 GB swap, Docker with capped
+  logs, Caddy, the firewall (SSH, 80, 443 only), the `deploy` user, `/etc/ibd` and the DigitalOcean metrics agent.
+  `deploy.sh` caps the API at `API_MEMORY_LIMIT` (default 1200m) and restarts it automatically. Memory and disk alerts
+  are set in the DigitalOcean control panel. A Node heap limit is proposed, not set (spec 060 §7).
+- **Do not build on the droplet:** it fits in 2 GB now (spec 060 §3) but takes the only CPU from customers for minutes.
+- Settings, setup, cutover order and the memory safety nets: `specs/060-digitalocean-droplet-migration.md`.
 
 ### Hugging Face Space Deployment
 
