@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import * as orderService from "@services/order.service.js";
+import { listCourierNames as listCourierNamesFromService } from "@services/courier/courier.service.js";
 import { createManualOrderWithIdempotency } from "@services/manual-order.service.js";
 import { createOrderWithIdempotency } from "@services/idempotency.service.js";
 import { checkoutIdempotencyRequired } from "@config/idempotency.js";
@@ -133,8 +134,45 @@ export const updateOrderStatus = async (
     if (req.body.status === "REFUNDED" && req.user?.role !== "ADMIN") {
       throw new ForbiddenError("Only an admin can mark an order as refunded");
     }
-    const order = await orderService.updateOrderStatus(orderId, req.body);
+    const order = await orderService.updateOrderStatus(orderId, req.body, req.user?.id);
     sendSuccess(res, order, "Order status updated successfully");
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Spec 055 §5 — save/edit a shipment, or add a re-send with ?newShipment=true.
+ */
+export const upsertShipment = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const orderId = getStringParam(req.params.orderId, "order ID");
+    const newShipment = req.query.newShipment === "true";
+    const order = await orderService.saveOrderShipment(orderId, req.body, {
+      newShipment,
+      staffId: req.user!.id,
+    });
+    sendSuccess(res, order, newShipment ? "Re-send recorded" : "Shipment saved");
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Spec 055 §3 / frontend 052 §1 — distinct courier names already used, for a datalist.
+ */
+export const listCourierNames = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const names = await listCourierNamesFromService();
+    sendSuccess(res, { names });
   } catch (error) {
     next(error);
   }

@@ -1,10 +1,13 @@
 import { prisma } from "@config/database.js";
 import { restockOrderItems } from "@services/order-stock.service.js";
 import { BadRequestError, NotFoundError, ForbiddenError, ConflictError } from "@utils/errors.js";
-import type { OrderStatus, Prisma } from "@prisma/client";
+import type { OrderStatus, Prisma, Shipment } from "@prisma/client";
+import { saveShipment, toPublicShipment } from "@services/courier/courier.service.js";
+import type { PublicShipment } from "@services/courier/courier.types.js";
 import type {
   CreateOrderData,
   UpdateOrderStatusData,
+  UpsertShipmentData,
   UpdateOrderPaymentStatusData,
   CancelOrderData,
   OrderQueryData,
@@ -13,6 +16,7 @@ import {
   sendOrderReceiptEmail,
   sendAdminOrderNotification,
   sendOrderDeliveredEmail,
+  sendOrderShippedEmail,
 } from "./email.service.js";
 import { variantRequiredError } from "./variant-selection.js";
 import { validatePromoCode } from "./promoCode.service.js";
@@ -73,6 +77,28 @@ const ORDER_OPTION_ADVICE = "Remove it from your cart, then add it again with th
 const parseAddress = (value: unknown): unknown =>
   typeof value === "string" ? JSON.parse(value) : value;
 
+/** Spec 055 §5: load only the current (newest) shipment for an order answer. */
+const CURRENT_SHIPMENT_INCLUDE = {
+  shipments: { orderBy: { createdAt: "desc" }, take: 1 },
+} satisfies Prisma.OrderInclude;
+
+/**
+ * Spec 055 §5: replace the raw `shipments` relation with the one safe public `shipment` object,
+ * and drop the internal email marker from every answer (including staff answers).
+ */
+type WithShipment<T> = Omit<T, "shipments" | "shippedEmailSentAt"> & {
+  shipment: PublicShipment | null;
+};
+
+const withPublicShipment = <T extends Record<string, unknown>>(order: T): WithShipment<T> => {
+  const shaped: Record<string, unknown> = { ...order };
+  const shipments = shaped.shipments as Shipment[] | undefined;
+  delete shaped.shipments;
+  delete shaped.shippedEmailSentAt;
+  shaped.shipment = toPublicShipment(shipments?.[0] ?? null);
+  return shaped as WithShipment<T>;
+};
+
 /** Spec 053 §5: the same shape on an original response and an idempotent replay. */
 const ORDER_CREATE_USER_SELECT = {
   id: true,
@@ -130,6 +156,8 @@ export const loadCreatedOrder = async (orderId: string) => {
 const STAFF_ONLY_ORDER_FIELDS = [
   "source",
   "channel",
+  // Spec 055 §6 — an internal email idempotency marker, not an order field.
+  "shippedEmailSentAt",
   "createdByStaffId",
   "createdByStaff",
   "listShippingCost",
@@ -841,6 +869,7 @@ export const getUserOrders = async (userId: string, query: OrderQueryData) => {
     prisma.order.findMany({
       where,
       include: {
+        ...CURRENT_SHIPMENT_INCLUDE,
         payment: { select: ORDER_PAYMENT_SELECT },
         items: {
           include: {
@@ -867,11 +896,13 @@ export const getUserOrders = async (userId: string, query: OrderQueryData) => {
 
   // Parse addresses; a customer never sees staff-only manual-order fields (spec 054 §4.6).
   const ordersWithParsedAddresses = orders.map((order) =>
-    toCustomerOrder({
-      ...order,
-      shippingAddress: parseAddress(order.shippingAddress),
-      billingAddress: parseAddress(order.billingAddress),
-    }),
+    withPublicShipment(
+      toCustomerOrder({
+        ...order,
+        shippingAddress: parseAddress(order.shippingAddress),
+        billingAddress: parseAddress(order.billingAddress),
+      }),
+    ),
   );
 
   return {
@@ -943,6 +974,7 @@ export const getAllOrders = async (query: OrderQueryData) => {
     prisma.order.findMany({
       where,
       include: {
+        ...CURRENT_SHIPMENT_INCLUDE,
         user: {
           select: {
             id: true,
@@ -976,12 +1008,14 @@ export const getAllOrders = async (query: OrderQueryData) => {
     prisma.order.count({ where }),
   ]);
 
-  // Parse addresses
-  const ordersWithParsedAddresses = orders.map((order) => ({
-    ...order,
-    shippingAddress: parseAddress(order.shippingAddress),
-    billingAddress: parseAddress(order.billingAddress),
-  }));
+  // Parse addresses and expose only the safe shipment view (spec 055 §5).
+  const ordersWithParsedAddresses = orders.map((order) =>
+    withPublicShipment({
+      ...order,
+      shippingAddress: parseAddress(order.shippingAddress),
+      billingAddress: parseAddress(order.billingAddress),
+    }),
+  );
 
   return {
     orders: ordersWithParsedAddresses,
@@ -1001,6 +1035,7 @@ export const getOrderById = async (orderId: string, userId?: string, isAdmin = f
   const order = await prisma.order.findUnique({
     where: { id: orderId },
     include: {
+      ...CURRENT_SHIPMENT_INCLUDE,
       payment: { select: ORDER_PAYMENT_SELECT },
       user: {
         select: {
@@ -1047,7 +1082,7 @@ export const getOrderById = async (orderId: string, userId?: string, isAdmin = f
     shippingAddress: parseAddress(order.shippingAddress),
     billingAddress: parseAddress(order.billingAddress),
   };
-  return isAdmin ? shapedOrder : toCustomerOrder(shapedOrder);
+  return withPublicShipment(isAdmin ? shapedOrder : toCustomerOrder(shapedOrder));
 };
 
 /**
@@ -1072,15 +1107,80 @@ const claimStatusChange = async (
 };
 
 /**
+ * Spec 055 §6 — send the shipped email once, when an order with a tracking number first becomes
+ * SHIPPED or when its number is first added while shipped. `Order.shippedEmailSentAt` is the
+ * idempotency marker (like `deliveredAt` for the delivery email), claimed atomically so two staff
+ * tabs cannot both send it. No address means no send and no marker, so adding one later still works.
+ * A failed email is logged and never fails the order update.
+ */
+export const maybeSendShippedEmail = async (orderId: string): Promise<void> => {
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    include: {
+      user: { select: { id: true, email: true, fullName: true } },
+      ...CURRENT_SHIPMENT_INCLUDE,
+    },
+  });
+
+  if (!order || order.status !== "SHIPPED" || !order.trackingNumber?.trim()) {
+    return;
+  }
+
+  const customerEmail = order.user?.email ?? order.guestEmail ?? null;
+  if (!customerEmail) {
+    logger.warn(
+      `[OrderShipped] No customer email for order ${order.orderNumber} — shipped email skipped`,
+    );
+    return;
+  }
+
+  const claimed = await prisma.order.updateMany({
+    where: { id: orderId, shippedEmailSentAt: null },
+    data: { shippedEmailSentAt: new Date() },
+  });
+  if (claimed.count === 0) {
+    return;
+  }
+
+  const shipment = order.shipments[0];
+  const address = parseAddress(order.shippingAddress) as { fullName?: string } | null;
+  const customerName = order.user?.fullName ?? address?.fullName ?? "Customer";
+
+  try {
+    await sendOrderShippedEmail(
+      order,
+      {
+        courierName: shipment?.courierName ?? "Courier",
+        trackingNumber: order.trackingNumber,
+        trackingUrl: shipment?.trackingUrl ?? null,
+      },
+      { customerEmail, customerName },
+    );
+    logger.info(`[OrderShipped] Shipped email sent for ${order.orderNumber} to ${customerEmail}`);
+  } catch (error) {
+    logger.error(`[OrderShipped] Failed to send shipped email for ${order.orderNumber}:`, error);
+  }
+};
+
+/**
  * Update order status (admin only)
  */
-export const updateOrderStatus = async (orderId: string, data: UpdateOrderStatusData) => {
+export const updateOrderStatus = async (
+  orderId: string,
+  data: UpdateOrderStatusData,
+  /** Staff id recorded on a shipment saved in the same step (spec 055 §5). */
+  staffId?: string,
+) => {
   const order = await prisma.order.findUnique({
     where: { id: orderId },
   });
 
   if (!order) {
     throw new NotFoundError("Order not found");
+  }
+
+  if (data.shipment && (order.status === "CANCELLED" || order.status === "REFUNDED")) {
+    throw new BadRequestError(`Cannot add a shipment to order with status ${order.status}`);
   }
 
   // Validate status transition — only when the status actually changes.
@@ -1134,10 +1234,21 @@ export const updateOrderStatus = async (orderId: string, data: UpdateOrderStatus
       await restockOrderItems(tx, await tx.orderItem.findMany({ where: { orderId } }));
     }
 
+    // Spec 055 §5: the SHIPPED step may save the shipment in this same transaction.
+    if (data.shipment) {
+      await saveShipment(tx, {
+        ...data.shipment,
+        orderId,
+        newShipment: false,
+        createdByStaffId: staffId ?? null,
+      });
+    }
+
     return tx.order.update({
       where: { id: orderId },
       data: updateData,
       include: {
+        ...CURRENT_SHIPMENT_INCLUDE,
         user: {
           select: {
             id: true,
@@ -1190,6 +1301,8 @@ export const updateOrderStatus = async (orderId: string, data: UpdateOrderStatus
             })),
             shippingAddress: shippingAddr,
             trackingNumber: updatedOrder.trackingNumber,
+            courierName: updatedOrder.shipments[0]?.courierName ?? null,
+            trackingUrl: updatedOrder.shipments[0]?.trackingUrl ?? null,
           },
           { customerEmail, customerName },
         );
@@ -1209,12 +1322,51 @@ export const updateOrderStatus = async (orderId: string, data: UpdateOrderStatus
     }
   }
 
-  // Parse addresses
-  return {
+  // Spec 055 §6 — first SHIPPED with a number (or a number added while shipped).
+  if (data.status === "SHIPPED") {
+    await maybeSendShippedEmail(orderId);
+  }
+
+  // Parse addresses and expose only the safe shipment view (spec 055 §5).
+  return withPublicShipment({
     ...updatedOrder,
     shippingAddress: JSON.parse(updatedOrder.shippingAddress as string),
     billingAddress: JSON.parse(updatedOrder.billingAddress as string),
-  };
+  });
+};
+
+/**
+ * Spec 055 §5 — staff save/edit a shipment (or add a re-send with `newShipment`).
+ * Returns the full admin order so the panel can refresh from one answer.
+ */
+export const saveOrderShipment = async (
+  orderId: string,
+  fields: UpsertShipmentData,
+  options: { newShipment: boolean; staffId: string },
+): Promise<unknown> => {
+  const order = await prisma.order.findUnique({ where: { id: orderId } });
+  if (!order) {
+    throw new NotFoundError("Order not found");
+  }
+  if (order.status === "CANCELLED" || order.status === "REFUNDED") {
+    throw new BadRequestError(`Cannot add a shipment to order with status ${order.status}`);
+  }
+
+  await prisma.$transaction((tx) =>
+    saveShipment(tx, {
+      ...fields,
+      orderId,
+      newShipment: options.newShipment,
+      createdByStaffId: options.staffId,
+    }),
+  );
+
+  // Spec 055 §6 — a tracking number first added to an already-shipped order triggers the email.
+  if (order.status === "SHIPPED") {
+    await maybeSendShippedEmail(orderId);
+  }
+
+  return getOrderById(orderId, options.staffId, true);
 };
 
 /**
@@ -1409,6 +1561,7 @@ export const trackGuestOrder = async (email: string, orderNumber: string) => {
       ],
     },
     include: {
+      ...CURRENT_SHIPMENT_INCLUDE,
       items: {
         include: {
           product: {
@@ -1458,6 +1611,7 @@ export const trackGuestOrder = async (email: string, orderNumber: string) => {
     giftWrapTotal: Number(order.giftWrapTotal),
     total: Number(order.total),
     trackingNumber: order.trackingNumber,
+    shipment: toPublicShipment(order.shipments?.[0] ?? null),
     estimatedDelivery: order.estimatedDelivery,
     deliveredAt: order.deliveredAt,
     createdAt: order.createdAt,

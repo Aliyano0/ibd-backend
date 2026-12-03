@@ -131,25 +131,68 @@ export const createOrderSchema = z
     }
   });
 
-export const updateOrderStatusSchema = z.object({
-  status: z.enum(
-    [
-      "PENDING",
-      "CONFIRMED",
-      "PROCESSING",
-      "SHIPPED",
-      "DELIVERED",
-      "CANCELLED",
-      "REFUNDED",
-      "PAYMENT_REJECTED",
-    ],
-    {
-      message:
-        "Status must be one of: PENDING, CONFIRMED, PROCESSING, SHIPPED, DELIVERED, CANCELLED, REFUNDED, PAYMENT_REJECTED",
-    },
-  ),
-  notes: z.string().optional(),
+// ═══════════════════════════════════════════════════════════════
+// Courier tracking (spec 055 §5)
+// ═══════════════════════════════════════════════════════════════
+
+/**
+ * The same shipment fields are used by PUT /admin/orders/:id/shipment and by the
+ * SHIPPED step of the status update, so the two paths cannot validate differently.
+ */
+export const shipmentFieldsSchema = z.object({
+  courierName: z
+    .string()
+    .trim()
+    .min(1, "Courier name is required")
+    .max(60, "Courier name is too long"),
+  trackingNumber: z
+    .string()
+    .trim()
+    .min(1, "Tracking number is required")
+    .max(80, "Tracking number is too long")
+    .regex(/^[A-Za-z0-9 /-]+$/, "Use letters, numbers, spaces, '-' and '/' only"),
+  trackingUrl: z
+    .string()
+    .trim()
+    .max(2048, "Tracking link is too long")
+    .url("Tracking link must be a valid URL")
+    .refine((url) => /^https:\/\/\S+$/i.test(url), "Tracking link must be an https:// URL")
+    .optional(),
 });
+
+export const upsertShipmentSchema = shipmentFieldsSchema;
+
+export const updateOrderStatusSchema = z
+  .object({
+    status: z.enum(
+      [
+        "PENDING",
+        "CONFIRMED",
+        "PROCESSING",
+        "SHIPPED",
+        "DELIVERED",
+        "CANCELLED",
+        "REFUNDED",
+        "PAYMENT_REJECTED",
+      ],
+      {
+        message:
+          "Status must be one of: PENDING, CONFIRMED, PROCESSING, SHIPPED, DELIVERED, CANCELLED, REFUNDED, PAYMENT_REJECTED",
+      },
+    ),
+    notes: z.string().optional(),
+    /** Spec 055 §5 — optional on the SHIPPED step; "ship without tracking" stays allowed. */
+    shipment: shipmentFieldsSchema.optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.shipment && data.status !== "SHIPPED") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["shipment"],
+        message: "Shipment details can only be saved when the status is SHIPPED",
+      });
+    }
+  });
 
 /** Staff mark a gift-wrapped line as wrapped (or undo it) — spec 047 */
 export const markItemWrappedSchema = z.object({
@@ -198,6 +241,7 @@ export const orderQuerySchema = z.object({
 // Type exports
 export type CreateOrderData = z.infer<typeof createOrderSchema>;
 export type UpdateOrderStatusData = z.infer<typeof updateOrderStatusSchema>;
+export type UpsertShipmentData = z.infer<typeof upsertShipmentSchema>;
 export type UpdateOrderPaymentStatusData = z.infer<typeof updateOrderPaymentStatusSchema>;
 export type CancelOrderData = z.infer<typeof cancelOrderSchema>;
 export type OrderQueryData = z.infer<typeof orderQuerySchema>;

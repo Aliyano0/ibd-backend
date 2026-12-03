@@ -155,6 +155,9 @@ const ACCESS = new Map<string, Level>([
     "GET /admin/orders",
     "POST /admin/orders",
     "PUT /admin/orders/:orderId/status",
+    // Spec 055 — courier tracking (staff list + shipment save).
+    "GET /admin/orders/courier-names",
+    "PUT /admin/orders/:orderId/shipment",
     "PATCH /admin/orders/:orderId/items/:itemId/wrapped",
     "PUT /admin/orders/:orderId/payment-status",
     "GET /admin/orders/pending-verification",

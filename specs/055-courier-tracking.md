@@ -1,7 +1,7 @@
 # 055 — Courier tracking
 
 Storefront side: `ibd-frontend/specs/052-courier-tracking.md` · Progress: [055-Progress.md](./055-Progress.md)
-Status: **planned, not started** (written 2026-11-28)
+Status: **backend implemented 2026-12-01 (rollout pending)** (written 2026-11-28)
 
 ## 0. Start here (new session)
 **Build order:** security (053/050) → manual orders (054/051) → courier (055/052) → review links (056/053) → timed discounts (057/054) → lint cleanup (058/055). This is **step 3 of 6**. Run one spec at a time: several touch the same order code.
@@ -31,6 +31,35 @@ Status: **planned, not started** (written 2026-11-28)
 - The owner talks to a courier company next month. **The design must make adding that company's API easy.**
 
 Items marked **(proposed)** need the owner's yes.
+
+### Discussion with the owner, 2026-12-01 (recorded before any code)
+All gaps and the **(proposed)** item below were reviewed with the owner on this branch (`feat/courier-tracking`,
+cut from `feat/manual-orders`; `main` still lacks those earlier steps). Nothing is pushed or merged without a new go-ahead.
+
+- **§6 shipped email — approved as written.** No extra feature switch. Send once on the first SHIPPED transition
+  with a tracking number, or when the number is first added while shipped; skip when the order has no email;
+  record the send; escape every value; a failed email never fails the update. Additive `Order.shippedEmailSentAt`
+  is the idempotency marker (mirrors `deliveredAt` for the delivery email), with `EmailType.ORDER_SHIPPED`.
+- **§4 courierCode:** always `"manual"` today. The registry key identifies the provider; `courierName` is the
+  staff-entered free text. No provider-specific columns yet.
+- **§4/§5 tracking links:** the `manual` provider's `trackingUrl()` returns `null` (no public link format is known
+  yet). The optional staff-entered `trackingUrl` is saved on the shipment and returned; `https://` only, max 2048.
+- **§5 PUT shipment:** the current (newest) shipment is edited in place; `?newShipment=true` inserts a re-send row;
+  a first call creates the row. Full replace: `courierName` and `trackingNumber` required, `trackingUrl` optional.
+  `Order.trackingNumber` is synced from the saved shipment. Cancelled and refunded orders are refused.
+- **§5 status update:** `PUT .../status` with `status=SHIPPED` may carry the same fields, with identical validation,
+  saved in the same transaction. Ship-without-tracking remains allowed.
+- **§5 validation:** trim all values; `courierName` 1–60; `trackingNumber` 1–80 over letters, numbers, spaces,
+  `-` and `/`; `trackingUrl` `https://` only, max 2048.
+- **§5 answers:** add `shipment { courierName, trackingNumber, trackingUrl }` (null when absent) to admin,
+  account and track-order answers, with only those three fields — never ids, source, externalId, staff id or
+  timestamps. Keep the synced top-level `trackingNumber` for existing readers.
+- **§4 COD amount:** `order.total` when `paymentMethod === COD && paymentStatus !== PAID`, else 0, in one tested
+  function. Not exposed in the API yet.
+- **§3/frontend §1 name suggestions:** add an additive `GET /admin/orders/courier-names` (`requireStaff`) returning
+  distinct courier names, plus a frontend Server Action and a datalist. Not a breaking change.
+- **Scope:** both phases of backend 055 and both phases of frontend 052 in this session, backend first, with the
+  test/format/typecheck/build/lint gates after each phase.
 
 ## 2. Today
 - `Order.trackingNumber` exists, but **nothing saves it**. The delivery email, the admin order screen and the track

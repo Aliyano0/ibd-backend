@@ -1713,8 +1713,8 @@ const itemsTableHtml = (items: NonNullable<BankTransferEmailOrder["items"]>): st
           (item) => `
         <tr>
           <td style="padding: 10px 4px; border-bottom: 1px solid #eee;">
-            <strong>${item.productName}</strong>
-            ${item.variantName ? `<div style="font-size: 12px; color: #666;">${item.variantName}</div>` : ""}
+            <strong>${escapeHtml(item.productName)}</strong>
+            ${item.variantName ? `<div style="font-size: 12px; color: #666;">${escapeHtml(item.variantName)}</div>` : ""}
             ${giftWrapLineHtml(item.giftWrap)}
           </td>
           <td style="padding: 10px 4px; border-bottom: 1px solid #eee; text-align: center;">${item.quantity}</td>
@@ -1736,6 +1736,28 @@ const footerHtml = (unsubscribe = false): string => `
   <div style="margin-top: 30px; padding-top: 15px; border-top: 1px solid #eee; color: #999; font-size: 12px;">
     © ${new Date().getFullYear()} Iqbal Book Depot. ${unsubscribe ? 'If you no longer wish to receive these emails, <a href="' + FRONTEND_URL + '" style="color: #999;">unsubscribe</a>.' : "This is an automated email — please do not reply."}
   </div>`;
+
+/**
+ * Spec 055 §6 — courier details shared by the shipped and delivered emails.
+ * Every value is escaped, and only a validated https:// address is ever put in an href.
+ */
+export const buildCourierTrackingHtml = (shipment: {
+  courierName: string;
+  trackingNumber: string;
+  trackingUrl?: string | null | undefined;
+}): string => {
+  const name = escapeHtml(shipment.courierName);
+  const number = escapeHtml(shipment.trackingNumber);
+  const url = shipment.trackingUrl;
+  const safeUrl = url && /^https:\/\/\S+$/i.test(url) ? escapeHtml(url) : null;
+
+  return `
+    <div style="margin: 16px 0; padding: 12px 14px; background-color: #f0fdf4; border-radius: 6px; font-size: 14px;">
+      <p style="margin: 0 0 4px;"><strong>Courier:</strong> ${name}</p>
+      <p style="margin: 0;"><strong>Tracking number:</strong> ${number}</p>
+      ${safeUrl ? `<p style="margin: 8px 0 0;"><a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="color: #15803d;">Track parcel</a></p>` : ""}
+    </div>`;
+};
 
 const ACCOUNT_LABELS: Record<string, string> = {
   bank: "Bank Transfer",
@@ -2120,6 +2142,9 @@ export const sendOrderDeliveredEmail = async (
       | string
       | null;
     trackingNumber?: string | null;
+    /** Spec 055 §6 — courier name and optional https link on the delivery email. */
+    courierName?: string | null;
+    trackingUrl?: string | null;
   },
   ctx: { customerEmail: string; customerName: string },
 ): Promise<void> => {
@@ -2148,7 +2173,8 @@ export const sendOrderDeliveredEmail = async (
       addr.addressLine2,
       `${addr.city ?? ""} ${addr.postalCode ?? ""}`.trim(),
     ]
-      .filter(Boolean)
+      .filter((line): line is string => Boolean(line))
+      .map(escapeHtml)
       .join("<br>");
     if (lines) {
       addressHtml = `
@@ -2157,9 +2183,15 @@ export const sendOrderDeliveredEmail = async (
     }
   }
 
-  const trackingHtml = order.trackingNumber
-    ? `<p style="margin-top: 10px; color: #555; font-size: 14px;">Tracking number: <strong>${order.trackingNumber}</strong></p>`
-    : "";
+  // Spec 055 §6 — show the courier and link alongside the tracking number.
+  const trackingHtml =
+    order.trackingNumber || order.courierName
+      ? buildCourierTrackingHtml({
+          courierName: order.courierName ?? "Courier",
+          trackingNumber: order.trackingNumber ?? "—",
+          trackingUrl: order.trackingUrl,
+        })
+      : "";
 
   const html = `
     <!DOCTYPE html>
@@ -2180,13 +2212,13 @@ export const sendOrderDeliveredEmail = async (
           <tr>
             <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
               <h2 style="margin-top: 0; font-size: 19px; color: #15803d;">Order Delivered! ✓</h2>
-              <p>Hi ${ctx.customerName},</p>
-              <p>Your order <strong>${humanOrderNumber(order)}</strong> has been <strong>delivered</strong>. We hope you enjoy your purchase!</p>
+              <p>Hi ${escapeHtml(ctx.customerName)},</p>
+              <p>Your order <strong>${escapeHtml(humanOrderNumber(order))}</strong> has been <strong>delivered</strong>. We hope you enjoy your purchase!</p>
               ${itemsHtml}
               ${trackingHtml}
               ${addressHtml}
               <p>If anything is wrong with your order — a missing or damaged item — just reply to this email or reach out through the link below and we'll make it right.</p>
-              ${buttonHtml(trackUrl, "View Order", "#15803d")}
+              ${buttonHtml(escapeHtml(trackUrl), "View Order", "#15803d")}
               <p>Thank you for shopping with Iqbal Book Depot!</p>
               ${footerHtml()}
             </td>
@@ -2202,6 +2234,80 @@ export const sendOrderDeliveredEmail = async (
     `Order Delivered — ${humanOrderNumber(order)}`,
     html,
     "ORDER_DELIVERED",
+    order.userId ?? undefined,
+  );
+};
+
+/**
+ * Spec 055 §6 — shipped notification, sent once by `order.service.ts` when an order with a tracking
+ * number first becomes SHIPPED (or the number is first added while shipped). Every dynamic value is
+ * escaped; a failed send is swallowed by `sendEmail` so it can never fail the status update.
+ */
+export interface ShipmentEmailDetails {
+  courierName: string;
+  trackingNumber: string;
+  trackingUrl?: string | null | undefined;
+}
+
+export const buildShippedEmailHtml = (
+  order: BankTransferEmailOrder,
+  shipment: ShipmentEmailDetails,
+  ctx: { customerEmail: string; customerName: string },
+): string => {
+  const humanNumber = escapeHtml(humanOrderNumber(order));
+  const trackUrl = order.userId
+    ? `${FRONTEND_URL}/user/orders`
+    : `${FRONTEND_URL}/track-order?orderNumber=${encodeURIComponent(humanOrderNumber(order))}`;
+
+  const html = `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>Order Shipped</title>
+    </head>
+    <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
+      <center>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto;">
+          <tr>
+            <td style="padding: 16px;" align="center">
+              <h1 style="color: #1a3a5c; font-size: 22px; margin: 0;">Iqbal Book Depot</h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
+              <h2 style="margin-top: 0; font-size: 19px; color: #15803d;">Your Order Has Shipped! ✓</h2>
+              <p>Hi ${escapeHtml(ctx.customerName)},</p>
+              <p>Good news — your order <strong>${humanNumber}</strong> is on its way.</p>
+              ${buildCourierTrackingHtml(shipment)}
+              <p>You can follow your order from the link below. If anything looks wrong, just reply to this email and we'll check it for you.</p>
+              ${buttonHtml(escapeHtml(trackUrl), "Track Your Order", "#15803d")}
+              <p>Thank you for shopping with Iqbal Book Depot!</p>
+              ${footerHtml()}
+            </td>
+          </tr>
+        </table>
+      </center>
+    </body>
+    </html>
+  `;
+
+  return html;
+};
+
+export const sendOrderShippedEmail = async (
+  order: BankTransferEmailOrder,
+  shipment: ShipmentEmailDetails,
+  ctx: { customerEmail: string; customerName: string },
+): Promise<void> => {
+  const html = buildShippedEmailHtml(order, shipment, ctx);
+
+  await sendEmail(
+    ctx.customerEmail,
+    `Order Shipped — ${humanOrderNumber(order)}`,
+    html,
+    "ORDER_SHIPPED",
     order.userId ?? undefined,
   );
 };
