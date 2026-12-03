@@ -14,6 +14,7 @@ import type {
   RequestPasswordResetInput,
   ResetPasswordInput,
   VerifyEmailInput,
+  DeleteAccountData,
 } from "@validators/auth.validator.js";
 
 /**
@@ -204,8 +205,7 @@ export const deleteAccount = async (
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
-    // No schema on this route; the service refuses a missing password for accounts that have one.
-    const { password } = req.body as { password?: string };
+    const { password } = req.body as DeleteAccountData;
     const result = await authService.deleteAccount(userId, password);
     sendSuccess(res, null, result.message);
   } catch (error) {

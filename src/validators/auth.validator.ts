@@ -88,3 +88,8 @@ export type RequestPasswordResetInput = z.infer<typeof requestPasswordResetSchem
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 export type RefreshTokenInput = z.infer<typeof refreshTokenSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
+/** Account deletion. A Google account has no password and sends no body at all. */
+export const deleteAccountSchema = z.object({ password: z.string().optional() }).prefault({});
+
+export type DeleteAccountData = z.infer<typeof deleteAccountSchema>;

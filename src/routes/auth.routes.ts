@@ -26,6 +26,7 @@ import {
   resetPasswordSchema,
   refreshTokenSchema,
   changePasswordSchema,
+  deleteAccountSchema,
 } from "@validators/auth.validator.js";
 
 const router = Router();
@@ -127,6 +128,11 @@ router.post(
 router.post("/logout-all", authenticate, authController.logoutAll);
 
 // Delete account (soft delete)
-router.delete("/account", authenticate, authController.deleteAccount);
+router.delete(
+  "/account",
+  authenticate,
+  validateBody(deleteAccountSchema),
+  authController.deleteAccount,
+);
 
 export default router;
