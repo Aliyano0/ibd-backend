@@ -79,6 +79,15 @@ new Gauge({
   },
 });
 
+export type XPaySanitizedError = {
+  name: string | undefined;
+  message: string | undefined;
+  code: string | undefined;
+  status: number | undefined;
+  xpayStatus: string | undefined;
+  xpayMessage: string | undefined;
+};
+
 // ── A3 — sanitize before anything is logged ──────────────────────────────────
 
 /**
@@ -89,7 +98,7 @@ new Gauge({
  * frames can embed the serialized body). The provider's own `responseStatus` and
  * `message` are allow-listed — they are what makes a failure diagnosable.
  */
-export const xpaySanitizeError = (error: unknown): Record<string, unknown> => {
+export const xpaySanitizeError = (error: unknown): XPaySanitizedError => {
   const e = error as {
     name?: string;
     message?: string;
@@ -128,7 +137,7 @@ export interface XPayRequestContext {
 
 // ── G1 — map a provider failure to a precise, actionable error ───────────────
 
-const textOf = (safe: Record<string, unknown>): string =>
+const textOf = (safe: XPaySanitizedError): string =>
   `${String(safe.xpayStatus ?? "")} ${String(safe.xpayMessage ?? "")}`.toLowerCase();
 
 /**
@@ -149,7 +158,7 @@ export const mapProviderFailure = (error: unknown, context: XPayRequestContext):
     return new PaymentGatewayUnavailableError(undefined, retryAfterSeconds);
   }
 
-  const status = safe.status as number | undefined;
+  const status = safe.status;
   const code = String(safe.code ?? "");
   const details = { ...safe, operation: context.operation };
 

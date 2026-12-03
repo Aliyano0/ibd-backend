@@ -265,7 +265,7 @@ export const createOrder = async (
       // Check variant if specified
       let variant = null;
       let variantName = null;
-      let variantAttributes = null;
+      let variantAttributes: Record<string, string> | null = null;
 
       if (item.variantId) {
         variant = await prisma.productVariant.findUnique({
@@ -288,7 +288,7 @@ export const createOrder = async (
         try {
           variantAttributes =
             typeof variant.attributes === "string"
-              ? JSON.parse(variant.attributes)
+              ? (JSON.parse(variant.attributes) as Record<string, string>)
               : variant.attributes;
         } catch {
           variantAttributes = null;
@@ -374,7 +374,7 @@ export const createOrder = async (
       // Get variant if variantId exists
       let variant = null;
       let variantName = null;
-      let variantAttributes = null;
+      let variantAttributes: Record<string, string> | null = null;
 
       if (item.variantId) {
         variant = await prisma.productVariant.findUnique({
@@ -402,7 +402,7 @@ export const createOrder = async (
         try {
           variantAttributes =
             typeof variant.attributes === "string"
-              ? JSON.parse(variant.attributes)
+              ? (JSON.parse(variant.attributes) as Record<string, string>)
               : variant.attributes;
         } catch {
           variantAttributes = null;
@@ -561,9 +561,9 @@ export const createOrder = async (
     receiptPublicId = verifyReceiptToken(data.receiptToken!); // throws BadRequestError on bad signature
 
     try {
-      const asset = await cloudinary.api.resource(receiptPublicId, {
+      const asset = (await cloudinary.api.resource(receiptPublicId, {
         type: "authenticated",
-      });
+      })) as { public_id?: string } | undefined;
       if (!asset || !asset.public_id) {
         throw new Error("Asset not found");
       }
@@ -1434,8 +1434,8 @@ export const updateOrderStatus = async (
   // Parse addresses and expose only the safe shipment view (spec 055 §5).
   return withPublicShipment({
     ...updatedOrder,
-    shippingAddress: JSON.parse(updatedOrder.shippingAddress as string),
-    billingAddress: JSON.parse(updatedOrder.billingAddress as string),
+    shippingAddress: JSON.parse(updatedOrder.shippingAddress as string) as unknown,
+    billingAddress: JSON.parse(updatedOrder.billingAddress as string) as unknown,
   });
 };
 
@@ -1537,8 +1537,8 @@ export const updateOrderPaymentStatus = async (
   // Parse addresses
   return {
     ...updatedOrder,
-    shippingAddress: JSON.parse(updatedOrder.shippingAddress as string),
-    billingAddress: JSON.parse(updatedOrder.billingAddress as string),
+    shippingAddress: JSON.parse(updatedOrder.shippingAddress as string) as unknown,
+    billingAddress: JSON.parse(updatedOrder.billingAddress as string) as unknown,
   };
 };
 
@@ -1613,8 +1613,8 @@ export const cancelOrder = async (
   // Parse addresses
   return {
     ...cancelledOrder,
-    shippingAddress: JSON.parse(cancelledOrder.shippingAddress as string),
-    billingAddress: JSON.parse(cancelledOrder.billingAddress as string),
+    shippingAddress: JSON.parse(cancelledOrder.shippingAddress as string) as unknown,
+    billingAddress: JSON.parse(cancelledOrder.billingAddress as string) as unknown,
   };
 };
 

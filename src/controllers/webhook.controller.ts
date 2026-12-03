@@ -12,6 +12,19 @@ import type { EmailStatus, Prisma } from "@prisma/client";
 const BREVO_WEBHOOK_SECRET = process.env.BREVO_WEBHOOK_SECRET || "";
 
 /**
+ * A Brevo email event, as Brevo documents it. There is no schema on this route: the handler checks that `event` and
+ * `message-id` are present, not their types. Only a caller holding the webhook secret gets that far.
+ */
+interface BrevoWebhookBody {
+  event?: string;
+  email?: string;
+  "message-id"?: string;
+  /** Unix time in seconds. */
+  ts?: number;
+  reason?: string;
+}
+
+/**
  * Verify Brevo webhook token authentication
  * Brevo sends token as: Authorization: Bearer <token>
  *
@@ -102,13 +115,13 @@ export const handleBrevoWebhook = async (req: Request, res: Response) => {
       });
     }
 
-    const { event, email, "message-id": messageId, ts, reason } = req.body;
+    const { event, email, "message-id": messageId, ts, reason } = req.body as BrevoWebhookBody;
 
     if (!event || !messageId) {
       // Log the shape, not the payload: an invalid webhook body is
       // attacker-controlled and may carry arbitrary content (M1 / §7.7).
       logger.warn("Invalid Brevo webhook payload", {
-        bodyKeys: Object.keys(req.body ?? {}),
+        bodyKeys: Object.keys((req.body as object | undefined) ?? {}),
         hasEvent: !!event,
         hasMessageId: !!messageId,
       });
@@ -184,7 +197,7 @@ export const handleBrevoWebhook = async (req: Request, res: Response) => {
  * Health check for webhook endpoint
  * GET /api/v1/webhooks/brevo/health
  */
-export const webhookHealthCheck = async (_req: Request, res: Response) => {
+export const webhookHealthCheck = (_req: Request, res: Response) => {
   return res.status(200).json({
     success: true,
     message: "Webhook endpoint is active",
