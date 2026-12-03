@@ -5,6 +5,7 @@ import { optionalCsrfProtection } from "@middleware/csrf.middleware.js";
 import { validateBody, validateQuery } from "@middleware/validate.middleware.js";
 import {
   createOrderSchema,
+  createManualOrderSchema,
   updateOrderStatusSchema,
   updateOrderPaymentStatusSchema,
   cancelOrderSchema,
@@ -16,6 +17,7 @@ import {
   guestOrderTrackingLimiter,
   guestOrderTrackingEmailLimiter,
   guestOrderCreationLimiter,
+  manualOrderLimiter,
 } from "@middleware/rateLimiter.js";
 
 const router = Router();
@@ -55,6 +57,16 @@ router.post(
 );
 
 // Admin routes
+// Spec 054 §4.3: staff manual order, required Idempotency-Key, per-user rate limit
+router.post(
+  "/admin/orders",
+  authenticate,
+  requireStaff,
+  manualOrderLimiter,
+  validateBody(createManualOrderSchema),
+  orderController.createManualOrder,
+);
+
 router.get(
   "/admin/orders",
   authenticate,

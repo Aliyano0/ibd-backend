@@ -1067,6 +1067,325 @@ export const sendAdminOrderNotification = async (orderData: OrderReceiptData): P
 };
 
 /**
+ * Spec 054 §4.5: dedicated new-order notice for manual (staff-entered) orders.
+ * Always says "manual" and includes the channel. Leaves web templates untouched.
+ */
+export const sendManualOrderAdminNotification = async (
+  orderData: OrderReceiptData & {
+    source?: string;
+    channel?: string | null;
+    staffId?: string | null;
+    /** Spec 054 §4.4: a received manual transfer is already PAID, so there is nothing to verify. */
+    paymentReceived?: boolean;
+  },
+): Promise<void> => {
+  const adminOrderUrl = `${FRONTEND_URL}/admin/orders/${orderData.orderId}`;
+  const channelLabel = orderData.channel ? `via ${orderData.channel}` : "";
+  const isBankTransfer = orderData.paymentMethod === "BANK_TRANSFER";
+  const paymentNote = isBankTransfer
+    ? `<br><strong>Bank transfer:</strong> ${
+        orderData.paymentReceived
+          ? "already marked received — no verification needed"
+          : "verify payment once proof is received"
+      }.`
+    : "";
+
+  const itemsHtml = orderData.items
+    .map((item) => {
+      const variantInfo = item.variantName
+        ? `<div style="margin-top: 4px; font-size: 13px; color: #666; font-weight: 500;">
+              ${item.variantName}
+            </div>`
+        : "";
+
+      const variantChips =
+        item.variantAttributes && Object.keys(item.variantAttributes).length > 0
+          ? `<div style="margin-top: 6px;">
+              ${Object.entries(item.variantAttributes)
+                .map(
+                  ([key, value]) =>
+                    `<span style="display: inline-block; font-size: 11px; color: #555; background-color: #f3f4f6; padding: 2px 8px; border-radius: 4px; margin-right: 4px; margin-top: 2px;">${key}: ${value}</span>`,
+                )
+                .join("")}
+            </div>`
+          : "";
+
+      return `
+    <tr>
+      <td style="padding: 12px; border-bottom: 1px solid #eee;">
+        <strong>${item.name}</strong>
+        ${variantInfo}
+        <span style="font-size: 12px; color: #666;">SKU: ${item.sku}</span>
+        ${variantChips}
+        ${item.giftWrap ? '<div style="margin-top: 4px; font-size: 13px; color: #1a365d;">🎁 Gift wrap</div>' : ""}
+      </td>
+      <td style="padding: 12px; border-bottom: 1px solid #eee; text-align: center;">
+        <strong style="font-size: 16px; color: #1a365d;">${item.quantity}</strong>
+      </td>
+      <td style="padding: 12px; border-bottom: 1px solid #eee; text-align: right;">
+        ${formatCurrency(item.unitPrice)}
+      </td>
+      <td style="padding: 12px; border-bottom: 1px solid #eee; text-align: right;">
+        <strong>${formatCurrency(item.totalPrice)}</strong>
+      </td>
+    </tr>
+  `;
+    })
+    .join("");
+
+  const html = `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>New Manual Order</title>
+      <style>
+        body {
+          font-family: Arial, sans-serif;
+          line-height: 1.6;
+          color: #333;
+          max-width: 700px;
+          margin: 0 auto;
+          padding: 20px;
+        }
+        .container {
+          background-color: #f9f9f9;
+          border-radius: 8px;
+          padding: 30px;
+          border: 1px solid #ddd;
+        }
+        .header {
+          text-align: center;
+          margin-bottom: 30px;
+          padding: 20px;
+          background: linear-gradient(135deg, #1a365d 0%, #2d3748 100%);
+          border-radius: 8px;
+          color: white;
+        }
+        .alert-badge {
+          display: inline-block;
+          background-color: #ff6b6b;
+          color: white;
+          padding: 10px 20px;
+          border-radius: 20px;
+          font-weight: bold;
+          font-size: 14px;
+          animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+          0%, 100% { opacity: 1; }
+          50% { opacity: 0.7; }
+        }
+        .content {
+          background-color: white;
+          padding: 25px;
+          border-radius: 6px;
+          margin-bottom: 20px;
+        }
+        .info-section {
+          margin: 25px 0;
+          padding: 20px;
+          background-color: #f8f9fa;
+          border-radius: 6px;
+          border-left: 4px solid #1a365d;
+        }
+        .info-label {
+          font-weight: bold;
+          color: #1a365d;
+          font-size: 16px;
+          margin-bottom: 10px;
+          text-transform: uppercase;
+          letter-spacing: 0.5px;
+        }
+        .info-value {
+          color: #333;
+          font-size: 15px;
+          line-height: 1.8;
+        }
+        table {
+          width: 100%;
+          border-collapse: collapse;
+          margin: 20px 0;
+        }
+        th {
+          background-color: #1a365d;
+          color: white;
+          padding: 14px;
+          text-align: left;
+          font-weight: bold;
+        }
+        .totals-table {
+          width: 100%;
+          max-width: 350px;
+          margin-left: auto;
+          margin-top: 20px;
+          background-color: #f8f9fa;
+          border-radius: 6px;
+          overflow: hidden;
+        }
+        .totals-table td {
+          padding: 12px 16px;
+          border-bottom: 1px solid #ddd;
+        }
+        .total-row {
+          font-size: 20px;
+          font-weight: bold;
+          color: white;
+          background-color: #1a365d !important;
+          border: none !important;
+        }
+        .button {
+          display: inline-block;
+          padding: 16px 40px;
+          background-color: #1a365d;
+          color: white !important;
+          text-decoration: none;
+          border-radius: 6px;
+          font-weight: bold;
+          text-align: center;
+          margin: 20px 0;
+          font-size: 16px;
+          box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .button:hover {
+          background-color: #2d3748;
+        }
+      </style>
+    </head>
+    <body>
+      <div class="container">
+        <div class="header">
+          <div class="logo">📋 NEW MANUAL ORDER</div>
+          <div class="alert-badge">MANUAL ORDER - ACTION REQUIRED</div>
+          <div class="order-number">Order ${humanOrderNumber(orderData)}</div>
+          <p style="margin: 5px 0; opacity: 0.9;">Received: ${orderData.orderDate}</p>
+        </div>
+
+        <div class="content">
+          <div class="info-section">
+            <div class="info-label">📝 Order Source</div>
+            <div class="info-value" style="font-size: 18px; font-weight: bold;">
+              Manual Order ${channelLabel}
+            </div>
+            <div class="info-value">
+              Entered by staff member ${orderData.staffId ?? "unknown"}
+            </div>
+          </div>
+
+          <div class="info-section">
+            <div class="info-label">💳 Payment Details</div>
+            <div class="info-value">
+              <strong>Payment Method:</strong> ${orderData.paymentMethod}<br>
+              <strong>Order Total:</strong> ${formatCurrency(orderData.total)}
+            </div>
+          </div>
+
+          <!-- Customer Information -->
+          <div class="info-section">
+            <div class="info-label">👤 Customer Information</div>
+            <div class="customer-section" style="margin-top: 15px;">
+              <div class="customer-box">
+                <strong>Name:</strong><br>${orderData.customerName}
+              </div>
+              <div class="customer-box">
+                <strong>Email:</strong><br>
+                ${orderData.customerEmail ? `<a href="mailto:${orderData.customerEmail}" style="color: #1a365d;">${orderData.customerEmail}</a>` : "No email provided (customer updates will come from the shop directly)"}
+              </div>
+            </div>
+            <div class="customer-box" style="margin-top: 10px;">
+              <strong>📱 Phone (Call for confirmation):</strong><br>
+              <a href="tel:${orderData.shippingAddress.phoneNumber}" style="color: #1a365d; font-size: 18px; font-weight: bold;">${orderData.shippingAddress.phoneNumber}</a>
+            </div>
+          </div>
+
+          <!-- Order Items -->
+          <div class="info-section" style="background-color: white; border: 2px solid #1a365d;">
+            <div class="info-label">📦 Items to Prepare</div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Product Details</th>
+                  <th style="text-align: center; width: 100px;">Qty</th>
+                  <th style="text-align: right; width: 120px;">Unit Price</th>
+                  <th style="text-align: right; width: 120px;">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${itemsHtml}
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Order Totals -->
+          <table class="totals-table">
+            <tr>
+              <td><strong>Subtotal:</strong></td>
+              <td style="text-align: right;"><strong>${formatCurrency(orderData.subtotal)}</strong></td>
+            </tr>
+            <tr>
+              <td><strong>Shipping:</strong></td>
+              <td style="text-align: right;"><strong>${
+                orderData.shippingCost === undefined || orderData.shippingCost === null
+                  ? ""
+                  : orderData.shippingCost > 0
+                    ? formatCurrency(orderData.shippingCost)
+                    : "FREE"
+              }</strong></td>
+            </tr>
+            ${orderData.giftWrapTotal ? `<tr><td><strong>Gift Wrap:</strong></td><td style="text-align: right;"><strong>${formatCurrency(orderData.giftWrapTotal)}</strong></td></tr>` : ""}
+            <tr class="total-row">
+              <td>TOTAL:</td>
+              <td style="text-align: right;">${formatCurrency(orderData.total)}</td>
+            </tr>
+          </table>
+
+          <!-- Shipping Address -->
+          <div class="info-section" style="background-color: #e7f3ff;">
+            <div class="info-label">📍 Delivery Address</div>
+            <div class="info-value" style="font-size: 16px; line-height: 2;">
+              ${formatAddress(orderData.shippingAddress)}
+            </div>
+          </div>
+
+          <div style="text-align: center; margin: 30px 0;">
+            <a href="${adminOrderUrl}" class="button">📋 View & Manage Order ${humanOrderNumber(orderData)}</a>
+            <p style="font-size: 12px; color: #666; margin-top: 10px;">
+              Direct link to this order in admin panel
+            </p>
+          </div>
+
+          <div style="background-color: #d4edda; border-left: 4px solid #28a745; padding: 15px; border-radius: 4px; margin-top: 20px;">
+            <strong>✅ Next Steps:</strong><br>
+            1. <strong>Verify stock availability</strong> for all items<br>
+            2. <strong>Call customer</strong> at ${orderData.shippingAddress.phoneNumber} to confirm order<br>
+            3. <strong>Confirm the order</strong> in the admin panel<br>
+            4. <strong>Prepare items</strong> for delivery<br>
+            5. <strong>Update order status</strong> when shipped<br>
+            6. <strong>Mark as delivered</strong> once completed
+            ${paymentNote}
+          </div>
+        </div>
+
+        <div style="text-align: center; font-size: 12px; color: #666; margin-top: 20px; padding-top: 20px; border-top: 1px solid #ddd;">
+          <p>© ${new Date().getFullYear()} Iqbal Book Depot - Manual Order Notification</p>
+          <p>This email was sent to: ${ADMIN_EMAIL}</p>
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+
+  await sendEmail(
+    ADMIN_EMAIL,
+    `📋 NEW MANUAL ORDER ${humanOrderNumber(orderData)} - ${channelLabel}`,
+    html,
+    "ORDER_CONFIRMATION",
+    undefined, // No userId for admin notifications
+  );
+};
+
+/**
  * Send order receipt email
  */
 export const sendOrderReceiptEmail = async (
@@ -1428,11 +1747,44 @@ const ACCOUNT_LABELS: Record<string, string> = {
 /**
  * 1. Order Pending Verification — sent immediately after a bank transfer order is placed
  */
+/**
+ * Receipt-independent copy for manual orders (spec 054 §4.5). A manual bank transfer is entered by
+ * the shop, so the customer never uploaded a receipt — telling them "we received your receipt" would
+ * be false. The web path keeps the receipt wording.
+ */
+export const pendingVerificationMessage = (
+  accountLabel: string,
+  receiptExpected: boolean,
+): string =>
+  receiptExpected
+    ? `We've received your ${accountLabel} payment receipt. Our team will verify your payment within 24 hours.`
+    : `We've recorded your ${accountLabel} payment details for this order. Our team will confirm your payment within 24 hours.`;
+
+export const pendingVerificationNextSteps = (receiptExpected: boolean): string[] =>
+  receiptExpected
+    ? [
+        "Our team verifies your payment receipt",
+        "You'll receive an order confirmation email once verified",
+        "Track your order status anytime using the link below",
+      ]
+    : [
+        "Our team confirms your payment",
+        "You'll receive an order confirmation email once confirmed",
+        "Track your order status anytime using the link below",
+      ];
+
 export const sendOrderPendingVerificationEmail = async (
   order: BankTransferEmailOrder,
   _payment: { accountUsed: string | null } | null,
-  ctx: { customerEmail: string; customerName: string; accountUsed: string | null },
+  ctx: {
+    customerEmail: string;
+    customerName: string;
+    accountUsed: string | null;
+    /** False for a manual order with no receipt (spec 054 §4.5); defaults to the web wording. */
+    receiptExpected?: boolean;
+  },
 ): Promise<void> => {
+  const receiptExpected = ctx.receiptExpected ?? true;
   const accountLabel = ACCOUNT_LABELS[ctx.accountUsed ?? ""] ?? "Bank Transfer";
   // Registered users track in their profile; guests use the public tracking page
   const trackUrl = order.userId
@@ -1466,12 +1818,12 @@ export const sendOrderPendingVerificationEmail = async (
               <p>Thank you for your order <strong>${humanOrderNumber(order)}</strong>! Here's what you ordered:</p>
               ${itemsHtml}
               <p style="text-align: right; font-size: 16px;"><strong>Order Total: Rs. ${Number(order.total).toLocaleString("en-PK")}</strong></p>
-              <p>We've received your ${accountLabel} payment receipt. Our team will verify your payment within 24 hours.</p>
+              <p>${pendingVerificationMessage(accountLabel, receiptExpected)}</p>
               <p><strong>What happens next?</strong></p>
               <ul>
-                <li>Our team verifies your payment receipt</li>
-                <li>You'll receive an order confirmation email once verified</li>
-                <li>Track your order status anytime using the link below</li>
+                ${pendingVerificationNextSteps(receiptExpected)
+                  .map((step) => `<li>${step}</li>`)
+                  .join("\n                ")}
               </ul>
               ${buttonHtml(trackUrl, "View Order Status")}
               <p style="color: #666; font-size: 13px;">Need help? Contact us at ${ADMIN_EMAIL}</p>
@@ -1678,17 +2030,37 @@ export const sendPaymentApprovedEmail = async (
 
 /**
  * 4. Payment rejected — sent when admin rejects a bank transfer payment.
- * Includes the rejection reason and a re-upload link.
+ * Includes the rejection reason and a re-upload link. Manual orders have no customer receipt
+ * upload (spec 054 §4.4), so `allowReceiptUpload: false` drops that link and the "upload" step.
  */
 export const sendPaymentRejectedEmail = async (
   order: BankTransferEmailOrder,
   payment: { rejectedReason: string | null } | null,
-  ctx: { customerEmail: string; customerName: string },
+  ctx: { customerEmail: string; customerName: string; allowReceiptUpload?: boolean },
 ): Promise<void> => {
-  const reason = payment?.rejectedReason || "The receipt could not be verified.";
+  const allowReceiptUpload = ctx.allowReceiptUpload ?? true;
+  const reason =
+    payment?.rejectedReason ||
+    (allowReceiptUpload
+      ? "The receipt could not be verified."
+      : "The payment could not be confirmed.");
   const reuploadUrl = order.userId
     ? `${FRONTEND_URL}/user/orders`
     : `${FRONTEND_URL}/track-order?orderNumber=${encodeURIComponent(humanOrderNumber(order))}`;
+
+  const heading = allowReceiptUpload
+    ? "Payment Verification Issue"
+    : "Payment Could Not Be Confirmed";
+  const intro = allowReceiptUpload
+    ? `We were unable to verify the payment for your order`
+    : `There was a problem confirming the payment for your order`;
+  const nextSteps = allowReceiptUpload
+    ? `<li>Review the rejection reason above</li>
+                <li>Upload a new, clearer receipt from your order status page</li>
+                <li>Or contact our support team for assistance</li>`
+    : `<li>Review the reason above</li>
+                <li>Contact our support team so we can check the payment with you</li>`;
+  const buttonLabel = allowReceiptUpload ? "View Order & Upload New Receipt" : "View Order Status";
 
   const html = `
     <!DOCTYPE html>
@@ -1696,24 +2068,22 @@ export const sendPaymentRejectedEmail = async (
     <head>
       <meta charset="UTF-8">
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Payment Verification Issue - Order ${humanOrderNumber(order)}</title>
+      <title>${heading} - Order ${humanOrderNumber(order)}</title>
     </head>
     <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
       <center>
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto;">
           <tr>
             <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
-              <h2 style="color: #b91c1c; margin-top: 0; font-size: 19px;">Payment Verification Issue — Order ${humanOrderNumber(order)}</h2>
+              <h2 style="color: #b91c1c; margin-top: 0; font-size: 19px;">${heading} — Order ${humanOrderNumber(order)}</h2>
               <p>Hi ${ctx.customerName},</p>
-              <p>We were unable to verify the payment for your order <strong>${humanOrderNumber(order)}</strong>.</p>
+              <p>${intro} <strong>${humanOrderNumber(order)}</strong>.</p>
               <p><strong>Reason:</strong> ${reason}</p>
               <p><strong>Next steps:</strong></p>
               <ul>
-                <li>Review the rejection reason above</li>
-                <li>Upload a new, clearer receipt from your order status page</li>
-                <li>Or contact our support team for assistance</li>
+                ${nextSteps}
               </ul>
-              ${buttonHtml(reuploadUrl, "View Order & Upload New Receipt", "#b91c1c")}
+              ${buttonHtml(reuploadUrl, buttonLabel, "#b91c1c")}
               <p style="color: #666; font-size: 13px;">Need help? Email us at ${ADMIN_EMAIL} or reply to this email.</p>
               ${footerHtml()}
             </td>
@@ -1726,7 +2096,7 @@ export const sendPaymentRejectedEmail = async (
 
   await sendEmail(
     ctx.customerEmail,
-    `Action Required — Payment for Order ${humanOrderNumber(order)} Could Not Be Verified`,
+    `Action Required — Payment for Order ${humanOrderNumber(order)} Could Not Be Confirmed`,
     html,
     "PAYMENT_REJECTED",
     order.userId ?? undefined,

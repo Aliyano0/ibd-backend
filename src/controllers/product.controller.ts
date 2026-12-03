@@ -228,7 +228,9 @@ export const getVariantsByProduct = async (
     const variants = await productService.getVariantsByProduct(
       productId,
       isActive,
-      isAdminRequest(req),
+      // Spec 054 §4.3: staff (admins and moderators) may see inactive variants while filling
+      // a manual order. Visitors still get active variants only.
+      isStaffRequest(req),
     );
     // Wrap in { variants } to match the API contract: { success, data: { variants: [...] } }
     sendSuccess(res, { variants });

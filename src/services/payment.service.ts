@@ -117,6 +117,8 @@ export const getPendingVerifications = async (query: PendingVerificationQueryDat
       },
       total: Number(order.total),
       paymentAccountUsed: order.payment?.accountUsed ?? null,
+      // Spec 054 §4.6 / storefront 051 §2: a manual transfer has no receipt to show.
+      source: order.source,
       receiptUrl: order.payment?.receiptPublicId
         ? getSignedReceiptUrl(
             order.payment.receiptPublicId,
@@ -317,7 +319,12 @@ export const verifyPayment = async (
         await sendPaymentRejectedEmail(
           { ...updatedOrder, guestEmail: order.guestEmail },
           updatedPayment,
-          { customerEmail, customerName },
+          {
+            customerEmail,
+            customerName,
+            // Manual orders never have a customer receipt to re-upload (spec 054 §4.4).
+            allowReceiptUpload: order.source !== "MANUAL",
+          },
         );
       }
     } catch (emailError) {
@@ -397,6 +404,7 @@ export const getVerificationHistory = async (query: VerificationHistoryQueryData
       amount: Number(payment.amount),
       status: payment.paymentStatus === "PAID" ? "approved" : "rejected",
       rejectedReason: payment.rejectedReason,
+      source: payment.order.source,
       receiptUrl: payment.receiptPublicId
         ? getSignedReceiptUrl(
             payment.receiptPublicId,
