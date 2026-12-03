@@ -12,17 +12,24 @@ import type { EmailStatus, Prisma } from "@prisma/client";
 const BREVO_WEBHOOK_SECRET = process.env.BREVO_WEBHOOK_SECRET || "";
 
 /**
- * A Brevo email event, as Brevo documents it. There is no schema on this route: the handler checks that `event` and
- * `message-id` are present, not their types. Only a caller holding the webhook secret gets that far.
+ * A Brevo email event as it arrives: nothing about it is trusted until checked. Brevo documents `event` and
+ * `message-id` as text, `ts` as Unix time in seconds and `reason` as text.
  */
 interface BrevoWebhookBody {
-  event?: string;
-  email?: string;
-  "message-id"?: string;
-  /** Unix time in seconds. */
-  ts?: number;
-  reason?: string;
+  event?: unknown;
+  email?: unknown;
+  "message-id"?: unknown;
+  ts?: unknown;
+  reason?: unknown;
 }
+
+const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
+
+/** When the event happened; now, if Brevo's time is missing or unusable. */
+const eventTime = (ts: unknown): Date => {
+  const date = new Date(Number(ts) * 1000);
+  return Number(ts) > 0 && !Number.isNaN(date.getTime()) ? date : new Date();
+};
 
 /**
  * Verify Brevo webhook token authentication
@@ -115,13 +122,17 @@ export const handleBrevoWebhook = async (req: Request, res: Response) => {
       });
     }
 
-    const { event, email, "message-id": messageId, ts, reason } = req.body as BrevoWebhookBody;
+    const body = (req.body ?? {}) as BrevoWebhookBody;
+    const { event, "message-id": messageId, ts } = body;
+    const email = isText(body.email) ? body.email : undefined;
+    const reason = isText(body.reason) ? body.reason : undefined;
 
-    if (!event || !messageId) {
+    // Anything but text must not reach the query: an object as `message-id` would be read as a filter
+    if (!isText(event) || !isText(messageId)) {
       // Log the shape, not the payload: an invalid webhook body is
       // attacker-controlled and may carry arbitrary content (M1 / §7.7).
       logger.warn("Invalid Brevo webhook payload", {
-        bodyKeys: Object.keys((req.body as object | undefined) ?? {}),
+        bodyKeys: Object.keys(body),
         hasEvent: !!event,
         hasMessageId: !!messageId,
       });
@@ -131,8 +142,7 @@ export const handleBrevoWebhook = async (req: Request, res: Response) => {
       });
     }
 
-    // Convert timestamp (Unix timestamp in seconds) to Date
-    const timestamp = ts ? new Date(ts * 1000) : new Date();
+    const timestamp = eventTime(ts);
 
     // Update email log based on event type
     const status = mapEventToStatus(event);
