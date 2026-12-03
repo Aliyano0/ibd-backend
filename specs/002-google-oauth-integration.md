@@ -191,7 +191,7 @@ GET /api/v1/auth/google/callback?code=xyz&state=abc
 
 **Query Parameters**:
 - `code` (required): Authorization code from Google
-- `state` (optional): Base64-encoded returnTo URL
+- `state` (required since spec 059): base64url JSON `{ n: nonce, r: returnTo }`; the nonce must match the HttpOnly `oauth_state` cookie set by `/auth/google/login`, otherwise the user is sent to `/login?error=oauth_state` (login CSRF protection)
 - `error` (optional): OAuth error code
 
 **Response**:

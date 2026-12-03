@@ -10,6 +10,20 @@ import { markDbActivity } from "@utils/db-activity.js";
  * Prisma Client Singleton
  * Uses PostgreSQL adapter for standard connections (no WebSocket required)
  */
+/**
+ * Spec 059 (D-02): per-query limit in milliseconds, from `DATABASE_QUERY_TIMEOUT_MS`. Default 20 s: far above any
+ * real query here, short enough that a stalled database turns into errors rather than requests that never end.
+ * `0` turns the limit off.
+ */
+export const DEFAULT_QUERY_TIMEOUT_MS = 20_000;
+export const queryTimeoutMs = (env: NodeJS.ProcessEnv = process.env): number | undefined => {
+  const raw = env.DATABASE_QUERY_TIMEOUT_MS?.trim();
+  if (!raw) return DEFAULT_QUERY_TIMEOUT_MS;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed < 0) return DEFAULT_QUERY_TIMEOUT_MS;
+  return parsed === 0 ? undefined : parsed;
+};
+
 class DatabaseClient {
   private static instance: PrismaClient | null = null;
   private static pool: pg.Pool | null = null;
@@ -80,6 +94,12 @@ class DatabaseClient {
         idleTimeoutMillis: 30000, // Close idle connections after 30s
         connectionTimeoutMillis: 10000, // Wait 10s for new connection
         allowExitOnIdle: false, // Keep pool alive
+        // Spec 059 (D-02): a query on an already-open connection had no time limit, so while the database stalled
+        // every request hung until it came back. `query_timeout` is enforced by the driver in this process (it is
+        // NOT a startup parameter: Neon's pooled endpoint refuses `statement_timeout` at connect, which would break
+        // every connection). A timed-out query fails; `pool.query` then drops that connection instead of reusing it.
+        query_timeout: queryTimeoutMs(),
+        keepAlive: true, // notice connections the network has silently dropped
       });
 
       // Lets the metrics scrape tell "database is awake anyway" from "scraping would wake it".

@@ -1,6 +1,6 @@
 # 059 — Full-app test campaign (2026-12-03)
 
-**Status:** run complete, 7 defects fixed (2 backend, 5 storefront), 8 items need an owner decision.
+**Status:** run complete, 7 defects fixed (2 backend, 5 storefront). Owner decisions (2026-12-03): D-01, D-02, D-04 and D-05 to D-08 fixed (§5.1); **D-03 on hold**.
 **Storefront half:** `ibd-frontend/specs/056-full-app-test-campaign.md` (browser journeys, Core Web Vitals, storefront fixes).
 **Test cases:** [059-full-app-test-campaign-TEST-CASES.md](./059-full-app-test-campaign-TEST-CASES.md) · **Progress:** [059-Progress.md](./059-Progress.md)
 
@@ -96,6 +96,22 @@ flight); a later replay returned the same order; the same key with a different b
 
 Observation: products have no review form on the product page; reviews come only through the emailed link
 (`/review/<token>`), matching spec 056/053.
+
+### 5.1 Owner decisions resolved (2026-12-03)
+
+The owner: fix 1 (the gate exists to stop the bot wave of gibberish-name accounts, so it must keep doing that), 2, 4
+and 5; **hold 3**. Real hosts carry production only (no staging), so everything below was verified on the local stack.
+
+| ID | Change | Proof |
+|---|---|---|
+| D-01 | `isSuspiciousName` keeps every spec 008 rule but applies the Latin-letter rules (vowels, capitals, long words) to Latin letters only; `-` `'` `.` separate name parts; one inner capital is a normal shape (McDonald, DeSouza, AbdulRehman); zero-width joiners allowed. New: letters, spaces and `' - .` only, so digits, links and symbols are refused | `tests/unit/suspicious-name.test.ts` (19 real names accepted incl. Urdu, 15 bot shapes refused incl. `mKyQccotXbofaweNh`); browser: "عائشہ خان" and "Fatima-Tuz-Zahra" registered, the bot name refused |
+| D-02 | Pool `query_timeout` (driver side, `DATABASE_QUERY_TIMEOUT_MS`, default 20 s, `0` off) + `keepAlive`. **Not** `statement_timeout`: Neon's pooled endpoint accepts only `client_encoding`, `datestyle`, `timezone`, `standard_conforming_strings`, `application_name` at connect, so it would have broken every production connection. `/health/db` answers 503 within 3 s. A database timeout now answers `503 SERVICE_UNAVAILABLE` instead of 500. `/health` stays pure liveness | `tests/unit/db-stall-timeouts.test.ts`; live DB pause: `/health/db` 503 in 3.0 s, API call 503 after 10.1 s (was: hung for the whole pause), 200 again at once after the pause |
+| D-04 | Google sign-in: random 32-byte nonce in an HttpOnly SameSite=Lax cookie (path `/api/v1/auth/google`, 10 min, single use) and in `state` (`{ n, r }`, base64url); the callback refuses a missing or different nonce with `/login?error=oauth_state` before calling Google; the backend also keeps only same-site return paths. Storefront login shows "We couldn't confirm your Google sign-in. Please try again." (and the old `oauth_denied` now has a message too) | `tests/unit/google-oauth-state.test.ts` (12); live: 302 to accounts.google.com with matching cookie/state, off-site `returnTo` → `/`, callback without cookie or with another browser's cookie → `/login?error=oauth_state` |
+| D-05 | `cross-spawn` 7.0.6 → 7.1.2 in both lockfiles (`npm update cross-spawn`, patch only). Storefront: 0 advisories; backend prod deps: the 2 moderate `node-cron`/`uuid` remain (major upgrade, spec 053 owner decision 8: document only) | `npm audit` |
+| D-06 | `/cart` empty state as tall as its loading skeleton (`min-h-screen`), so the footer no longer jumps into view | Phone CLS 0.168 → no shift ≥ 0.01 |
+| D-07 | Storefront types match the API: `User.emailVerified`, `Product.variants/specifications` optional, `ProductImage.productId` and `ProductCategory.productId/createdAt` optional, slim `CategoryRef` and `OrderItemProduct`, nullable `Order` fields (`userId`, `user`, `payment`, `notes`, `trackingNumber`, `cancelReason`, `cancelledAt`, `deliveredAt`, `estimatedDelivery`), `OrderItem.price` optional, `OrderAddress.addressLine2/postalCode` nullable; 3 call sites guarded | Contract check: **0 mismatches** across the 39 real answers (was 11 + hidden layers) |
+| D-08 | `ibd_local`: 46 test products and 378 test categories from old suites deleted in one transaction (no orders, carts, reviews or kits referenced them; backup taken first). 43 products, 49 categories, 2 kits remain | SQL counts |
+| D-03 | **On hold** (owner): account discovery through register 409, resend-verification and the reset cap is unchanged | — |
 
 ## 6. Not covered
 

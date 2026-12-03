@@ -39,13 +39,14 @@ Run 2026-12-03 against the local stack in spec §2 (signing `enforce`). Browser 
 | SE-12 | Malformed JSON and broken `%`-encoding → 400 without parser text | 🔧 F-04 |
 | SE-13 | Helmet headers, HSTS, no `x-powered-by`; `/metrics` without bearer → 401 | ✅ |
 | SE-14 | Production mode: generic 500 message with reference, no stack | ✅ |
-| SE-15 | Forgot password: same body for known and unknown email | ✅ body · ⚠ D-03 (cap answers 400 only for real accounts) |
-| SE-16 | Sign-up name filter accepts real names | ⚠ D-01 (Urdu script and hyphenated/inner-capital names refused) |
+| SE-15 | Forgot password: same body for known and unknown email | ✅ body · ⏸ D-03 on hold (cap answers 400 only for real accounts) |
+| SE-16 | Sign-up name filter accepts real names (Urdu, "Fatima-Tuz-Zahra", "Ali McDonald") and still refuses `mKyQccotXbofaweNh`, `asdfgh`, "User 123", links | 🔧 D-01 |
+| SE-17 | Google sign-in: start sets an HttpOnly nonce cookie matching `state`; callback without it or with another browser's → `/login?error=oauth_state`; off-site `returnTo` → `/` | 🔧 D-04 |
 
 ## Chaos
 
 | # | Case | Result |
 |---|---|---|
-| CH-1 | DB paused 25 s: no errors, storefront pages served from cache | ✅ · ⚠ D-02 (API calls and `/health/db` hang for the pause) |
+| CH-1 | DB paused: storefront pages served from cache; `/health/db` 503 within 3 s; API calls answer 503 `SERVICE_UNAVAILABLE` within ~10–20 s instead of hanging; recovery immediate | 🔧 D-02 |
 | CH-2 | Backend killed: storefront pages stay 200; API back 2 s after restart | ✅ |
 | CH-3 | Same order 5× at once with one idempotency key → one order; replay → same order; different basket → 422 | ✅ |

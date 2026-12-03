@@ -13,4 +13,4 @@ Spec: [059-full-app-test-campaign.md](./059-full-app-test-campaign.md) · Storef
 | 6. Security | API + browser | ✅ done | 2026-12-03 | F-03, F-04 found; D-03, D-04 recorded |
 | 7. Chaos | DB pause, crash, API down, retries, prod-mode errors | ✅ done | 2026-12-03 | D-02 recorded |
 | 8. Fixes | F-01 to F-07 | ✅ done | 2026-12-03 | BE 109 suites / 2,100 tests, FE 66 files / 796 tests, lint/format/typecheck/build green, each fix re-verified live |
-| 9. Owner decisions | D-01 to D-08 | ⬜ open | | See spec §5 |
+| 9. Owner decisions | D-01, D-02, D-04, D-05–D-08 | ✅ done | 2026-12-03 | Spec §5.1; D-03 on hold (owner). Verified locally only (no staging) |
