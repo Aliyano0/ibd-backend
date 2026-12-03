@@ -11,7 +11,7 @@ Spec: [053-api-security-hardening.md](./053-api-security-hardening.md)
 | 4. Bot check | §6 | ⏸ deferred | | Owner decision 6: no Turnstile site/secret keys yet; implement when the owner creates them |
 | 5. Rotation runbook | §8 | ✅ done | 2026-11-30 | `specs/053-secret-rotation-runbook.md`: names, locations, breakage, steps, checks |
 | 6. Refresh rotation | §9, proof first | ⏸ deferred | | Owner decision 6: storefront has not yet proven every refresh path saves the rotated cookie |
-| 7. Rollout | Owner | ⬜ not started | | Owner will set `INTERNAL_API_SIGNATURE_MODE=enforce` before pushing; review the open follow-ups below first |
+| 7. Rollout | Owner | ⬜ not started | | Signature mode already `enforce` (owner, 2026-12-04); review the open follow-ups below first |
 
 ## Open follow-ups — review before rolling out this branch
 Recorded 2026-11-30 from the code review. Both are **pre-existing** and were deliberately not changed in this spec:
