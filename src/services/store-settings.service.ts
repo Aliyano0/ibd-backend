@@ -119,6 +119,11 @@ export const updateFeature = async (
     ),
   );
   clearStoreSettingsCache();
+  // Switching a deal type on or off moves prices on every page (spec 057 §3).
+  if (["timedSales", "kits", "quantityDeals", "spendAndSave"].includes(id)) {
+    const { afterDealChange } = await import("@services/deal-change.service.js");
+    await afterDealChange(`feature ${id}`);
+  }
   logger.info("[StoreSettings] Feature setting changed", {
     feature: id,
     actorUserId,

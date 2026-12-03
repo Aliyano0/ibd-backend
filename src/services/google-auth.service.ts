@@ -1,3 +1,4 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { google } from "googleapis";
 import { prisma } from "@config/database.js";
 import { generateTokenPair } from "@config/jwt.js";
@@ -23,41 +24,73 @@ const getOAuth2Client = () => {
 };
 
 /**
+ * Spec 059 (D-04): sign-in `state` = base64url JSON `{ n: nonce, r: returnTo }`. The controller also puts the nonce
+ * in an HttpOnly cookie, and the callback accepts Google's answer only when both match, so an attacker cannot sign a
+ * victim's browser into the attacker's account with a crafted callback link (login CSRF).
+ */
+export const OAUTH_STATE_COOKIE = "oauth_state";
+
+/** 32 random bytes, base64url (43 characters). */
+export const newOAuthNonce = (): string => randomBytes(32).toString("base64url");
+
+/** Only a path on the storefront: anything else (another site, `//host`) becomes "/". */
+export const safeReturnPath = (value: unknown): string => {
+  if (typeof value !== "string") return "/";
+  const v = value.trim();
+  // eslint-disable-next-line no-control-regex -- control characters are exactly what is refused here
+  if (!v.startsWith("/") || v.startsWith("//") || /[\\\u0000-\u001f\u007f]/.test(v)) return "/";
+  return v.slice(0, 512);
+};
+
+export const encodeOAuthState = (nonce: string, returnTo: string): string =>
+  Buffer.from(JSON.stringify({ n: nonce, r: returnTo })).toString("base64url");
+
+/** The return path from a state whose nonce matches the cookie, or null when it does not. */
+export const verifyOAuthState = (state: unknown, cookieNonce: unknown): string | null => {
+  if (typeof state !== "string" || typeof cookieNonce !== "string" || cookieNonce.length < 32) {
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(state, "base64url").toString("utf-8"));
+  } catch {
+    return null;
+  }
+  const { n, r } = (parsed ?? {}) as { n?: unknown; r?: unknown };
+  if (typeof n !== "string" || n.length !== cookieNonce.length) return null;
+  if (!timingSafeEqual(Buffer.from(n), Buffer.from(cookieNonce))) return null;
+  return safeReturnPath(r);
+};
+
+/**
  * Generate Google OAuth authorization URL
- * @param returnTo - URL to redirect user after successful login
+ * @param state - From `encodeOAuthState` (nonce + return path)
  * @returns Authorization URL
  */
-export const getAuthorizationUrl = (returnTo?: string): string => {
+export const getAuthorizationUrl = (state: string): string => {
   const oauth2Client = getOAuth2Client();
 
-  // State parameter to remember where user came from
   const authUrlOptions: GoogleAuthOptions = {
     access_type: "offline",
     scope: [
       "https://www.googleapis.com/auth/userinfo.email",
       "https://www.googleapis.com/auth/userinfo.profile",
     ],
+    state,
   };
 
-  // Add state only if returnTo is provided
-  if (returnTo) {
-    authUrlOptions.state = Buffer.from(returnTo).toString("base64");
-  }
-
-  const authUrl = oauth2Client.generateAuthUrl(authUrlOptions);
-
-  return authUrl;
+  return oauth2Client.generateAuthUrl(authUrlOptions);
 };
 
 /**
  * Handle Google OAuth callback
  * @param code - Authorization code from Google
- * @param state - State parameter (encoded returnTo URL)
+ * @param returnTo - Return path already checked against the state cookie (verifyOAuthState)
  * @returns User data and JWT tokens
  */
 export const handleGoogleCallback = async (
   code: string,
-  state?: string,
+  returnTo: string,
 ): Promise<{
   user: Omit<User, "password">;
   accessToken: string;
@@ -145,9 +178,6 @@ export const handleGoogleCallback = async (
       expiresAt,
     },
   });
-
-  // Decode returnTo URL from state
-  const returnTo = state ? Buffer.from(state, "base64").toString("utf-8") : "/";
 
   // Remove password from response
   const { password: _, ...userWithoutPassword } = user;

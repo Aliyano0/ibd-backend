@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { giftMessageSchema } from "@utils/gift-wrap.js";
+import { kitRequestSchema } from "./quote.validator.js";
 
 // ═══════════════════════════════════════════════════════════════
 // Bank/Wallet Transfer Payment Validators (Spec 023)
@@ -108,7 +109,9 @@ export const createDraftOrderSchema = z
           giftMessage: giftMessageSchema,
         }),
       )
-      .min(1, "At least one item is required"),
+      .default([]),
+    // Kits in the checkout (spec 057 §6); at least one item or kit is needed
+    kits: z.array(kitRequestSchema).max(20).optional(),
     paymentMethod: z.enum(["COD", "BANK_TRANSFER"]),
     paymentAccountSelected: z.enum(PAYMENT_ACCOUNTS).optional(),
     subtotal: z.number().nonnegative(),
@@ -120,6 +123,13 @@ export const createDraftOrderSchema = z
     _honeypot: z.string().optional(),
   })
   .superRefine((data, ctx) => {
+    if (data.items.length === 0 && (data.kits?.length ?? 0) === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["items"],
+        message: "At least one item is required",
+      });
+    }
     if (data._honeypot) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

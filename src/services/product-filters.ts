@@ -75,9 +75,12 @@ export const buildProductWhere = async (
   }
 
   if (query.minPrice || query.maxPrice) {
-    where.price = {};
-    if (query.minPrice) where.price.gte = parseFloat(query.minPrice);
-    if (query.maxPrice) where.price.lte = parseFloat(query.maxPrice);
+    const range: Prisma.DecimalFilter = {};
+    if (query.minPrice) range.gte = parseFloat(query.minPrice);
+    if (query.maxPrice) range.lte = parseFloat(query.maxPrice);
+    // Spec 057 §7.4: a product on sale is filtered by its sale price; with no sale `currentPrice` is empty and
+    // `price` decides, exactly as before.
+    where.AND = [{ OR: [{ currentPrice: range }, { currentPrice: null, price: range }] }];
   }
 
   if (query.inStock === "true") {

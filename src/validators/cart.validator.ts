@@ -24,6 +24,19 @@ export const updateCartItemSchema = z
     },
   );
 
+// Kits in the cart (spec 057 §6): up to 10 per line; `choices` maps a part's id to the option picked for it
+export const addKitToCartSchema = z.object({
+  kitId: z.string().min(1, "Kit ID is required").max(64),
+  quantity: z.number().int().min(1, "Quantity must be at least 1").max(10).default(1),
+  choices: z.record(z.string().min(1).max(64), z.string().min(1).max(64)).optional(),
+});
+
+export const updateCartKitSchema = z.object({
+  quantity: z.number().int().min(1, "Quantity must be at least 1").max(10),
+});
+
 // Type exports
 export type AddToCartData = z.infer<typeof addToCartSchema>;
 export type UpdateCartItemData = z.infer<typeof updateCartItemSchema>;
+export type AddKitToCartData = z.infer<typeof addKitToCartSchema>;
+export type UpdateCartKitData = z.infer<typeof updateCartKitSchema>;

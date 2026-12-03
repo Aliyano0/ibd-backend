@@ -1,4 +1,5 @@
 import { prisma } from "@config/database.js";
+import { isFeatureEnabled } from "@services/store-settings.service.js";
 import { BadRequestError, ConflictError, NotFoundError } from "@utils/errors.js";
 import { invalidateProductCache, invalidateCategoryCache } from "@utils/cache.js";
 import type { Prisma } from "@prisma/client";
@@ -13,6 +14,9 @@ import {
   withVariantOptions,
 } from "@services/variant-selection.js";
 import type { ProductForBadges } from "../types/common.js";
+import { getLiveSales, priceItem, type LiveSale } from "@services/pricing.service.js";
+import { withSalePricingDetail, withSalePricingList } from "@services/product-sale-pricing.js";
+import { getProductQuantityDeals } from "@services/quantity-deal-display.js";
 import type {
   CreateCategoryData,
   UpdateCategoryData,
@@ -165,6 +169,73 @@ function attachBadgesToProduct(
     badges: finalBadges,
   };
 }
+
+// ============================================
+// SALE PRICING (spec 057 §5.1)
+// ============================================
+
+/** Input shape the sale-pricing helpers read from a product. */
+type SalePricedProductInput = {
+  id: string;
+  price: unknown;
+  brandId?: string | null;
+  categories?: Array<{
+    categoryId?: string | null;
+    category?: { id: string } | null;
+  }>;
+};
+
+/** Fields the sale-pricing helpers add to every product they touch. */
+type SalePricingFields = {
+  regularPrice: number;
+  salePrice: number | null;
+  saleEndsAt: Date | null;
+  dealName: string | null;
+};
+
+/** Attach live-sale pricing to a single product for the storefront. */
+const attachSaleInfoToProduct = <T extends SalePricedProductInput>(
+  product: T,
+  liveSales: LiveSale[],
+): T & SalePricingFields => {
+  const regularPrice = Number(product.price);
+  const categoryIds = (product.categories ?? []).map((c) => c.categoryId ?? c.category?.id ?? "");
+  const brandId = product.brandId ?? undefined;
+
+  const applicable = liveSales.filter(
+    (sale) =>
+      sale.targets.products?.includes(product.id) ||
+      sale.targets.categories?.some((cat) => categoryIds.includes(cat)) ||
+      (brandId ? sale.targets.brands?.includes(brandId) : false),
+  );
+
+  const priced = priceItem(regularPrice, applicable);
+
+  return {
+    ...product,
+    regularPrice: priced.regularUnitPrice,
+    salePrice: priced.dealType ? priced.unitPrice : null,
+    saleEndsAt: priced.dealEndsAt,
+    dealName: priced.dealName,
+  };
+};
+
+/** Attach live-sale pricing to a list of products for the storefront. */
+const attachSaleInfoToProducts = <T extends SalePricedProductInput>(
+  products: T[],
+  liveSales: LiveSale[],
+): Array<T & SalePricingFields> => {
+  if (liveSales.length === 0) {
+    return products.map((p) => ({
+      ...p,
+      regularPrice: Number(p.price),
+      salePrice: null,
+      saleEndsAt: null,
+      dealName: null,
+    }));
+  }
+  return products.map((p) => attachSaleInfoToProduct(p, liveSales));
+};
 
 // ============================================
 // CATEGORY SERVICES
@@ -700,8 +771,16 @@ export const getProducts = async (query: ProductQuery) => {
     attachBadgesToProduct(product, topSellerIds),
   );
 
+  // Attach live-sale pricing (spec 057 §5.1)
+  const timedSalesOn = await isFeatureEnabled("timedSales");
+  let liveSales: LiveSale[] = [];
+  if (timedSalesOn) {
+    liveSales = await getLiveSales({ now: new Date(), timedSalesEnabled: true });
+  }
+  const productsWithPricing = attachSaleInfoToProducts(productsWithBadges, liveSales);
+
   return {
-    products: productsWithBadges,
+    products: productsWithPricing,
     pagination: {
       total,
       page,
@@ -749,7 +828,21 @@ export const getProductById = async (id: string, includeInactive = false) => {
   // `includeInactive` is true for staff, who edit the product from this answer.
   const branded = includeInactive ? presentStaffBrand(product) : presentPublicBrand(product);
   const variantOptions = summarizeVariantOptions(product.variants);
-  return attachBadgesToProduct({ ...branded, variantOptions }, topSellerIds);
+  const answer = { ...branded, variantOptions };
+  const withBadges = attachBadgesToProduct(answer, topSellerIds);
+
+  // Attach live-sale pricing (spec 057 §5.1). Matched on the stored record: the public brand answer above
+  // hides `brandId`, but a sale on a hidden brand must still price the product the same as an order will.
+  return withSalePricingDetail(
+    { ...answer, badges: withBadges.badges },
+    {
+      id: product.id,
+      price: product.price,
+      brandId: product.brand?.id ?? null,
+      categoryIds: product.categories.map((c) => c.categoryId),
+      variants: product.variants.map((variant) => ({ id: variant.id, price: variant.price })),
+    },
+  );
 };
 
 export const getProductBySlug = async (slug: string) => {
@@ -785,7 +878,29 @@ export const getProductBySlug = async (slug: string) => {
 
   // Attach calculated badges
   const topSellerIds = await getTopSellerIds();
-  return attachBadgesToProduct(product, topSellerIds);
+  const withBadges = attachBadgesToProduct(product, topSellerIds);
+
+  // Attach live-sale pricing (spec 057 §5.1)
+  const timedSalesOn = await isFeatureEnabled("timedSales");
+  // Live quantity tiers (spec 057 §5.2), decided on every read like the sale price.
+  const quantityDeals = await getProductQuantityDeals({
+    id: product.id,
+    price: product.price,
+    categoryIds: product.categories.map((c) => c.categoryId),
+    variants: product.variants.map((variant) => ({ id: variant.id, price: variant.price })),
+  });
+  if (timedSalesOn) {
+    const liveSales = await getLiveSales({ now: new Date(), timedSalesEnabled: true });
+    return { ...attachSaleInfoToProduct(withBadges, liveSales), quantityDeals };
+  }
+  return {
+    ...withBadges,
+    regularPrice: Number(withBadges.price),
+    salePrice: null,
+    saleEndsAt: null,
+    dealName: null,
+    quantityDeals,
+  };
 };
 
 export const updateProduct = async (id: string, data: UpdateProductData) => {
@@ -1016,12 +1131,24 @@ export const getVariantsByProduct = async (
   });
 
   // Parse attributes JSON string back to object; expose the photo count as `imageCount`
-  return variants.map(({ _count, ...variant }) => ({
+  const rows = variants.map(({ _count, ...variant }) => ({
     ...variant,
     imageCount: _count.images,
     attributes:
       typeof variant.attributes === "string" ? JSON.parse(variant.attributes) : variant.attributes,
   }));
+
+  // Spec 057 §5.1: the quick view picks its option from this list, so each option carries the same sale fields
+  // (`regularPrice`, `salePrice`) as on the product page, and only when a live sale lowers it.
+  const priced = await withSalePricingDetail(
+    { id: productId, price: product.price, variants: rows },
+    {
+      id: productId,
+      price: Number(product.price),
+      variants: rows.map((variant) => ({ id: variant.id, price: variant.price })),
+    },
+  );
+  return priced.variants;
 };
 
 export const updateVariant = async (id: string, data: UpdateVariantData) => {
@@ -1528,8 +1655,8 @@ export const getFeaturedProducts = async (limit: number = 10) => {
 
   // Attach calculated badges to all products
   const topSellerIds = await getTopSellerIds();
-  return products.map((product) =>
-    attachBadgesToProduct(withVariantOptions(product), topSellerIds),
+  return withSalePricingList(
+    products.map((product) => attachBadgesToProduct(withVariantOptions(product), topSellerIds)),
   );
 };
 
@@ -1573,8 +1700,8 @@ export const getNewArrivals = async (limit: number = 10) => {
 
   // Attach calculated badges to all products
   const topSellerIds = await getTopSellerIds();
-  return products.map((product) =>
-    attachBadgesToProduct(withVariantOptions(product), topSellerIds),
+  return withSalePricingList(
+    products.map((product) => attachBadgesToProduct(withVariantOptions(product), topSellerIds)),
   );
 };
 
@@ -1618,8 +1745,8 @@ export const getLocallyManufacturedProducts = async (limit: number = 10) => {
 
   // Attach calculated badges to all products
   const topSellerIds = await getTopSellerIds();
-  return products.map((product) =>
-    attachBadgesToProduct(withVariantOptions(product), topSellerIds),
+  return withSalePricingList(
+    products.map((product) => attachBadgesToProduct(withVariantOptions(product), topSellerIds)),
   );
 };
 
@@ -1704,8 +1831,8 @@ export const getProductsByCategory = async (
 
   // Attach calculated badges to all products
   const topSellerIds = await getTopSellerIds();
-  const productsWithBadges = products.map((product) =>
-    attachBadgesToProduct(withVariantOptions(product), topSellerIds),
+  const productsWithBadges = await withSalePricingList(
+    products.map((product) => attachBadgesToProduct(withVariantOptions(product), topSellerIds)),
   );
 
   return {
@@ -1801,8 +1928,8 @@ export const getProductsByCategorySlug = async (
 
   // Attach calculated badges to all products
   const topSellerIds = await getTopSellerIds();
-  const productsWithBadges = products.map((product) =>
-    attachBadgesToProduct(withVariantOptions(product), topSellerIds),
+  const productsWithBadges = await withSalePricingList(
+    products.map((product) => attachBadgesToProduct(withVariantOptions(product), topSellerIds)),
   );
 
   return {

@@ -1,5 +1,6 @@
 import { Router } from "express";
 import * as orderController from "@controllers/order.controller.js";
+import * as quoteController from "@controllers/quote.controller.js";
 import { authenticate, requireStaff, optionalAuthenticate } from "@middleware/auth.middleware.js";
 import { optionalCsrfProtection } from "@middleware/csrf.middleware.js";
 import { validateBody, validateQuery } from "@middleware/validate.middleware.js";
@@ -14,11 +15,14 @@ import {
   markItemWrappedSchema,
   upsertShipmentSchema,
 } from "@validators/order.validator.js";
+import { quoteSchema } from "@validators/quote.validator.js";
 import {
   guestOrderTrackingLimiter,
   guestOrderTrackingEmailLimiter,
   guestOrderCreationLimiter,
   manualOrderLimiter,
+  quoteLimiter,
+  quotePromoGuessLimiter,
 } from "@middleware/rateLimiter.js";
 
 const router = Router();
@@ -35,6 +39,17 @@ router.post(
   optionalAuthenticate, // Allow both authenticated and guest orders
   validateBody(createOrderSchema),
   orderController.createOrder,
+);
+
+// Price quote (spec 057 §8): prices a cart without placing an order. Public; a signed-in customer's
+// per-user promo limit is honoured. Declared before any `/orders/:orderId` route.
+router.post(
+  "/orders/quote",
+  quoteLimiter,
+  quotePromoGuessLimiter,
+  optionalAuthenticate,
+  validateBody(quoteSchema),
+  quoteController.quote,
 );
 
 // Guest order tracking (public endpoint)
@@ -58,6 +73,16 @@ router.post(
 );
 
 // Admin routes
+// Spec 057 §9: the same quote for the manual order screen. Staff may price a hidden product or option.
+router.post(
+  "/admin/orders/quote",
+  authenticate,
+  requireStaff,
+  quoteLimiter,
+  validateBody(quoteSchema),
+  quoteController.staffQuote,
+);
+
 // Spec 054 §4.3: staff manual order, required Idempotency-Key, per-user rate limit
 router.post(
   "/admin/orders",

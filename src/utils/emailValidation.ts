@@ -245,34 +245,54 @@ export function validateEmailForRegistration(email: string): {
 
 /**
  * Check if full name looks suspicious (bot-generated)
+ *
+ * Gate against the bot wave that created accounts with gibberish names (spec 008, e.g. "mKyQccotXbofaweNh",
+ * "asdfgh"). Spec 059 (D-01) kept every one of those rules but stopped them refusing real customers:
+ *  - the Latin-letter rules (vowels, capitals, long words) look at Latin letters only, so a name written in Urdu
+ *    or any other script is judged on its own ("عائشہ خان", "محمد علی");
+ *  - hyphens, apostrophes and full stops separate name parts ("Fatima-Tuz-Zahra", "O'Brien", "M. Ahsan");
+ *  - one capital inside a part is a normal name shape ("McDonald", "DeSouza", "AbdulRehman"); more is not.
+ * And one rule was added: a name holds letters, spaces and ' - . only, so digits, links and symbols are refused.
  */
 export function isSuspiciousName(fullName: string): boolean {
   if (!fullName || typeof fullName !== "string") {
     return true; // Empty or invalid name is suspicious
   }
 
-  const nameTrimmed = fullName.trim();
+  const nameTrimmed = fullName.trim().normalize("NFC");
 
   // Too short (less than 2 characters)
   if (nameTrimmed.length < 2) {
     return true;
   }
 
-  // Only numbers
-  if (/^\d+$/.test(nameTrimmed)) {
+  // Letters (any script, with their combining marks), spaces and ' ’ - . only. Covers digits-only names,
+  // "User 123", links and symbols in one rule.
+  // Zero-width (non-)joiners are part of how Urdu and Persian names are written; drop them before the check.
+  if (!/^[\p{L}\p{M}\s'’.-]+$/u.test(nameTrimmed.replace(/\u200c|\u200d/g, ""))) {
+    return true;
+  }
+
+  // At least two letters in total
+  if ((nameTrimmed.match(/\p{L}/gu) || []).length < 2) {
     return true;
   }
 
   // Random keyboard mashing (e.g., "asdfgh", "qwerty", "zxcvbn")
-  const keyboardPatterns = [/asdf/i, /qwert/i, /zxcv/i, /hjkl/i, /1234/, /abcd/i];
-
+  const keyboardPatterns = [/asdf/i, /qwert/i, /zxcv/i, /hjkl/i, /abcd/i];
   if (keyboardPatterns.some((pattern) => pattern.test(nameTrimmed))) {
     return true;
   }
 
-  // All same character repeated (e.g., "aaaa", "1111")
-  if (/^(.)\1{3,}$/.test(nameTrimmed)) {
+  // All same character repeated (e.g., "aaaa")
+  if (/^(.)\1{3,}$/u.test(nameTrimmed)) {
     return true;
+  }
+
+  // The rest is about Latin-letter gibberish; a name with no Latin letters has passed.
+  const latinLetters = nameTrimmed.match(/[a-z]/gi) || [];
+  if (latinLetters.length === 0) {
+    return false;
   }
 
   // No vowels at all (very suspicious for a name)
@@ -280,27 +300,21 @@ export function isSuspiciousName(fullName: string): boolean {
     return true;
   }
 
-  // NEW: Detect sophisticated bot-generated gibberish like "mKyQccotXbofaweNh"
+  // Name parts: split on spaces, hyphens, apostrophes and full stops; keep the Latin parts.
+  const parts = nameTrimmed.split(/[\s'’.-]+/u).filter((part) => /^[a-z]+$/i.test(part));
 
-  // Single word longer than 15 characters without spaces
-  // Real names are either short single words or have spaces
-  if (nameTrimmed.length > 15 && !nameTrimmed.includes(" ")) {
+  // One unbroken Latin part longer than 15 letters ("mkyqccotxbofawenh"); real long names have breaks.
+  if (parts.some((part) => part.length > 15)) {
     return true;
   }
 
-  // Erratic capitalization pattern (not normal name capitalization)
-  // "mKyQccotXbofaweNh" has uppercase in weird places
+  // Erratic capitalization ("mKyQccotXbofaweNh"). With both cases in the name, each part must be all
+  // lowercase, all capitals, Capitalised, or Capitalised with one more capitalised piece (McDonald, DeSouza).
   const hasLower = /[a-z]/.test(nameTrimmed);
   const hasUpper = /[A-Z]/.test(nameTrimmed);
   if (hasLower && hasUpper) {
-    const words = nameTrimmed.split(/\s+/);
-    const hasErraticCaps = words.some((word) => {
-      if (word.length === 0) return false;
-      // Real names: First letter caps, rest lowercase (or all caps/lowercase)
-      // Check if word has uppercase letters after the first character
-      return /[A-Z]/.test(word.slice(1));
-    });
-    if (hasErraticCaps) {
+    const normalShape = /^(?:[a-z]+|[A-Z]+|[A-Z][a-z]*|[A-Z][a-z]+[A-Z][a-z]+)$/;
+    if (parts.some((part) => !normalShape.test(part))) {
       return true;
     }
   }

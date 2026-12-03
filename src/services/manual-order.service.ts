@@ -1,3 +1,4 @@
+import { collapseKitLines } from "@services/kit-email.js";
 import crypto from "node:crypto";
 import { Prisma } from "@prisma/client";
 import type { OrderStatus, PaymentStatus } from "@prisma/client";
@@ -28,6 +29,12 @@ import {
   shapeCreatedOrder,
 } from "./order-shared.js";
 import { assertIdempotencyKey } from "./idempotency.service.js";
+import {
+  assertKitsOrderable,
+  buildKitOrderLines,
+  kitsTotal,
+  resolveKits,
+} from "@services/kit-basket.service.js";
 
 /** A claim with no order after this long is assumed abandoned and can be retaken. */
 const STALE_CLAIM_MS = 2 * 60 * 1000;
@@ -72,7 +79,7 @@ const bankTransferEmailOrder = (order: CreatedManualOrder) => ({
   userId: order.userId,
   user: null,
   guestEmail: order.guestEmail,
-  items: order.items.map((item) => ({
+  items: collapseKitLines(order.items).map((item) => ({
     productName: item.productName,
     variantName: item.variantName,
     quantity: item.quantity,
@@ -109,11 +116,16 @@ export const createManualOrder = async (
   }
 
   const wrapCtx = await getGiftWrapContext();
-  const { orderItems, subtotal, giftWrapTotal } = await prepareManualOrderItems(
-    data.items,
-    wrapCtx,
-    isAdmin,
-  );
+  const prepared = await prepareManualOrderItems(data.items, wrapCtx, isAdmin);
+  const { giftWrapTotal, autoDiscountAmount, autoDiscountName, spend } = prepared;
+
+  // Kits (spec 057 §6): at their set price, one line per part. Staff cannot change a kit's price, and a kit is left
+  // out of spend and save (it is never full price), so only the goods total grows.
+  const resolvedKits = await resolveKits(data.kits ?? []);
+  assertKitsOrderable(resolvedKits);
+  const kitLines = buildKitOrderLines(resolvedKits);
+  const orderItems = [...prepared.orderItems, ...kitLines];
+  const subtotal = prepared.subtotal + kitsTotal(resolvedKits);
 
   // The server computes the method's delivery cost; an admin may override it for this order only
   // (owner decision 2026-12-01, revised). The original method cost is snapshotted when it changes.
@@ -131,13 +143,23 @@ export const createManualOrder = async (
     finalShippingCost = data.shippingCost;
   }
 
-  const discountAmount = data.discountAmount ?? 0;
-  if (discountAmount > subtotal) {
+  const manualDiscount = data.discountAmount ?? 0;
+  if (manualDiscount > subtotal) {
     throw new BadRequestError("Discount cannot exceed the goods total");
   }
-  if (discountAmount > 0 && !data.discountReason) {
+  if (manualDiscount > 0 && !data.discountReason) {
     throw new BadRequestError("Discount reason is required when discount is above 0");
   }
+
+  // Spend and save applies on its own (spec 057 §9), unless staff entered a bigger manual discount: only the
+  // bigger saving applies, and a tie goes to spend and save, as for a promo code.
+  const spendSaving = spend?.saving ?? 0;
+  const spendWins = spend !== null && spendSaving > 0 && spendSaving >= manualDiscount;
+  const discountAmount = spendWins ? spendSaving : manualDiscount;
+  const spendDealName = spendWins ? spend.dealName : null;
+  const discountReason = spendWins
+    ? `Spend and save: ${spend.dealName}`
+    : (data.discountReason ?? null);
 
   const { tax, calculatedTotal } = calculateOrderTotals({
     subtotal,
@@ -198,7 +220,10 @@ export const createManualOrder = async (
       shippingCost: finalShippingCost,
       listShippingCost,
       discountAmount,
-      discountReason: data.discountReason ?? null,
+      discountReason,
+      autoDiscountAmount,
+      autoDiscountName,
+      spendDealName,
       tax,
       total: calculatedTotal,
       giftWrapTotal,
@@ -251,7 +276,7 @@ export const createManualOrder = async (
       customerName: data.fullName,
       customerEmail: order.guestEmail ?? "",
       userId: order.userId ?? "",
-      items: order.items.map((item) => ({
+      items: collapseKitLines(order.items).map((item) => ({
         name: item.productName,
         sku: item.sku,
         quantity: item.quantity,

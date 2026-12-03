@@ -142,6 +142,34 @@ export const guestOrderCreationLimiter = rateLimit({
 });
 
 /**
+ * Rate limiter for price quotes (spec 057 §8). A quote runs on every cart change, so the limit is generous; it only
+ * stops a script from using the endpoint as a free price scraper.
+ */
+export const quoteLimiter = rateLimit({
+  windowMs: FIFTEEN_MINUTES,
+  max: 300,
+  message: rateLimitBody("Too many price checks. Please try again shortly.", FIFTEEN_MINUTES),
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+/**
+ * Promo-code guessing through the quote (spec 057 §8): the same 10 tries per 15 minutes as
+ * `POST /promo-codes/validate`. A quote that carries a code the server accepts is handed back its try
+ * (`res.locals.promoCodeAccepted`), so re-quoting a valid code after every cart change never runs out.
+ */
+export const quotePromoGuessLimiter = rateLimit({
+  windowMs: FIFTEEN_MINUTES,
+  max: 10,
+  message: rateLimitBody("Too many promo code attempts. Please try again later.", FIFTEEN_MINUTES),
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => bodyString(req, "promoCode").trim() === "",
+  skipSuccessfulRequests: true,
+  requestWasSuccessful: (_req, res) => res.locals.promoCodeAccepted === true,
+});
+
+/**
  * Rate limiter for payment receipt pre-uploads (Spec 023)
  * Bounds Cloudinary storage abuse from anonymous uploads
  */

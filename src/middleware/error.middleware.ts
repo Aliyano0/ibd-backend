@@ -17,6 +17,25 @@ import type {
  * Global error handling middleware
  * Must be the last middleware in the chain
  */
+/** Messages pg / pg-pool use when the database does not answer in time (spec 059 D-02). */
+const DATABASE_TIMEOUT_MESSAGES = [
+  "Connection terminated due to connection timeout",
+  "timeout exceeded when trying to connect",
+  "Query read timeout",
+];
+
+/** True for a database timeout, also when Prisma's driver adapter wrapped the pg error. */
+export const isDatabaseTimeout = (err: unknown): boolean => {
+  for (let e: unknown = err, depth = 0; e && depth < 4; depth += 1) {
+    const message = (e as { message?: unknown }).message;
+    if (typeof message === "string" && DATABASE_TIMEOUT_MESSAGES.some((m) => message.includes(m))) {
+      return true;
+    }
+    e = (e as { cause?: unknown }).cause;
+  }
+  return false;
+};
+
 export const errorHandler = (
   err: Error | ApiError,
   req: Request,
@@ -75,6 +94,31 @@ export const errorHandler = (
       HTTP_STATUS.PAYLOAD_TOO_LARGE,
       "Request body is too large",
       ERROR_CODES.PAYLOAD_TOO_LARGE,
+    );
+    return;
+  }
+
+  // Spec 059: a body that is not valid JSON, or a URL with broken %-encoding (`/products/%E0%A4%A`), is the
+  // caller's mistake as well. Both fell through as a 500, so junk traffic counted as server errors on the
+  // 5xx alerts and leaked the parser's message in development.
+  if (parseError.type === "entity.parse.failed" || err instanceof URIError) {
+    sendError(
+      res,
+      HTTP_STATUS.BAD_REQUEST,
+      "The request could not be read",
+      ERROR_CODES.INVALID_INPUT,
+    );
+    return;
+  }
+
+  // Spec 059 (D-02): the database did not answer in time (the pool's connect timeout or the driver's
+  // `query_timeout`). That is "try again shortly", not a bug: 503 lets alerts tell it apart from a code fault.
+  if (isDatabaseTimeout(err)) {
+    sendError(
+      res,
+      HTTP_STATUS.SERVICE_UNAVAILABLE,
+      "The service is busy. Please try again in a moment.",
+      ERROR_CODES.SERVICE_UNAVAILABLE,
     );
     return;
   }

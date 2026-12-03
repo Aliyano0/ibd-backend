@@ -35,6 +35,8 @@ export class UploadService {
     file: Express.Multer.File,
     folder: string = "products",
     enableAIAnalysis: boolean = true,
+    /** Longest side kept, in pixels. Product photos are 1200; a wide campaign hero needs more. */
+    maxDimension: number = 1200,
   ): Promise<UploadResult> {
     try {
       // Validate file type
@@ -57,7 +59,7 @@ export class UploadService {
               folder: `ibd/${folder}`,
               resource_type: "image",
               transformation: [
-                { width: 1200, height: 1200, crop: "limit" },
+                { width: maxDimension, height: maxDimension, crop: "limit" },
                 { quality: "auto" },
                 { fetch_format: "auto" },
               ],

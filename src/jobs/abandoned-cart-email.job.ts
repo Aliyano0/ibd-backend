@@ -2,7 +2,7 @@ import { prisma } from "@config/database.js";
 import logger from "@utils/logger.js";
 import { describeError } from "@utils/describe-error.js";
 import { sendAbandonedCartEmail } from "@services/email.service.js";
-import { markAbandonedEmailSent } from "@services/draft-order.service.js";
+import { draftEmailItems, markAbandonedEmailSent } from "@services/draft-order.service.js";
 
 /**
  * Abandoned cart recovery job (Spec 023)
@@ -16,12 +16,6 @@ import { markAbandonedEmailSent } from "@services/draft-order.service.js";
 
 const DELAY_HOURS = parseInt(process.env.ABANDONED_CART_EMAIL_DELAY_HOURS || "6", 10);
 const ANTI_SPAM_WINDOW_MS = 24 * 60 * 60 * 1000;
-
-interface DraftItemSnapshot {
-  productId: string;
-  variantId?: string;
-  quantity: number;
-}
 
 export const abandonedCartEmailJob = async (): Promise<void> => {
   const startedAt = Date.now();
@@ -92,21 +86,7 @@ export const abandonedCartEmailJob = async (): Promise<void> => {
       }
 
       // Build the cart summary from the draft snapshot + current product names
-      const items: Array<{ name: string; quantity: number; price: number }> = [];
-      const snapshotItems = (draft.items as unknown as DraftItemSnapshot[]) ?? [];
-      for (const item of snapshotItems) {
-        const product = await prisma.product.findUnique({
-          where: { id: item.productId },
-          select: { name: true, price: true },
-        });
-        if (product) {
-          items.push({
-            name: product.name,
-            quantity: item.quantity,
-            price: Number(product.price),
-          });
-        }
-      }
+      const items = await draftEmailItems(draft);
 
       if (items.length === 0) {
         skipped++;

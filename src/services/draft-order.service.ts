@@ -1,13 +1,21 @@
 import { prisma } from "@config/database.js";
 import { BadRequestError, NotFoundError } from "@utils/errors.js";
 import logger from "@utils/logger.js";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import type { CreateDraftOrderData } from "@validators/payment.validator.js";
 import { generateResumeToken, hashToken } from "./receipt-token.service.js";
-import { validatePromoCode } from "./promoCode.service.js";
 import { sendAbandonedCartEmail } from "./email.service.js";
 import { describeError } from "@utils/describe-error.js";
 import { feeForLine, getGiftWrapContext, isWrapStillAllowed } from "@services/gift-wrap.service.js";
+import { loadDealContext, priceBasket, toPricableProduct } from "@services/basket.service.js";
+import type { BasketLine } from "@services/basket-pricing.js";
+import {
+  kitsTotal,
+  parseChoices,
+  resolveKits,
+  toKitLineView,
+  type KitRequest,
+} from "@services/kit-basket.service.js";
 
 // ============================================
 // DRAFT ORDER SERVICES (Spec 023 — abandoned checkout recovery)
@@ -22,6 +30,54 @@ interface DraftItem {
   giftWrap?: boolean;
   giftMessage?: string | null;
 }
+
+/** The kits saved in a draft (spec 057 §6), read back from the JSON column. */
+const savedKits = (value: unknown): KitRequest[] => {
+  if (!Array.isArray(value)) return [];
+  const result: KitRequest[] = [];
+  for (const entry of value as Array<Record<string, unknown>>) {
+    if (typeof entry?.kitId !== "string" || typeof entry.quantity !== "number") continue;
+    result.push({
+      kitId: entry.kitId,
+      quantity: entry.quantity,
+      choices: parseChoices(entry.choices),
+    });
+  }
+  return result;
+};
+
+/**
+ * What an abandoned-checkout email lists (spec 057 §6): each item as before, each kit as one line at its set price.
+ * Used by the scheduled job and by a guest's "send me the link" request, so the two cannot differ.
+ */
+export const draftEmailItems = async (draft: {
+  items: unknown;
+  kits?: unknown;
+}): Promise<Array<{ name: string; quantity: number; price: number }>> => {
+  const items: Array<{ name: string; quantity: number; price: number }> = [];
+  for (const item of (draft.items as DraftItem[] | null) ?? []) {
+    const product = await prisma.product.findUnique({
+      where: { id: item.productId },
+      select: { name: true, price: true },
+    });
+    if (product) {
+      items.push({ name: product.name, quantity: item.quantity, price: Number(product.price) });
+    }
+  }
+  const kits = savedKits(draft.kits);
+  if (kits.length > 0) {
+    const rows = await prisma.kit.findMany({
+      where: { id: { in: kits.map((kit) => kit.kitId) } },
+      select: { id: true, name: true, price: true },
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    for (const kit of kits) {
+      const row = byId.get(kit.kitId);
+      if (row) items.push({ name: row.name, quantity: kit.quantity, price: Number(row.price) });
+    }
+  }
+  return items;
+};
 
 /**
  * Create or update a draft order — one active draft per identity.
@@ -55,6 +111,12 @@ export const createOrUpdateDraft = async (
     }
   }
 
+  // A saved kit must at least exist and be on sale now; its choices and stock are checked again on resume.
+  const kitRequests = (data.kits ?? []) as KitRequest[];
+  for (const kit of await resolveKits(kitRequests)) {
+    if (!kit.kit) throw new BadRequestError("A kit in this checkout is no longer available");
+  }
+
   const resumeToken = generateResumeToken();
   const resumeTokenHash = hashToken(resumeToken);
   const expiresAt = new Date(Date.now() + EXPIRY_HOURS * 60 * 60 * 1000);
@@ -68,6 +130,8 @@ export const createOrUpdateDraft = async (
     shippingAddress: data.shippingAddress as unknown as Prisma.InputJsonValue,
     billingAddress: billingAddress as unknown as Prisma.InputJsonValue,
     items: data.items as unknown as Prisma.InputJsonValue,
+    kits:
+      kitRequests.length > 0 ? (kitRequests as unknown as Prisma.InputJsonValue) : Prisma.JsonNull,
     paymentMethod: data.paymentMethod,
     paymentAccountSelected: data.paymentAccountSelected ?? null,
     subtotal: data.subtotal,
@@ -165,20 +229,28 @@ export const resumeDraft = async (token: string) => {
     quantity: number;
     unitPrice: number;
     lineTotal: number;
+    /** The price before any sale or quantity deal, and the deal that set today's price (spec 057) */
+    regularUnitPrice: number;
+    dealType: "SALE" | "QUANTITY" | null;
+    dealName: string | null;
+    dealEndsAt: Date | null;
     available: boolean;
     giftWrap: boolean;
     giftWrapFee: number;
     giftMessage: string | null;
   }> = [];
 
-  let subtotal = 0;
+  // Every line is priced together after the loop: a quantity deal counts units across lines (spec 057 §5.2).
+  const pending: BasketLine[] = [];
   let giftWrapTotal = 0;
   const wrapCtx = await getGiftWrapContext();
 
   for (const item of items) {
     const product = await prisma.product.findUnique({
       where: { id: item.productId },
-      include: { variants: true },
+      // `brandId` is hidden by the client's global omit; a brand sale needs it to price the line.
+      omit: { brandId: false },
+      include: { variants: true, categories: { select: { categoryId: true } } },
     });
 
     if (!product || !product.isActive) {
@@ -202,9 +274,6 @@ export const resumeDraft = async (token: string) => {
       changes.push({ type: "unavailable", productId: item.productId });
       continue;
     }
-
-    const snapshotPrice = item.variantId ? null : unitPrice; // price change detection below
-    const lineTotal = unitPrice * item.quantity;
 
     if (!available) {
       changes.push({
@@ -231,32 +300,68 @@ export const resumeDraft = async (token: string) => {
       variantId: item.variantId ?? null,
       name: product.name,
       quantity: item.quantity,
+      // The live price is filled in below, once the whole basket is priced.
       unitPrice,
-      lineTotal,
+      lineTotal: unitPrice * item.quantity,
+      regularUnitPrice: unitPrice,
+      dealType: null,
+      dealName: null,
+      dealEndsAt: null,
       available,
       giftWrap: wrapped,
       giftWrapFee,
       giftMessage: wrapped ? (item.giftMessage ?? null) : null,
     });
+    pending.push({
+      key: String(pending.length),
+      product: toPricableProduct(product),
+      variantId: item.variantId ?? null,
+      regularUnitPrice: unitPrice,
+      quantity: item.quantity,
+    });
 
-    subtotal += lineTotal;
     giftWrapTotal += giftWrapFee;
-    void snapshotPrice;
   }
 
-  // Promo re-validation (may have expired / been fully redeemed)
-  let discountAmount = 0;
+  // Price the saved basket with TODAY's deals (spec 057 §5): sales and quantity deals per line, then spend and
+  // save and the promo code on full-price goods only, the bigger saving winning. The stored totals are never used.
   const promoCode = draft.promoCodeId ?? null;
-  if (promoCode) {
-    const promoValidation = await validatePromoCode(promoCode, subtotal, draft.userId ?? undefined);
-    if (promoValidation.valid) {
-      discountAmount = promoValidation.discountAmount || 0;
-    } else {
+  // Kits (spec 057 §6): priced at their set price; a kit that is gone, has lost a part or is short of stock is
+  // reported so the customer can fix it, and left out of the total.
+  const resolvedKits = await resolveKits(savedKits(draft.kits));
+  const kitLines = resolvedKits.map(toKitLineView);
+  for (const kit of kitLines) {
+    if (!kit.available) {
       changes.push({
-        type: "promo",
-        message: promoValidation.message || "Promo code is no longer valid",
+        type: "kit",
+        kitId: kit.kitId,
+        message: kit.issues[0]?.message ?? "A kit in your checkout is no longer available",
       });
     }
+  }
+  const basket = await priceBasket(pending, await loadDealContext(), {
+    promoCode: promoCode ?? undefined,
+    userId: draft.userId ?? undefined,
+    kitsTotal: kitsTotal(resolvedKits),
+  });
+  basket.lines.forEach((priced, index) => {
+    const entry = revalidatedItems[index]!;
+    entry.unitPrice = priced.unitPrice;
+    entry.lineTotal = priced.lineTotal;
+    entry.regularUnitPrice = priced.regularUnitPrice;
+    entry.dealType = priced.dealType;
+    entry.dealName = priced.dealName;
+    entry.dealEndsAt = priced.dealEndsAt;
+  });
+  const subtotal = basket.subtotal;
+
+  // The code may have expired, been fully redeemed, no longer apply to sale items, or lost to spend and save.
+  const discountAmount = basket.discountAmount;
+  if (basket.promo.status === "invalid" || basket.promo.status === "beaten") {
+    changes.push({
+      type: "promo",
+      message: basket.promo.message || "Promo code is no longer valid",
+    });
   }
 
   // Shipping re-validation (method may have changed price or been deactivated)
@@ -290,6 +395,7 @@ export const resumeDraft = async (token: string) => {
       shippingAddress: draft.shippingAddress,
       billingAddress: draft.billingAddress,
       items: draft.items,
+      kits: savedKits(draft.kits),
       paymentMethod: draft.paymentMethod,
       paymentAccountSelected: draft.paymentAccountSelected,
       promoCode: promoCode,
@@ -299,9 +405,12 @@ export const resumeDraft = async (token: string) => {
     },
     revalidated: {
       items: revalidatedItems,
+      kits: kitLines,
       subtotal,
       shippingCost,
       discountAmount,
+      /** Set when `discountAmount` is a spend-and-save saving rather than the promo code's */
+      spendDealName: basket.spendDealName,
       giftWrapTotal,
       total,
     },
@@ -311,8 +420,9 @@ export const resumeDraft = async (token: string) => {
 
 /** Change report entries returned on resume */
 export interface ResumeChange {
-  type: "price" | "stock" | "unavailable" | "promo" | "shipping" | "giftWrap";
+  type: "price" | "stock" | "unavailable" | "promo" | "shipping" | "giftWrap" | "kit";
   productId?: string | undefined;
+  kitId?: string | undefined;
   variantId?: string | undefined;
   available?: boolean | undefined;
   old?: number | undefined;
@@ -419,7 +529,7 @@ export const getActiveDraftSummary = async (userId: string): Promise<ActiveDraft
 
   return {
     draftOrderId: draft.id,
-    itemCount: snapshot.length,
+    itemCount: snapshot.length + savedKits(draft.kits).length,
     total: Number(draft.total),
     paymentMethod: draft.paymentMethod,
     expiresAt: draft.expiresAt,
@@ -442,7 +552,7 @@ export const rotateDraftResumeToken = async (
   const draft = await prisma.draftOrder.findFirst({
     where: { userId, expiresAt: { gt: new Date() } },
     orderBy: { updatedAt: "desc" },
-    select: { id: true, items: true, total: true, expiresAt: true },
+    select: { id: true, items: true, kits: true, total: true, expiresAt: true },
   });
 
   if (!draft) {
@@ -464,7 +574,8 @@ export const rotateDraftResumeToken = async (
   return {
     resumeToken,
     expiresAt: draft.expiresAt,
-    itemCount: ((draft.items as unknown as DraftItem[]) ?? []).length,
+    itemCount:
+      ((draft.items as unknown as DraftItem[]) ?? []).length + savedKits(draft.kits).length,
     total: Number(draft.total),
   };
 };
@@ -493,22 +604,7 @@ export const sendDraftResumeLink = async (email: string): Promise<{ sent: boolea
 
   if (!draft) return { sent: false };
 
-  const snapshot = (draft.items as unknown as DraftItem[]) ?? [];
-  const items: Array<{ name: string; quantity: number; price: number }> = [];
-
-  for (const item of snapshot) {
-    const product = await prisma.product.findUnique({
-      where: { id: item.productId },
-      select: { name: true, price: true },
-    });
-    if (product) {
-      items.push({
-        name: product.name,
-        quantity: item.quantity,
-        price: Number(product.price),
-      });
-    }
-  }
+  const items = await draftEmailItems(draft);
 
   // Nothing renderable left (products deleted) — report "no email sent" so the
   // caller still answers generically.

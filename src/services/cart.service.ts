@@ -9,6 +9,18 @@ import {
   feeForLine,
 } from "@services/gift-wrap.service.js";
 import { variantRequiredError } from "./variant-selection.js";
+import { loadDealContext, priceBasket } from "@services/basket.service.js";
+import {
+  MAX_KITS_PER_LINE,
+  assertKitsOrderable,
+  canonicalChoices,
+  choicesKey,
+  kitsTotal,
+  parseChoices,
+  resolveKits,
+  toKitLineView,
+} from "@services/kit-basket.service.js";
+import type { BasketLine } from "@services/basket-pricing.js";
 
 // ============================================
 // CART SERVICES
@@ -101,7 +113,6 @@ export const getCart = async (userId: string) => {
   const wrapCtx = await getGiftWrapContext();
 
   // Calculate cart totals
-  let subtotal = 0;
   let totalItems = 0;
   let giftWrapTotal = 0;
 
@@ -133,8 +144,8 @@ export const getCart = async (userId: string) => {
         }
       }
 
+      // `price` is the regular price here; the live deals are applied below, once the whole cart is known.
       const itemTotal = price * item.quantity;
-      subtotal += itemTotal;
       totalItems += item.quantity;
 
       // A stored wrap choice only counts while the feature is on and the product allows it (spec 047)
@@ -169,6 +180,68 @@ export const getCart = async (userId: string) => {
     }),
   );
 
+  // Price the whole cart with today's deals (spec 057 §5, §8). A quantity deal counts units across lines, so no
+  // line's price is known until all of them are. With every switch off nothing changes: each price is the regular one.
+  const dealCtx = await loadDealContext();
+  const itemTargets = new Map<string, { brandId: string | null; categoryIds: string[] }>();
+  if (dealCtx.sales.length > 0 || dealCtx.quantityDeals.length > 0) {
+    const rows = await prisma.product.findMany({
+      where: { id: { in: [...new Set(itemsWithVariants.map((item) => item.productId))] } },
+      // `brandId` is hidden by the client's global omit, so it is asked for by name (a brand deal needs it).
+      select: { id: true, brandId: true, categories: { select: { categoryId: true } } },
+    });
+    for (const row of rows) {
+      itemTargets.set(row.id, {
+        brandId: row.brandId ?? null,
+        categoryIds: row.categories.map((c) => c.categoryId),
+      });
+    }
+  }
+  const basketLines: BasketLine[] = itemsWithVariants.map((item, index) => ({
+    key: String(index),
+    product: {
+      id: item.productId,
+      price: item.effectivePrice,
+      brandId: itemTargets.get(item.productId)?.brandId ?? null,
+      categoryIds: itemTargets.get(item.productId)?.categoryIds ?? [],
+    },
+    variantId: item.variantId ?? null,
+    regularUnitPrice: item.effectivePrice,
+    quantity: item.quantity,
+  }));
+  // Kits (spec 057 §6): a set price each, never full price. Shown with their parts; a kit that has gone off sale or out
+  // of stock is still listed, with its issues, so the shopper can see why and remove it.
+  const kitRows = await prisma.cartKit.findMany({
+    where: { cartId: cart.id },
+    orderBy: { createdAt: "asc" },
+  });
+  const resolvedKits = await resolveKits(
+    kitRows.map((row) => ({
+      kitId: row.kitId,
+      quantity: row.quantity,
+      choices: parseChoices(row.choices),
+    })),
+  );
+  const basket = await priceBasket(basketLines, dealCtx, { kitsTotal: kitsTotal(resolvedKits) });
+  const kitLines = resolvedKits.map((entry) => ({
+    id: kitRows[entry.index]!.id,
+    choices: parseChoices(kitRows[entry.index]!.choices),
+    ...toKitLineView(entry),
+  }));
+  const pricedItems = itemsWithVariants.map((item, index) => {
+    const priced = basket.lines[index]!;
+    return {
+      ...item,
+      itemTotal: priced.lineTotal,
+      effectivePrice: priced.unitPrice,
+      regularPrice: priced.regularUnitPrice,
+      dealType: priced.dealType,
+      dealName: priced.dealName,
+      dealEndsAt: priced.dealEndsAt,
+      nextTier: priced.nextTier,
+    };
+  });
+
   return {
     cart: {
       id: cart.id,
@@ -176,11 +249,16 @@ export const getCart = async (userId: string) => {
       createdAt: cart.createdAt,
       updatedAt: cart.updatedAt,
     },
-    items: itemsWithVariants,
+    items: pricedItems,
+    kits: kitLines,
     summary: {
-      subtotal,
-      totalItems,
+      // Goods after sale and quantity prices; spend and save is shown beside it, not taken off it
+      subtotal: basket.subtotal,
+      totalItems: totalItems + kitRows.reduce((sum, row) => sum + row.quantity, 0),
       giftWrapTotal,
+      itemSavings: basket.autoDiscountAmount,
+      kitsTotal: kitsTotal(resolvedKits),
+      spend: { applied: basket.spend.applied, hint: basket.spend.hint },
     },
   };
 };
@@ -415,6 +493,9 @@ export const clearCart = async (userId: string) => {
   await prisma.cartItem.deleteMany({
     where: { cartId: cart.id },
   });
+  await prisma.cartKit.deleteMany({
+    where: { cartId: cart.id },
+  });
 
   return {
     message: "Cart cleared successfully",
@@ -429,12 +510,82 @@ export const getCartItemCount = async (userId: string) => {
     where: { userId },
     include: {
       _count: {
-        select: { items: true },
+        select: { items: true, kits: true },
       },
     },
   });
 
+  // Lines in the cart: items and kits each count once, whatever the quantity.
   return {
-    count: cart?._count.items || 0,
+    count: (cart?._count.items ?? 0) + (cart?._count.kits ?? 0),
   };
+};
+
+// ============================================
+// KITS IN THE CART (spec 057 §6)
+// ============================================
+
+/**
+ * Add a kit to the cart. The same kit with the same choices is one line, so adding it again raises that line's
+ * quantity (at most 10 per line). The kit must be live, every choice made and the stock must cover the new quantity.
+ */
+export const addKitToCart = async (
+  userId: string,
+  data: { kitId: string; quantity: number; choices?: Record<string, string> | undefined },
+) => {
+  const cart = await getOrCreateCart(userId);
+
+  // Resolve once with the requested quantity to learn which choices matter, then again for the line's new total.
+  const [first] = await resolveKits([
+    { kitId: data.kitId, quantity: data.quantity, choices: data.choices },
+  ]);
+  assertKitsOrderable(first ? [first] : []);
+  const choices = canonicalChoices(first!);
+  const key = choicesKey(choices);
+
+  const existing = await prisma.cartKit.findUnique({
+    where: { cartId_kitId_choicesKey: { cartId: cart.id, kitId: data.kitId, choicesKey: key } },
+  });
+  const quantity = (existing?.quantity ?? 0) + data.quantity;
+  if (quantity > MAX_KITS_PER_LINE) {
+    throw new BadRequestError(
+      `At most ${MAX_KITS_PER_LINE} of the same kit on one line. Add it again with a different choice if you need more.`,
+    );
+  }
+  const [total] = await resolveKits([{ kitId: data.kitId, quantity, choices }]);
+  assertKitsOrderable(total ? [total] : []);
+
+  if (existing) {
+    await prisma.cartKit.update({ where: { id: existing.id }, data: { quantity } });
+  } else {
+    await prisma.cartKit.create({
+      data: { cartId: cart.id, kitId: data.kitId, quantity, choices, choicesKey: key },
+    });
+  }
+  return getCart(userId);
+};
+
+/** Change how many kits a cart line holds (1–10). The stock must cover the new quantity. */
+export const updateCartKit = async (userId: string, cartKitId: string, quantity: number) => {
+  const cart = await getOrCreateCart(userId);
+  const line = await prisma.cartKit.findFirst({ where: { id: cartKitId, cartId: cart.id } });
+  if (!line) throw new NotFoundError("Kit not found in cart");
+  if (quantity > MAX_KITS_PER_LINE) {
+    throw new BadRequestError(`At most ${MAX_KITS_PER_LINE} of the same kit on one line`);
+  }
+  const [resolved] = await resolveKits([
+    { kitId: line.kitId, quantity, choices: parseChoices(line.choices) },
+  ]);
+  assertKitsOrderable(resolved ? [resolved] : []);
+  await prisma.cartKit.update({ where: { id: line.id }, data: { quantity } });
+  return getCart(userId);
+};
+
+/** Remove a kit line from the cart (works even when the kit has since gone off sale). */
+export const removeKitFromCart = async (userId: string, cartKitId: string) => {
+  const cart = await getOrCreateCart(userId);
+  const line = await prisma.cartKit.findFirst({ where: { id: cartKitId, cartId: cart.id } });
+  if (!line) throw new NotFoundError("Kit not found in cart");
+  await prisma.cartKit.delete({ where: { id: line.id } });
+  return getCart(userId);
 };
