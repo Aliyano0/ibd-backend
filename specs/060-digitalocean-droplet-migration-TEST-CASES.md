@@ -38,6 +38,20 @@
 | DP-7 | Only 3 images kept; Docker logs capped | ⬜ |
 | DP-8 | Changed host key stops the deploy before upload | ⬜ |
 
+## Safety nets (on the droplet, after `setup.sh`)
+
+| # | Case | Result |
+|---|---|---|
+| SN-0 | `setup.sh` and `deploy.sh` pass `bash -n` and ShellCheck | ✅ |
+| SN-1 | `swapon --show` lists a 2 GB `/swapfile`; `sysctl vm.swappiness` is 10; still there after a reboot | ⬜ |
+| SN-2 | `docker inspect ibd-api --format '{{.HostConfig.Memory}}'` is 1258291200 (1200 MiB) | ⬜ |
+| SN-3 | `docker kill --signal=KILL ibd-api`: the API is back within 30 s; after `sudo reboot` it starts by itself | ⬜ |
+| SN-4 | `docker inspect ibd-api --format '{{.HostConfig.LogConfig}}'` shows max-size 10m, max-file 5 | ⬜ |
+| SN-5 | Control panel shows the metrics graphs; a test alert email arrives (temporarily set memory above 1 %) | ⬜ |
+| SN-6 | Port 5000 is not reachable from outside (`curl http://<droplet-ip>:5000` times out); 80 and 443 are | ⬜ |
+| SN-7 | Password SSH login is refused; `deploy` and root key logins work | ⬜ |
+| SN-8 | A deploy to a server without swap prints the swap warning | ⬜ |
+
 ## Test suite
 
 | # | Case | Result |

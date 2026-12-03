@@ -9,9 +9,9 @@
 # API restarts (deploy/droplet/Caddyfile.example), so customers see a few slow seconds instead of errors.
 # If the new image is not healthy within 2 minutes, the previous container is started again and the deploy fails.
 #
-# Server files (created once, see spec 060 §6):
+# Server files (created once by setup.sh, see spec 060 §6):
 #   /etc/ibd/backend.env  the API's environment (owned by the deploy user, mode 600; the docker CLI reads it)
-#   /etc/ibd/deploy.env   optional settings for this script, e.g. API_MEMORY_LIMIT=1200m (spec 060 §7); the path
+#   /etc/ibd/deploy.env   settings for this script, e.g. API_MEMORY_LIMIT (default 1200m, spec 060 §7); the path
 #                         can be changed with IBD_DEPLOY_SETTINGS, and the file may also set ENV_FILE
 set -euo pipefail
 
@@ -24,13 +24,19 @@ SETTINGS="${IBD_DEPLOY_SETTINGS:-/etc/ibd/deploy.env}"
 PORT="5000"
 HEALTH_URL="http://127.0.0.1:${PORT}/api/v1/health/db"
 KEEP_IMAGES=3
-API_MEMORY_LIMIT=""
+# Safety net 2 (spec 060 §7): the API may use at most this much memory; above it Docker kills and restarts only the
+# API, never SSH, Caddy or the OS. Normal use stays under 500 MB. Set API_MEMORY_LIMIT="" in deploy.env to turn it off.
+API_MEMORY_LIMIT="1200m"
 # Extra `docker run` arguments, split on spaces. Empty on the droplet; used for the local rehearsal (spec 060 §8).
 EXTRA_DOCKER_ARGS=""
 # shellcheck disable=SC1090,SC2086
 [ -r "$SETTINGS" ] && . "$SETTINGS"
 
 fail() { echo "::error::$*" >&2; exit 1; }
+# Safety net 1 (spec 060 §7): without swap, a memory spike makes the kernel kill a process, possibly SSH or Caddy.
+if [ "$(swapon --noheadings 2>/dev/null | wc -l)" -eq 0 ]; then
+  echo "::warning::This server has no swap. Run deploy/droplet/setup.sh (spec 060 §6) to add it."
+fi
 docker image inspect "$IMAGE" >/dev/null 2>&1 || fail "Image $IMAGE is not on this server. Upload it first."
 [ -r "$ENV_FILE" ] || fail "$ENV_FILE is missing or not readable by $(id -un)."
 
@@ -52,8 +58,8 @@ run_api() {
 }
 
 wait_healthy() {
-  local i
-  for i in $(seq 1 60); do
+  local _
+  for _ in $(seq 1 60); do
     if [ "$(docker inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" != "true" ]; then
       return 1
     fi

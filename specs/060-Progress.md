@@ -12,7 +12,7 @@ Spec: [060-digitalocean-droplet-migration.md](./060-digitalocean-droplet-migrati
 | 5. Deploy pipeline | `deploy-droplet.yml`, `deploy/droplet/deploy.sh`, Caddyfile | ✅ built | 2026-12-03 | Syntax-checked; first real run on the droplet (§8) |
 | 6. Test flakes | gift-wrap fixed; 2 recorded | ✅ done | 2026-12-03 | §9 |
 | 7. Repeated-code audit | Both repos, read-only | ✅ done | 2026-12-03 | BE 12.5 %, FE 20.7 % (§10); refactors to be specced one by one |
-| 8. Safety nets | Swap, memory cap, heap, alert | ⬜ owner decision | | §7 |
+| 8. Safety nets | Swap, memory cap, restart, log caps, alerts; heap limit | ✅ built | 2026-12-03 | Owner: apply all but net 3; net 3 (heap) proposed for discussion before the droplet is built (§7). `setup.sh` added, ShellCheck clean; alert policies are a control-panel step |
 | 9. Droplet setup + first deploy | §6 | ⬜ owner | | Needs the droplet, DNS and the Actions settings |
 | 10. Cutover | Google redirect, webhooks, Vercel `NEXT_PUBLIC_API_URL`, watch a day | ⬜ owner | | §6 |
 | 11. Retire the Space | Pause it, remove `deploy-production.yml` | ⬜ later | | After a quiet week |

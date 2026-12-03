@@ -95,7 +95,7 @@ jobs:
           # The host key is pinned (known_hosts above); an unknown or changed key stops the deploy.
           printf 'Host droplet\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/droplet\n  IdentitiesOnly yes\n  BatchMode yes\n  StrictHostKeyChecking yes\n  ServerAliveInterval 30\n' \
             "$DROPLET_HOST" "$DROPLET_USER" > ~/.ssh/config
-          ssh droplet 'docker version --format "Docker {{.Server.Version}} on the droplet"; free -m | sed -n 2p'
+          ssh droplet 'docker version --format "Docker {{.Server.Version}} on the droplet"; free -m | sed -n 1,3p'
       - name: Upload the image to the droplet
         run: |
           docker image ls "ibd-backend:$TAG" --format 'Uploading {{.Repository}}:{{.Tag}} ({{.Size}})'

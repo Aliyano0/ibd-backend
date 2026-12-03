@@ -1737,6 +1737,10 @@ stays live and the droplet workflow is not run.
 - **On the droplet:** Caddy (HTTPS, `deploy/droplet/Caddyfile.example`) → the API on `127.0.0.1:5000`. Environment in
   `/etc/ibd/backend.env`; optional script settings (memory cap) in `/etc/ibd/deploy.env`.
 - **Hand rollback:** on the droplet, `bash deploy.sh <older tag>` (`docker images ibd-backend` lists the 3 kept tags).
+- **One-time setup and safety nets:** `deploy/droplet/setup.sh` (run once as root) adds 2 GB swap, Docker with capped
+  logs, Caddy, the firewall (SSH, 80, 443 only), the `deploy` user, `/etc/ibd` and the DigitalOcean metrics agent.
+  `deploy.sh` caps the API at `API_MEMORY_LIMIT` (default 1200m) and restarts it automatically. Memory and disk alerts
+  are set in the DigitalOcean control panel. A Node heap limit is proposed, not set (spec 060 §7).
 - **Do not build on the droplet:** it fits in 2 GB now (spec 060 §3) but takes the only CPU from customers for minutes.
 - Settings, setup, cutover order and the memory safety nets: `specs/060-digitalocean-droplet-migration.md`.
 

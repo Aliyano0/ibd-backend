@@ -1,7 +1,7 @@
 # 060 — Move the API from the Hugging Face Space to a DigitalOcean droplet
 
-**Status:** findings recorded, build fix and deploy pipeline built (2026-12-03, branch `feat/droplet-deploy`, not pushed).
-Server safety nets (§7) wait for the owner's decision. Storefront half: `ibd-frontend/specs/057-api-host-migration.md`.
+**Status:** findings recorded; build fix, deploy pipeline and server safety nets built (2026-12-03, branch
+`feat/droplet-deploy`, not pushed). Safety net 3 (Node heap limit) is proposed for discussion before the droplet is built. Storefront half: `ibd-frontend/specs/057-api-host-migration.md`.
 
 ## 1. Scope
 
@@ -90,6 +90,7 @@ Files:
 - `.github/workflows/deploy-droplet.yml`: "Deploy to droplet".
 - `deploy/droplet/deploy.sh`: runs on the droplet and switches the API.
 - `deploy/droplet/Caddyfile.example`: HTTPS and the reverse proxy.
+- `deploy/droplet/setup.sh`: one-time droplet setup with the safety nets (§6, §7).
 
 **How it is started:** like `deploy-production.yml`, never on its own. Push to `main`, wait for CI to pass, then
 Actions → Deploy to droplet → Run workflow → branch `main` → type `deploy`. It refuses other branches, other words, and
@@ -136,18 +137,28 @@ deploy, and a migration is never cut off.
 
 ## 6. One-time droplet setup and cutover
 
-**Droplet** (Ubuntu 24.04 LTS, same region as Neon):
+**Droplet** (Ubuntu 24.04 LTS, same region as Neon, with the "Monitoring" box ticked at creation):
 
-1. Create a `deploy` user. Put the workflow's public key, and your own, in `~deploy/.ssh/authorized_keys`. Turn off
-   password and root SSH login. `ufw allow OpenSSH`, `ufw allow 80,443/tcp`, `ufw enable`. Port 5000 is never opened
-   (Docker publishes it on 127.0.0.1 only).
-2. Install Docker Engine from Docker's apt repository; `usermod -aG docker deploy`. This makes `deploy` as powerful as
-   root, which is acceptable on a single-purpose server.
-3. Install Caddy; copy `deploy/droplet/Caddyfile.example` to `/etc/caddy/Caddyfile` with the real host name; point the
-   DNS `A` record of `api.<domain>` at the droplet; `systemctl reload caddy`.
-4. `/etc/ibd/backend.env`: the production environment (the Space's secrets), owned by `deploy`, mode 600. The Docker
-   command line reads this file, so the `deploy` user must be able to read it. Set `PORT=5000` and `NODE_ENV=production`.
-5. Optional `/etc/ibd/deploy.env`: script settings such as `API_MEMORY_LIMIT` (§7).
+1. Make an SSH key only for the workflow: `ssh-keygen -t ed25519 -f ibd-deploy -C ibd-deploy -N ""`. The private half
+   becomes the `DROPLET_SSH_KEY` secret; the public half is `CI_PUBLIC_KEY` below.
+2. Point the DNS `A` record of `api.<domain>` at the droplet (Caddy needs it to get the HTTPS certificate).
+3. Run the setup script once as root. It applies every safety net in §7 except the Node heap limit:
+
+   ```sh
+   scp deploy/droplet/setup.sh deploy/droplet/Caddyfile.example root@<droplet>:/root/
+   ssh root@<droplet> "API_HOST=api.<domain> CI_PUBLIC_KEY='ssh-ed25519 AAAA… ibd-deploy' bash /root/setup.sh"
+   ```
+
+   It adds a 2 GB swap file; installs Docker (log files capped for every container) and Caddy from their own apt
+   repositories; writes `/etc/caddy/Caddyfile` for `API_HOST`; opens only SSH, 80 and 443; creates the `deploy` user
+   (docker group, which is as powerful as root and acceptable on a single-purpose server) with root's SSH keys plus
+   the workflow key; turns password SSH logins off (root keeps key login, so nobody is locked out); creates
+   `/etc/ibd/backend.env` (empty, mode 600) and `/etc/ibd/deploy.env` (`API_MEMORY_LIMIT=1200m`); and installs the
+   DigitalOcean metrics agent. It is safe to run again.
+
+4. Fill `/etc/ibd/backend.env` with the production environment (the Space's secrets). Set `PORT=5000` and
+   `NODE_ENV=production`. The `deploy` user must be able to read it (the script sets this up).
+5. Add the memory and disk alerts (§7).
 6. Add the settings in §5, then run "Deploy to droplet" once. The Space keeps serving until DNS and the storefront move.
 
 **Cutover** (in this order):
@@ -163,18 +174,30 @@ deploy, and a migration is never cut off.
    `docker logs ibd-api`.
 6. After a quiet week: pause the Space, and retire `deploy-production.yml` (the Space deploy) in a later change.
 
-## 7. Server safety nets (owner decision, not applied)
+## 7. Server safety nets
 
-What the tests showed: normal use stays under 500 MB, so these are insurance, not a fix. Each is one line.
+Normal use stays under 500 MB (§2), so these are insurance, not a fix: a rare spike or a future bug should cost a few
+seconds of one API restart, never a server that has to be rebooted by hand. Owner decision 2026-12-03: **apply nets 1,
+2, 4, 5 and 6; keep net 3 as a proposal to discuss before the droplet is built.**
 
-| Net | What it does | Recommended | Where |
-|---|---|---|---|
-| Swap file | Gives the kernel somewhere to put idle memory during a spike, so it does not kill a process. A new droplet has none | 2 GB swap file, `vm.swappiness=10` | Droplet, once |
-| Container memory cap | If the API ever runs away, only the API is killed and restarted by Docker; SSH, Caddy and the OS keep running | `API_MEMORY_LIMIT=1200m` | `/etc/ibd/deploy.env` |
-| Node heap limit | Node collects garbage earlier and fails with a clear "heap out of memory" (then restarts) before the container cap | `NODE_OPTIONS=--max-old-space-size=768` | `/etc/ibd/backend.env` |
-| Restart policy | Docker starts the API again after a crash or a droplet reboot | `--restart unless-stopped` | **Already in `deploy.sh`** |
-| Log size cap | Docker's log files cannot fill the disk | 5 × 10 MB | **Already in `deploy.sh`** |
-| Monitoring alert | An email before memory or disk becomes a problem | DigitalOcean monitoring agent; alerts at memory above 80 % for 5 min and disk above 80 % | DigitalOcean control panel |
+| # | Net | What it does | Setting | State |
+|---|---|---|---|---|
+| 1 | Swap file | Gives the kernel somewhere to put idle memory during a spike, so it does not kill a process (possibly SSH or Caddy). A new droplet has none | 2 GB `/swapfile`, `vm.swappiness=10` | ✅ `setup.sh` step 1; `deploy.sh` warns on every deploy if a server has no swap |
+| 2 | Container memory cap | If the API ever runs away, only the API is killed, and Docker restarts it in seconds; SSH, Caddy and the OS keep running. The API itself never swaps (memory and memory+swap are the same value) | `API_MEMORY_LIMIT=1200m` | ✅ default in `deploy.sh`, written to `/etc/ibd/deploy.env` by `setup.sh`; `API_MEMORY_LIMIT=""` turns it off |
+| 3 | Node heap limit | Node collects garbage earlier and fails with a clear "heap out of memory" before the container cap | `NODE_OPTIONS=--max-old-space-size=768` in `/etc/ibd/backend.env` | **Proposed, to discuss before the droplet is built.** Not set anywhere |
+| 4 | Restart policy | Docker starts the API again after a crash, an out-of-memory kill or a droplet reboot | `--restart unless-stopped` | ✅ `deploy.sh` |
+| 5 | Log size cap | Log files cannot fill the 50 GB disk | 5 × 10 MB per container | ✅ `deploy.sh`, and Docker's default for every container (`setup.sh` step 2); Caddy's access log rolls at 5 × 20 MB |
+| 6 | Alerts | An email before memory or disk becomes a problem | Memory above 80 % for 5 min; disk above 80 % for 5 min; CPU above 90 % for 15 min | ✅ metrics agent in `setup.sh` step 7. **The alert policies are set by hand**: control panel → Monitoring → Create alert policy → choose the droplet and the email address |
+
+**Net 3, for discussion.** Inside the 1,200 MB container cap, Node 24 already picks a heap limit of **696 MB** by itself
+(measured 2026-12-03; 1,120 MB inside 2 GB), and the whole process peaked at 464 MB under load. A fixed 768 MB:
+
+- **For:** the number is explicit and visible in one place, rather than depending on Node's internal rule, which can
+  change with a Node upgrade. It would raise the limit slightly (696 → 768 MB).
+- **Against:** it is a second number to keep in step with `API_MEMORY_LIMIT`. If someone raises the cap and forgets the
+  heap, the heap limit wins, and the API could crash with memory still free.
+- **Question to settle before building:** leave it to Node (recommended for now; revisit if monitoring ever shows heap
+  growth), or pin 768 MB and change both numbers together from then on.
 
 ## 8. Tests
 
@@ -183,7 +206,8 @@ What the tests showed: normal use stays under 500 MB, so these are insurance, no
 - Full backend suite: 113 suites / 2,157 tests. Lint 0 errors (288 warnings, unchanged), formatting, typecheck, and
   `npm run build` pass. `npm audit --omit=dev`: only the known `node-cron` moderate advisories (spec 053 decision).
 - The production image builds and the in-container build test passes (§3).
-- **Not yet run:** `deploy.sh` and the workflow against a real droplet (syntax-checked only). At the owner's request the
+- `setup.sh` and `deploy.sh` pass `bash -n` and ShellCheck (warnings and above).
+- **Not yet run:** `setup.sh`, `deploy.sh` and the workflow on a real droplet. At the owner's request the
   local test images were deleted on 2026-12-03; the first real run is the rehearsal (§6 step 6), and the rollback path
   should be tried once there on purpose: deploy a tag whose `backend.env` points at a wrong database port, watch it roll
   back, then fix it.
