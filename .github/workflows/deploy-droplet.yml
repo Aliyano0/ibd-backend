@@ -100,7 +100,7 @@ jobs:
         run: |
           docker image ls "ibd-backend:$TAG" --format 'Uploading {{.Repository}}:{{.Tag}} ({{.Size}})'
           docker save "ibd-backend:$TAG" | gzip -1 | ssh droplet 'gunzip | docker load'
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version-file: .nvmrc
           cache: npm
