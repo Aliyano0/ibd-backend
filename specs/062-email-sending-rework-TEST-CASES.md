@@ -20,11 +20,28 @@ Automated: `tests/unit/brevo-client.test.ts`, `email-test-guard.test.ts`, `inqui
 | 9 | Customer emails carry the reply address, emails to the shop do not | ✅ |
 | 10 | The webhook finds the email log whether the message id arrives with or without brackets | ✅ |
 | 11 | A test that reaches `api.brevo.com` is refused and fails | ✅ (guard checked directly) |
+| 12 | One real send to the shop inbox (owner's go-ahead, 2026-12-05 02:34 PKT): Brevo accepted HTML and plain text together, returned the message id in angle brackets, and reports it `delivered` | ✅ |
+| 12a | The owner received it and Reply works; the live webhook processed its event, message id in angle brackets | ✅ (2026-12-05) |
+
+## Phase 2: theme and helpers (2026-12-05)
+
+Automated: `tests/unit/email-theme.test.ts` (22). Browser: the three sample emails from `npm run email:preview`.
+
+| # | Case | Result |
+|---|---|---|
+| 14 | Every value is escaped, `<`, quotes and `{` included, in text, attributes, items, tracking and footer note | ✅ |
+| 15 | Only web, mail and phone addresses become links; tracking links need https | ✅ |
+| 16 | Samples have no `<style>` block and no `{{`, and are under 100 KB | ✅ |
+| 17 | One image, the logo, over https with alt text; footer has hours, WhatsApp button and help links | ✅ |
+| 18 | The plain-text version reads in order, keeps addresses of links, drops the preheader and the "button not working" line | ✅ |
+| 19 | Text colours reach 4.5:1 on their backgrounds (14 pairs) | ✅ |
+| 20 | Samples fit 320, 375 and 700 px wide with no sideways scrolling; logo loads (Chromium) | ✅ |
+| 21 | The built (`dist`) email modules load the theme file and render | ✅ |
+
+Not tested: Gmail, iOS Mail and Outlook (phase 6, real sends).
 
 ## Still to run
 
 | # | Case | Status |
 |---|---|---|
-| 12 | One real send to the shop inbox (owner's go-ahead, 2026-12-05 02:34 PKT): Brevo accepted HTML and plain text together, returned the message id in angle brackets, and reports it `delivered` | ✅ |
-| 12a | In the inbox: how it looks, and Reply addresses `info@iqbalbookdepot.com` | owner to check |
 | 13 | The webhook updates that email's `EmailLog` row (delivered, opened) | after deploy: needs Brevo to reach the backend |

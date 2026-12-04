@@ -2272,3 +2272,6 @@ For issues, questions, or contributions, please refer to the project repository.
 - Every send leaves an `EmailLog` row; the Brevo webhook updates it by message id, with or without angle brackets.
 - Customer emails carry `EMAIL_REPLY_TO`; emails to the shop do not.
 - Tests cannot reach Brevo: `tests/setup.ts` empties the key and fails a test that tries.
+- Shared look (phase 2): `services/email/` (`theme.ts` with `email-theme.json`, `html.ts` escaping by default,
+  `components.ts`, `plain-text.ts`). `npm run email:preview` writes sample emails to `email-previews/`.
+  `EMAIL_LOGO_URL` overrides the logo; links use `FRONTEND_URL`.

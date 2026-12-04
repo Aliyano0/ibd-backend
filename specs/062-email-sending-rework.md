@@ -1,7 +1,7 @@
 # 062 — Email sending rework: Brevo API and one shared email theme
 
-**Status:** plan (2026-12-03); owner decisions taken 2026-12-05 (§7). Phase 1 built on branch `feat/email-rework`, not
-deployed (see 062-Progress). Builds on the July 2026 email upgrade (`specs/email-upgrade/`),
+**Status:** plan (2026-12-03); owner decisions taken 2026-12-05 (§7). Phases 1 and 2 built on branch
+`feat/email-rework`, not deployed (see 062-Progress). Builds on the July 2026 email upgrade (`specs/email-upgrade/`),
 which added the token security, rate limits, `EmailLog` and the Brevo webhook; all of that stays.
 
 ## 1. Goals
@@ -63,8 +63,8 @@ storefront's Tailwind 4 theme anyway (the colours would still be copied). Recomm
 - `POST https://api.brevo.com/v3/smtp/email` with the `api-key` header, `sender` (`EMAIL_FROM`, `EMAIL_FROM_NAME`),
   `to`, `subject`, `htmlContent`, optional `replyTo` (the shop address on customer emails, if §7 question 5 goes with A) and `tags` (the email type,
   for Brevo's reports and the webhook).
-- Response `messageId` is stored in `EmailLog` as today. The webhook matches it with or without angle brackets
-  (Brevo's examples show both; the owner's eventplanner project records it as arriving without them).
+- Response `messageId` is stored in `EmailLog` as today, with its angle brackets. The live webhook sends it the same
+  way (owner's Space log, 2026-12-05); the new code also accepts it without them, as some of Brevo's examples show.
 - 10 s timeout (`AbortSignal.timeout`). **One** retry, only for `429` or `503`, only when the wait Brevo asks for is
   5 s or less; never after a timeout. Every email carries `headers.idempotencyKey` (a UUID, remembered by Brevo for
   30 minutes; corrected 2026-12-05, the plan had said Brevo has none), and the retry reuses it, so
@@ -119,6 +119,15 @@ clay), `keyValueRows()`, `orderItemsTable()` (product, option, quantity, price, 
 every value automatically. Only output of the helpers themselves is passed through unescaped (a branded `SafeHtml`
 type, so TypeScript refuses a plain string there). The escaper also turns `{{` into `&#123;&#123;`, so customer text
 can never be read as a Brevo template placeholder.
+
+**As built (phase 2, 2026-12-05):** `services/email/` holds `email-theme.json`, `theme.ts`, `html.ts` (escapes every
+value, `{` included), `components.ts` and `plain-text.ts` (the text version of a laid-out email). The layout follows
+the site: the navy delivery bar, the logo on white, the message on a white card over cream, then the navy footer with
+address, hours, phone, email, a WhatsApp button, help links and social links. Two differences from the table above:
+the logo is the storefront's own file (`https://iqbalbookdepot.com/ibd-logo-main.png`, 36 KB; `EMAIL_LOGO_URL`
+overrides it) rather than a Cloudinary copy, and "waiting" notices use a pale amber the site does not have. The
+storefront's contract test is storefront spec 059. `npm run email:preview` renders sample emails (made-up data) to
+`email-previews/`.
 
 ### 4.3 Templates: `services/email/templates/*.ts`
 
