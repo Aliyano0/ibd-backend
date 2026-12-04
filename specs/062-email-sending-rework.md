@@ -189,3 +189,51 @@ after every order wait for a fresh page.
 **When it is built:** unit tests for the tag rules; repeat the cases above on a production build; check on Vercel;
 record it in a storefront spec. A timed sale starting or ending clears the same `catalog` tag, so it is likely affected
 the same way (from the code; not tested).
+
+## 9. For discussion: the "Download Invoice" button (2026-12-05)
+
+The owner asked on 2026-12-05 for this to be discussed here. Nothing is built and the button is unchanged.
+
+### 9.1 Today (from the code and the PRD)
+
+- Storefront account page → an order → **Download Invoice** shows on every order, whatever its status. Pressing it
+  only shows a browser `alert`: "Invoice download will be implemented soon".
+- The backend has no invoice route and neither repository has a PDF library. The storefront has an unused
+  `downloadInvoice` action (`app/actions/orders.ts`) that builds a link to `/orders/:id/invoice`, which does not exist.
+- `PRD.md` §3.6.4 asks for it: a PDF invoice for each order (FR-ORDER-021) with order details, items, prices, tax,
+  total, business and customer information (022), downloadable from order history (023), and admins can make it
+  again (024).
+- The order already stores the amounts: subtotal, delivery, discounts, gift wrap, tax and total, and the short number
+  (`IBD-QK418`). The web checkout stores tax as 0 (`services/order.service.ts`).
+
+### 9.2 Options
+
+| | A. Printable invoice page | B. PDF made by the backend | C. B, and the PDF attached to an order email |
+|---|---|---|---|
+| Customer gets | A page laid out for paper; "Print" or "Save as PDF" in the browser | A PDF file | The file in their inbox as well |
+| Where | Storefront only; uses the order the account page already loads | New signed-in route (owner of the order or staff) and a PDF generator | B plus the Brevo client (§4.1) |
+| New dependency | none | A PDF library, to be chosen and its size and memory measured as in §3 | as B |
+| FR-ORDER-021 (a PDF per order) | Only through the browser's "Save as PDF" | Yes | Yes |
+| Rough size (estimate) | about 1 day | 2–3 days | B plus about half a day |
+
+- **Email:** Brevo's `POST /v3/smtp/email` takes an `attachment` list, each with base64 `content` and a `name`, or an
+  absolute `url`, and PDF is an accepted type (Brevo API reference, read 2026-12-05; size limit not checked). So C fits
+  the planned `fetch` client without the SDK.
+- **Look:** an invoice should use the same theme as the emails (§4.2); its item table and totals show the same data.
+- **Storefront rule:** API calls go through Server Actions. A file download for B would have to come back through an
+  action or through a route handler; to be agreed before building.
+
+### 9.3 Recommendation
+
+Hide the button now, since it promises something that does not happen. Build **A** as its own small storefront spec
+when wanted; it needs no part of the email rework. Take up **C** only after phase 3, if customers ask for the file by
+email.
+
+### 9.4 Questions for the owner
+
+1. A, B or C?
+2. Until it is built, hide the button (recommended) or leave it?
+3. Which orders get an invoice: all, only paid or delivered ones, and what about cancelled ones?
+4. Do guests need one? They have no account page, so it would need a signed link, like the review links.
+5. Tax: orders store 0 today. Should the invoice show a tax line, and are any registration numbers required on it?
+6. Is the admin side (FR-ORDER-024) wanted at the same time?
