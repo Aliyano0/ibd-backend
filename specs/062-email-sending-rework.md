@@ -163,3 +163,29 @@ About 3 to 4 days. It can run alongside spec 061; both avoid each other's files.
    most customers use WhatsApp, spec 043 D23.)
 4. Wording: keep today's text and change only the look (recommended for this spec), or review the copy too?
 5. Reply-to on customer emails: the shop's address (so replies reach a person), or none (today's "do not reply")?
+
+## 8. Carried in Phase 0: the storefront shows an old page once after a price change (2026-12-04)
+
+Not part of the email work. The owner asked on 2026-12-04 for it to be recorded here, in phase 0; the release goes out
+without the fix. Storefront follow-up F9; full results in storefront `specs/055-lint-cleanup-TEST-CASES.md` §15.
+
+**What happens.** An admin saves a price. Before anyone opens that product, an order is placed, for any product. The
+next view of the changed product page, and of the product list, still shows the old price; the view after it is right.
+Cart and checkout always use the server's price. An order placed *before* the price change does no harm.
+
+**Cause** (storefront `lib/cache.ts`, same order rule on the live branch). The admin save expires the `catalog` tag at
+once. The order then calls `revalidateTag("catalog", "max")`; in Next's local tag record a tag holds one expiry time,
+so this moves it far into the future and an older cached page counts as only stale.
+
+**Tested** (local production builds, 2026-12-04): reproduced 3 of 3 on a throwaway app and 3 of 3 on the real
+storefront and backend with a local database. **Not tested on Vercel**, which has its own cache.
+
+**Fix, tried and then removed** (`lib/cache.ts` only): a new `stock` tag; `cachedFetch` adds it to every `catalog`
+read; the order rules (`/orders`, cancel, admin order status and payment status, manual order) refresh `stock` in the
+background instead of `catalog`. With it the new price showed at once (3 of 3), and an order still refreshed cached
+pages (3 of 3). The other fix tried (an order clears the catalogue at once) also works, but makes the next visitor
+after every order wait for a fresh page.
+
+**When it is built:** unit tests for the tag rules; repeat the cases above on a production build; check on Vercel;
+record it in a storefront spec. A timed sale starting or ending clears the same `catalog` tag, so it is likely affected
+the same way (from the code; not tested).
