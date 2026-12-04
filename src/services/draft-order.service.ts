@@ -389,9 +389,16 @@ export const resumeDraft = async (token: string) => {
   // Gift wrap is added on top: the discount and the free-delivery amount above are on goods only (spec 047)
   const total = subtotal + shippingCost - discountAmount + giftWrapTotal;
 
+  // The saved address has no email (an order address has none) and an order needs one, so a checkout reopened from
+  // the emailed link must be told it. Only the holder of the secret link gets this answer.
+  const account = draft.userId
+    ? await prisma.user.findUnique({ where: { id: draft.userId }, select: { email: true } })
+    : null;
+
   return {
     draftOrder: {
       id: draft.id,
+      email: account?.email ?? draft.guestEmail ?? null,
       shippingAddress: draft.shippingAddress,
       billingAddress: draft.billingAddress,
       items: draft.items,

@@ -1713,6 +1713,10 @@ Current settings (optimized):
 
 ---
 
+### Email on a resumed checkout (spec 058, 2026-12-04)
+`GET /api/v1/orders/draft/:token` now returns `draftOrder.email`, so a checkout reopened from the emailed link can be
+ordered without typing the email again. Details in `specs/058-lint-cleanup-API.md`.
+
 ### Fixes found during the lint cleanup (spec 058, 2026-12-03)
 
 `specs/058-lint-cleanup-API.md`

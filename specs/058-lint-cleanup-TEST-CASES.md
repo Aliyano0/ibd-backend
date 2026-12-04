@@ -23,3 +23,10 @@ Each test failed before its fix.
 | 11 | New product pictures start at 0 or continue after the highest place, also across gaps | `tests/unit/image-upload-order.test.ts` |
 
 Not run: a real Cloudinary upload, a real XPay call, and email sending (all off locally).
+
+## Email on a resumed checkout (2026-12-04)
+
+| # | Case | How |
+|---|---|---|
+| 12 | A resumed draft returns the guest's email, or the account's current email | `tests/unit/variant-selection.test.ts` (live database) |
+| 13 | Guest and signed-in shoppers order from the emailed link without retyping | browser, storefront 055 cases 69–70 |

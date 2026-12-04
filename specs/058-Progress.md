@@ -69,3 +69,6 @@ Spec: [058-lint-cleanup.md](./058-lint-cleanup.md)
 - Not changed: variant picture uploads still number from 0; nothing reorders those.
 - Checks: format, lint (0), typecheck, build, 118 suites / 2174 tests on a new local database.
 
+### Email on a resumed checkout (2026-12-04, with storefront 055)
+- Found in end-to-end testing: `GET /orders/draft/:token` gave the saved address but no email, and an order needs one.
+  The answer now carries `draftOrder.email`: the account's current email, else the guest's. Additive; no migration.

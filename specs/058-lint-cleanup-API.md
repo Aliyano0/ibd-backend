@@ -17,3 +17,9 @@ The cleanup itself changed no endpoint, request, response or status code, and ne
 | `POST /api/v1/webhooks/brevo`, `event` or `message-id` not text, or no body | 200 or 500; an object `message-id` reached the database as a filter | 400 "Invalid payload", no database call |
 | `POST /api/v1/webhooks/brevo`, unusable `ts` or `reason` | 500 | 200; the current time and the default reason are used |
 | `POST …/products/:id/images`, `displayOrder` of new pictures | 0, 1, … for every upload | Continues after the product's highest `displayOrder` |
+
+## Email on a resumed checkout (2026-12-04)
+
+`GET /api/v1/orders/draft/:token` adds `data.draftOrder.email` (string or null): the account's current email for a
+signed-in shopper's draft, else the email the guest gave. Nothing else changed. Only the holder of the secret link gets
+this answer, which already carried the name, phone and address.
