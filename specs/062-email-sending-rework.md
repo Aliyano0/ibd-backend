@@ -75,8 +75,8 @@ storefront's Tailwind 4 theme anyway (the colours would still be copied). Recomm
 - No API key (development, tests): the email is logged, not sent, exactly like today's credential-less path. The test
   guard changes from "SMTP without a password" to "no Brevo key, and `fetch` to `api.brevo.com` fails the test".
 - Plain-text part: both `htmlContent` and `textContent` are optional request fields, and the eventplanner sender
-  (read 2026-12-05, reference only) sends both. The client takes an optional `text`; phase 2's templates give it, and
-  the first real send confirms it.
+  (read 2026-12-05, reference only) sends both. The client takes an optional `text`; phase 2's templates give it. A real
+  send on 2026-12-05 was accepted with both and reported delivered.
 
 ### 4.2 Theme and helpers: `services/email/theme.ts`, `services/email/components.ts`
 

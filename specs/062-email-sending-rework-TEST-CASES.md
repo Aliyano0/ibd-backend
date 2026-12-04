@@ -25,5 +25,6 @@ Automated: `tests/unit/brevo-client.test.ts`, `email-test-guard.test.ts`, `inqui
 
 | # | Case | Status |
 |---|---|---|
-| 12 | One real send to the owner's inbox: arrives, reply goes to `info@iqbalbookdepot.com`, HTML and plain text both accepted | needs the owner's go-ahead |
+| 12 | One real send to the shop inbox (owner's go-ahead, 2026-12-05 02:34 PKT): Brevo accepted HTML and plain text together, returned the message id in angle brackets, and reports it `delivered` | ✅ |
+| 12a | In the inbox: how it looks, and Reply addresses `info@iqbalbookdepot.com` | owner to check |
 | 13 | The webhook updates that email's `EmailLog` row (delivered, opened) | after deploy: needs Brevo to reach the backend |
