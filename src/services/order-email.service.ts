@@ -23,6 +23,7 @@ import { sendAdminOrderNotification, sendOrderReceiptEmail } from "./email.servi
 import type { OrderReceiptData } from "./email.service.js";
 import logger from "@utils/logger.js";
 import { collapseKitLines } from "@services/kit-email.js";
+import { discountName } from "@services/email/templates/shared.js";
 import { emailGiftWrap } from "@services/gift-wrap.service.js";
 
 /**
@@ -45,6 +46,9 @@ export interface OrderReceiptSource {
    */
   shippingCost?: unknown;
   total: unknown;
+  discountAmount?: unknown;
+  spendDealName?: string | null;
+  promoCodeId?: string | null;
   shippingAddress: unknown;
   items: Array<{
     productName: string;
@@ -134,6 +138,8 @@ export const buildOrderReceiptData = (
     orderNumber: order.orderNumber,
     displayNumber: order.displayNumber ?? null,
     orderDate: order.createdAt.toLocaleDateString("en-US", {
+      // The shop's own clock, whatever the server runs on (production is on UTC)
+      timeZone: "Asia/Karachi",
       year: "numeric",
       month: "long",
       day: "numeric",
@@ -162,6 +168,8 @@ export const buildOrderReceiptData = (
     ...(order.shippingCost === null || order.shippingCost === undefined
       ? {}
       : { shippingCost: Number(order.shippingCost) }),
+    discountAmount: Number(order.discountAmount ?? 0),
+    discountLabel: discountName(order),
     total: Number(order.total),
     paymentMethod: order.paymentMethod,
     shippingAddress,

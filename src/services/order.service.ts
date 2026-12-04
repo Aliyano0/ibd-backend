@@ -1387,6 +1387,7 @@ export const updateOrderStatus = async (
           {
             id: updatedOrder.id,
             orderNumber: updatedOrder.orderNumber,
+            displayNumber: updatedOrder.displayNumber,
             total: updatedOrder.total,
             userId: updatedOrder.userId,
             user: updatedOrder.user,

@@ -2,7 +2,7 @@ import { prisma } from "@config/database.js";
 import logger from "@utils/logger.js";
 import { describeError } from "@utils/describe-error.js";
 import { sendAbandonedCartEmail } from "@services/email.service.js";
-import { draftEmailItems, markAbandonedEmailSent } from "@services/draft-order.service.js";
+import { savedCheckoutEmail, markAbandonedEmailSent } from "@services/draft-order.service.js";
 
 /**
  * Abandoned cart recovery job (Spec 023)
@@ -52,7 +52,9 @@ export const abandonedCartEmailJob = async (): Promise<void> => {
     for (const draft of drafts) {
       // Resolve recipient: registered user email or guest email
       let recipientEmail: string | null = draft.guestEmail;
-      let customerName = "Customer";
+      // A guest is greeted by the name they typed for delivery, as in the link they ask for themselves
+      let customerName =
+        (draft.shippingAddress as { fullName?: string } | null)?.fullName || "Customer";
 
       if (draft.userId) {
         const user = await prisma.user.findUnique({
@@ -86,9 +88,9 @@ export const abandonedCartEmailJob = async (): Promise<void> => {
       }
 
       // Build the cart summary from the draft snapshot + current product names
-      const items = await draftEmailItems(draft);
+      const content = await savedCheckoutEmail(draft);
 
-      if (items.length === 0) {
+      if (content.items.length === 0) {
         skipped++;
         await markAbandonedEmailSent(draft.id);
         continue;
@@ -108,8 +110,7 @@ export const abandonedCartEmailJob = async (): Promise<void> => {
         await sendAbandonedCartEmail(recipientEmail, {
           customerName,
           resumeToken: freshToken,
-          items,
-          total: Number(draft.total),
+          ...content,
         });
         await markAbandonedEmailSent(draft.id);
         sent++;

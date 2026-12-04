@@ -1,7 +1,7 @@
 import { prisma } from "@config/database.js";
 import { BadRequestError, NotFoundError } from "@utils/errors.js";
 import logger from "@utils/logger.js";
-import { Prisma } from "@prisma/client";
+import { Prisma, type DraftOrder } from "@prisma/client";
 import type { CreateDraftOrderData } from "@validators/payment.validator.js";
 import { generateResumeToken, hashToken } from "./receipt-token.service.js";
 import { sendAbandonedCartEmail } from "./email.service.js";
@@ -44,39 +44,6 @@ const savedKits = (value: unknown): KitRequest[] => {
     });
   }
   return result;
-};
-
-/**
- * What an abandoned-checkout email lists (spec 057 §6): each item as before, each kit as one line at its set price.
- * Used by the scheduled job and by a guest's "send me the link" request, so the two cannot differ.
- */
-export const draftEmailItems = async (draft: {
-  items: unknown;
-  kits?: unknown;
-}): Promise<Array<{ name: string; quantity: number; price: number }>> => {
-  const items: Array<{ name: string; quantity: number; price: number }> = [];
-  for (const item of (draft.items as DraftItem[] | null) ?? []) {
-    const product = await prisma.product.findUnique({
-      where: { id: item.productId },
-      select: { name: true, price: true },
-    });
-    if (product) {
-      items.push({ name: product.name, quantity: item.quantity, price: Number(product.price) });
-    }
-  }
-  const kits = savedKits(draft.kits);
-  if (kits.length > 0) {
-    const rows = await prisma.kit.findMany({
-      where: { id: { in: kits.map((kit) => kit.kitId) } },
-      select: { id: true, name: true, price: true },
-    });
-    const byId = new Map(rows.map((row) => [row.id, row]));
-    for (const kit of kits) {
-      const row = byId.get(kit.kitId);
-      if (row) items.push({ name: row.name, quantity: kit.quantity, price: Number(row.price) });
-    }
-  }
-  return items;
 };
 
 /**
@@ -196,32 +163,20 @@ export const createOrUpdateDraft = async (
   };
 };
 
+/** The product and its chosen option; option names often repeat the product's name, which is then said once */
+const lineName = (product: string, option: string | null): string => {
+  if (!option) return product;
+  return option.toLowerCase().startsWith(product.toLowerCase()) ? option : `${product} (${option})`;
+};
+
 /**
- * Resume a draft order by raw token.
- * Server-side re-validation is the core security property: products, variants,
- * stock, promo, and shipping are re-checked with CURRENT values — the draft's
- * stored totals are advisory only and never trusted.
+ * A saved checkout priced with today's products, kits, deals, promo and delivery. The stored totals are never used.
+ * The page the resume link opens and the email that carries the link both read this, so they cannot disagree.
  */
-export const resumeDraft = async (token: string) => {
-  const resumeTokenHash = hashToken(token);
-
-  const draft = await prisma.draftOrder.findUnique({
-    where: { resumeTokenHash },
-  });
-
-  if (!draft) {
-    throw new NotFoundError("Draft order not found");
-  }
-
-  if (new Date() > draft.expiresAt) {
-    const err = new Error("EXPIRED") as Error & { statusCode?: number; expired?: boolean };
-    err.statusCode = 410;
-    err.expired = true;
-    throw err;
-  }
-
-  const items = draft.items as unknown as DraftItem[];
+const priceDraft = async (draft: DraftOrder) => {
+  const items = (draft.items as unknown as DraftItem[] | null) ?? [];
   const changes: ResumeChange[] = [];
+  const lineNames: string[] = [];
   const revalidatedItems: Array<{
     productId: string;
     variantId: string | null;
@@ -258,6 +213,7 @@ export const resumeDraft = async (token: string) => {
       continue;
     }
 
+    let optionName: string | null = null;
     let unitPrice = Number(product.price);
     let available = product.inStock;
 
@@ -269,6 +225,7 @@ export const resumeDraft = async (token: string) => {
       }
       unitPrice = Number(variant.price);
       available = variant.stockQuantity >= item.quantity;
+      optionName = variant.name;
     } else if (product.variants.some((variant) => variant.isActive)) {
       // The product has options to choose and the saved line has none (spec 051 §7.6)
       changes.push({ type: "unavailable", productId: item.productId });
@@ -295,6 +252,7 @@ export const resumeDraft = async (token: string) => {
       });
     }
 
+    lineNames.push(lineName(product.name, optionName));
     revalidatedItems.push({
       productId: item.productId,
       variantId: item.variantId ?? null,
@@ -366,11 +324,13 @@ export const resumeDraft = async (token: string) => {
 
   // Shipping re-validation (method may have changed price or been deactivated)
   let shippingCost = 0;
+  let shippingKnown = false;
   if (draft.shippingMethodId) {
     const method = await prisma.shippingMethod.findUnique({
       where: { id: draft.shippingMethodId },
     });
     if (method && method.isActive) {
+      shippingKnown = true;
       const threshold =
         method.freeShippingThreshold != null ? Number(method.freeShippingThreshold) : null;
       const conditionalCost =
@@ -388,6 +348,94 @@ export const resumeDraft = async (token: string) => {
 
   // Gift wrap is added on top: the discount and the free-delivery amount above are on goods only (spec 047)
   const total = subtotal + shippingCost - discountAmount + giftWrapTotal;
+
+  return {
+    revalidatedItems,
+    lineNames,
+    kitLines,
+    changes,
+    promoCode,
+    subtotal,
+    shippingCost,
+    shippingKnown,
+    discountAmount,
+    spendDealName: basket.spendDealName,
+    giftWrapTotal,
+    total,
+  };
+};
+
+/**
+ * What an abandoned-checkout email shows: the lines the resume link will show, priced the same way (spec 062).
+ * A kit is one line at its set price (spec 057 §6). Products and kits that are gone are left out. Delivery is only
+ * included once an option that still exists was chosen.
+ */
+export const savedCheckoutEmail = async (draft: DraftOrder) => {
+  const priced = await priceDraft(draft);
+  const items = [
+    ...priced.revalidatedItems.map((item, i) => ({
+      name: priced.lineNames[i]!,
+      quantity: item.quantity,
+      price: item.unitPrice,
+      total: item.lineTotal,
+    })),
+    ...priced.kitLines
+      .filter((kit) => kit.name !== null && kit.lineTotal > 0)
+      .map((kit) => ({
+        name: kit.name!,
+        quantity: kit.quantity,
+        price: kit.kitPrice,
+        total: kit.lineTotal,
+      })),
+  ];
+  return {
+    items,
+    subtotal: priced.subtotal,
+    shippingCost: priced.shippingKnown ? priced.shippingCost : undefined,
+    discountAmount: priced.discountAmount,
+    discountLabel: priced.spendDealName ?? (priced.discountAmount > 0 ? "Promo code" : undefined),
+    giftWrapTotal: priced.giftWrapTotal,
+    total: priced.total,
+    expiresAt: draft.expiresAt,
+  };
+};
+
+/**
+ * Resume a draft order by raw token.
+ * Server-side re-validation is the core security property: products, variants,
+ * stock, promo, and shipping are re-checked with CURRENT values — the draft's
+ * stored totals are advisory only and never trusted.
+ */
+export const resumeDraft = async (token: string) => {
+  const resumeTokenHash = hashToken(token);
+
+  const draft = await prisma.draftOrder.findUnique({
+    where: { resumeTokenHash },
+  });
+
+  if (!draft) {
+    throw new NotFoundError("Draft order not found");
+  }
+
+  if (new Date() > draft.expiresAt) {
+    const err = new Error("EXPIRED") as Error & { statusCode?: number; expired?: boolean };
+    err.statusCode = 410;
+    err.expired = true;
+    throw err;
+  }
+
+  const {
+    revalidatedItems,
+    kitLines,
+    changes,
+    promoCode,
+    subtotal,
+    shippingCost,
+    discountAmount,
+    spendDealName,
+    giftWrapTotal,
+    total,
+  } = await priceDraft(draft);
 
   // The saved address has no email (an order address has none) and an order needs one, so a checkout reopened from
   // the emailed link must be told it. Only the holder of the secret link gets this answer.
@@ -417,7 +465,7 @@ export const resumeDraft = async (token: string) => {
       shippingCost,
       discountAmount,
       /** Set when `discountAmount` is a spend-and-save saving rather than the promo code's */
-      spendDealName: basket.spendDealName,
+      spendDealName,
       giftWrapTotal,
       total,
     },
@@ -613,11 +661,11 @@ export const sendDraftResumeLink = async (email: string): Promise<{ sent: boolea
 
   if (!draft) return { sent: false };
 
-  const items = await draftEmailItems(draft);
+  const content = await savedCheckoutEmail(draft);
 
   // Nothing renderable left (products deleted) — report "no email sent" so the
   // caller still answers generically.
-  if (items.length === 0) return { sent: false };
+  if (content.items.length === 0) return { sent: false };
 
   const resumeToken = generateResumeToken();
   const shippingAddress = draft.shippingAddress as unknown as { fullName?: string } | null;
@@ -635,8 +683,7 @@ export const sendDraftResumeLink = async (email: string): Promise<{ sent: boolea
     await sendAbandonedCartEmail(normalized, {
       customerName: shippingAddress?.fullName || "Customer",
       resumeToken,
-      items,
-      total: Number(draft.total),
+      ...content,
     });
   } catch (emailError) {
     // Swallow it: letting a mail failure bubble up would return 500 only when a

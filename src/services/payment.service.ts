@@ -266,6 +266,8 @@ export const verifyPayment = async (
             orderNumber: fullOrder.orderNumber,
             displayNumber: fullOrder.displayNumber,
             orderDate: fullOrder.createdAt.toLocaleDateString("en-US", {
+              // The shop's own clock, whatever the server runs on (production is on UTC)
+              timeZone: "Asia/Karachi",
               year: "numeric",
               month: "long",
               day: "numeric",

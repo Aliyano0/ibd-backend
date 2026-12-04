@@ -76,6 +76,10 @@ const bankTransferEmailOrder = (order: CreatedManualOrder) => ({
   orderNumber: order.orderNumber,
   displayNumber: order.displayNumber,
   total: order.total,
+  subtotal: Number(order.subtotal),
+  shippingCost: Number(order.shippingCost),
+  discountAmount: Number(order.discountAmount),
+  spendDealName: order.spendDealName,
   userId: order.userId,
   user: null,
   guestEmail: order.guestEmail,
@@ -269,6 +273,8 @@ export const createManualOrder = async (
       orderNumber: order.orderNumber,
       displayNumber: order.displayNumber ?? null,
       orderDate: order.createdAt.toLocaleDateString("en-US", {
+        // The shop's own clock, whatever the server runs on (production is on UTC)
+        timeZone: "Asia/Karachi",
         year: "numeric",
         month: "long",
         day: "numeric",
@@ -318,8 +324,6 @@ export const createManualOrder = async (
         await sendPaymentApprovedEmail(
           {
             ...bankTransferEmailOrder(order),
-            subtotal: Number(order.subtotal),
-            shippingCost: Number(order.shippingCost),
             shippingAddress: JSON.stringify(shippingAddress),
           },
           { customerEmail, customerName: data.fullName },
