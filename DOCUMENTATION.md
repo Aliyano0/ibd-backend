@@ -2275,3 +2275,7 @@ For issues, questions, or contributions, please refer to the project repository.
 - Shared look (phase 2): `services/email/` (`theme.ts` with `email-theme.json`, `html.ts` escaping by default,
   `components.ts`, `plain-text.ts`). `npm run email:preview` writes sample emails to `email-previews/`.
   `EMAIL_LOGO_URL` overrides the logo; links use `FRONTEND_URL`.
+- Customer emails (phase 3): one template per email in `services/email/templates/`; `email.service.ts` builds the data,
+  renders and sends it with a plain-text version. Order dates are printed in Karachi time. The saved-checkout email is
+  priced by `savedCheckoutEmail` (`draft-order.service.ts`), the same pricing the resume link shows. Pages the emails
+  link to must stay where they are: the storefront checks this in `tests/unit/email-links.test.ts`.

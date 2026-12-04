@@ -42,6 +42,31 @@ Automated: `tests/unit/email-theme.test.ts` (22). Browser: the three sample emai
 
 Not tested: Gmail, iOS Mail and Outlook (phase 6, real sends).
 
+## Phase 3: customer emails (2026-12-05)
+
+Emails were produced by real actions on a local copy of the database (signup, orders, shipping, payment checks, saved
+checkouts, scheduled jobs), with every Brevo call written to disk instead of sent. Links were followed in a headless
+browser on a local production build of the storefront, outside requests blocked. Card payment emails were triggered
+through the notification service, as online payment is switched off.
+
+| # | Case | Status |
+|---|---|---|
+| 24 | Each of the 13 emails keeps its subject and details (old and new compared with the same data) | ✅ |
+| 25 | 17 emails from real flows: totals rows equal the order in the database and add up, discount included; short order number everywhere, long reference nowhere; chosen option and its price; reply address set; plain text present | ✅ |
+| 26 | Verification link verifies the account and the welcome email follows | ✅ |
+| 27 | Password reset link accepts a new password, which then signs in | ✅ |
+| 28 | Guest tracking links fill in the order number; with the email, the order shows the right status and the email's total | ✅ |
+| 29 | A rejected website transfer's page offers a new receipt upload | ✅ |
+| 30 | Account link asks a signed-out customer to log in, then shows the order | ✅ |
+| 31 | Review link opens the form with the ordered products | ✅ |
+| 32 | Both saved-checkout links restore the items; the page shows the email's total | ✅ |
+| 33 | Home, products, tracking, shipping and Contact links open the right page; social, phone, email and WhatsApp match the website | ✅ |
+| 34 | All 19 emails from real flows (account receipt and welcome included) fit 320, 375 and 700 px | ✅ |
+| 35 | Unit: `email-templates.test.ts` (escaping, links, figures, wording, Karachi date), `abandoned-cart-greeting.test.ts` | ✅ |
+| 36 | Database: `email-facts.db.test.ts` (saved checkout equals the resume page; delivered email's number) | ✅ |
+| 37 | Gmail, iPhone and Outlook inboxes for the new customer emails | owner, phase 6 |
+| 38 | Online payment retry on a real card order | when XPay goes live |
+
 ## Still to run
 
 | # | Case | Status |

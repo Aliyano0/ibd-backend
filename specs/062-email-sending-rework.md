@@ -135,6 +135,35 @@ One file per email: a function from typed data to `{ subject, preheader, html }`
 exported send functions with the same names and arguments, so no caller changes; each becomes "build the data, render the
 template, send". Wording is kept where a normal shopper understands it and improved where not (§7, question 4).
 
+**As built (phase 3, 2026-12-05).** One file per email in `services/email/templates/`, with `shared.ts` for data shapes,
+links, totals and addresses. A template returns `{ subject, html }` (the preview line is inside the page).
+`email.service.ts` sends the plain-text version with every email. Subjects are unchanged.
+
+Faults found in the old emails while checking each one against its callers, all fixed here:
+
+| Email | Fault | Now |
+|---|---|---|
+| Order confirmation, payment pending, payment approved | A promo code, spend deal or manual discount was never shown, so the rows did not add up to the total | Discount row, named after the spend deal, "Promo code" or "Discount" |
+| Delivered | The caller left out the short order number: the long internal reference was shown | `displayNumber` passed |
+| Saved checkout (both senders) | Items listed at the product's base price, not the chosen option's; the total was the figure the browser had sent when saving | Priced by the same code as the page the link opens: option name and price, kits, deals, promo, delivery (left out, and said so, until a method is chosen), real end time in Karachi time |
+| Saved checkout reminder | A guest was not greeted by name, unlike the "send me the link" email | Uses the name typed for delivery |
+| Saved checkout | "Unsubscribe" linked to the home page and did nothing | Removed; a line says why the email came. There is no unsubscribe feature |
+| Order confirmation, staff new-order notice | "Placed on" used the server's time zone (production containers run on UTC) | Karachi time |
+| Online payment failed | "Try Payment Again" led to an order page with no way to pay | Asks the customer to reply or message on WhatsApp |
+| Several | Customer names and rejection reasons were put into the page unescaped | Everything is escaped |
+| Footer "Contact us" (and the website footer) | `/about#contact` had no such section | Section id added on the storefront (storefront spec 059) |
+
+Wording changes for the owner to review (meaning kept unless listed above):
+
+- "This is an automated email. Please do not reply" is gone; emails invite a reply or a WhatsApp message instead of
+  giving the staff address.
+- Welcome: the five ticked promises became four plain ones; "Write reviews" is gone (only the private invite allows it).
+- Receipt: "Payment method: COD" reads "Cash on delivery"; the guest link fills in the order number; the account link
+  opens the order list. An option's attribute is not repeated when its name already says it.
+- Rejected payment: "Upload a new, clear photo or PDF of your receipt"; button "Upload a new receipt".
+- Approved and delivered: the delivery address includes the phone number.
+- Review invite: more than ten products now end with "and N more".
+
 ### 4.4 Previewing
 
 `npm run email:preview` renders every template with sample data into `email-previews/` (ignored by git) with an index
