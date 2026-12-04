@@ -69,3 +69,8 @@ neither blocks the build, the tests or the rollout. Review them at the rollout g
   header → `400 IDEMPOTENCY_KEY_REQUIRED`; `CHECKOUT_IDEMPOTENCY_REQUIRED=false` is a temporary rollback switch only.
   Backend deploys first, then the single Vercel storefront. `POST /admin/orders` inherits the requirement from the
   shared service when spec 054 adds it.
+
+### First push of this work (2026-12-04)
+CI's secret scan failed on four findings in `053-api-security-hardening-API.md` and `idempotency-key.test.ts`: all the
+textbook example UUID used as a sample `Idempotency-Key`. Allowlisted in `.gitleaks.toml` by file and value. Every
+other CI job passed.

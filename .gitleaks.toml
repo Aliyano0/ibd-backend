@@ -11,3 +11,15 @@ targetRules = ["generic-api-key"]
 condition = "AND"
 paths = ['''^tests/unit/logger-redaction\.test\.ts$''']
 regexes = ['''^xpay_sk_test_(SECRETKEY123|ALTKEY456|PAIRKEY789|RAWKEY789)$''']
+
+# The textbook example UUID, shown as a sample Idempotency-Key in the spec 053 API notes and fed to the key
+# validator in its test. A request id made up by the client, not a credential. File and value must both match.
+[[allowlists]]
+description = "example Idempotency-Key UUID (spec 053)"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = [
+  '''^specs/053-api-security-hardening-API\.md$''',
+  '''^tests/unit/idempotency-key\.test\.ts$''',
+]
+regexes = ['''(?i)^3f2504e0-4f89-41d3-9a0c-0305e82c3301$''']
