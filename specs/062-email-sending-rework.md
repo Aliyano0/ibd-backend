@@ -1,6 +1,7 @@
 # 062 — Email sending rework: Brevo API and one shared email theme
 
-**Status:** plan for discussion (2026-12-03). Nothing built. Builds on the July 2026 email upgrade (`specs/email-upgrade/`),
+**Status:** plan (2026-12-03); owner decisions taken 2026-12-05 except the reply address (§7). Nothing built. Branch
+`feat/email-rework`. Builds on the July 2026 email upgrade (`specs/email-upgrade/`),
 which added the token security, rate limits, `EmailLog` and the Brevo webhook; all of that stays.
 
 ## 1. Goals
@@ -51,7 +52,7 @@ are one package), `react` and `react-dom` 19.3.1:
 | What it gives | Ready components that handle Outlook quirks, a preview server, Tailwind classes in emails | We write about 10 small helpers once (§4.2); preview by a script (§4.4) |
 
 **Verdict: React Email fits** (74 MB in a 2 GB server with 1.5 GB free is not a problem, and it rendered fine), **but
-plain templates fit better here.** About 20 emails with one look do not need a component framework. React Email would
+plain templates fit better here.** (Owner, 2026-12-05: take the lightweight approach.) About 20 emails with one look do not need a component framework. React Email would
 put React and a bundler into a lean API to save writing about 10 helpers, and its Tailwind support would not read the
 storefront's Tailwind 4 theme anyway (the colours would still be copied). Recommended: plain TypeScript templates.
 
@@ -60,7 +61,7 @@ storefront's Tailwind 4 theme anyway (the colours would still be copied). Recomm
 ### 4.1 Sending: `services/email/brevo-client.ts`
 
 - `POST https://api.brevo.com/v3/smtp/email` with the `api-key` header, `sender` (`EMAIL_FROM`, `EMAIL_FROM_NAME`),
-  `to`, `subject`, `htmlContent`, optional `replyTo` (the shop address on customer emails) and `tags` (the email type,
+  `to`, `subject`, `htmlContent`, optional `replyTo` (the shop address on customer emails, if §7 question 5 goes with A) and `tags` (the email type,
   for Brevo's reports and the webhook).
 - Response `messageId` is stored in `EmailLog` as today.
 - 10 s timeout (`AbortSignal.timeout`). **One** retry, only for `429` or `503` and only when Brevo said so; never after
@@ -118,7 +119,7 @@ can never be read as a Brevo template placeholder.
 
 One file per email: a function from typed data to `{ subject, preheader, html }`. `email.service.ts` keeps its 19
 exported send functions with the same names and arguments, so no caller changes; each becomes "build the data, render the
-template, send". Wording stays as it is today unless the owner asks for changes during review (§6).
+template, send". Wording is kept where a normal shopper understands it and improved where not (§7, question 4).
 
 ### 4.4 Previewing
 
@@ -152,17 +153,36 @@ About 3 to 4 days. It can run alongside spec 061; both avoid each other's files.
 - Full suite, typecheck, lint, build; `tsc` memory recorded before and after (spec 060 §3).
 - Owner review of every email in real inboxes (phase 6).
 
-## 7. Questions for the owner
+## 7. Owner decisions (2026-12-05)
 
-1. **Production today:** is `EMAIL_SERVICE=brevo` set on the Space (sending through Brevo), or is it sending through
-   SMTP? Phase 5 removes SMTP; if production uses SMTP, phase 6 also switches it to Brevo, and the Brevo sender domain
-   (SPF, DKIM, DMARC) must be checked first.
-2. Remove the SMTP path entirely (recommended), or keep it as a fallback for when Brevo is down? (Keeping it means
-   keeping a second set of credentials and code paths that are rarely tested.)
-3. Customer emails: add the WhatsApp button and the store hours in the footer, like the site footer? (Recommended:
-   most customers use WhatsApp, spec 043 D23.)
-4. Wording: keep today's text and change only the look (recommended for this spec), or review the copy too?
-5. Reply-to on customer emails: the shop's address (so replies reach a person), or none (today's "do not reply")?
+| # | Question | Decision |
+|---|---|---|
+| 1 | What sends production email? | Brevo (`EMAIL_SERVICE=brevo`); SMTP was used only in the early days. The sender domain is verified in Brevo and the Brevo webhook is configured (owner's statement, not re-checked) |
+| 2 | Keep SMTP as a fallback? | No: remove it. Sending is the Brevo API only, with one shared template that matches the storefront's theme **and layout** |
+| 3 | WhatsApp button and store hours in the customer email footer? | Yes, both |
+| 4 | Wording | Keep it where a normal shopper understands it; improve it where not. Changed wording is listed for the owner's review (phase 6) |
+| 5 | Reply address | **Open**, see below |
+
+So phase 6 needs no switch of provider; after the deploy the SMTP settings can be deleted from the Space.
+
+### Question 5: where does a customer's reply go?
+
+Today (from the code): no email sets a reply address, so a reply goes to the sender, `EMAIL_FROM` (default
+`noreply@iqbalbookdepot.com`; the value on the Space was not read). The wording also contradicts itself:
+
+- "Please do not reply": verification, password reset, welcome, order receipt.
+- "Reply to this email": order delivered, abandoned cart, payment rejected, card payment failed, card payment expired.
+
+The domain's mail goes to Cloudflare Email Routing (MX records, looked up 2026-12-05). Whether `noreply@` or `info@`
+is forwarded to a real inbox was not checked.
+
+| Option | Effect |
+|---|---|
+| **A (recommended):** customer emails carry a reply address (new `EMAIL_REPLY_TO`) | A reply reaches the shop. The "do not reply" lines go |
+| B: no reply address | Keep "do not reply", remove every "reply to this email", point to WhatsApp and the footer contacts |
+
+For A the owner names the address (`info@iqbalbookdepot.com`, as in the site footer, if it is forwarded; or the shop's
+inbox directly) and confirms that a test mail to it arrives.
 
 ## 8. Carried in Phase 0: the storefront shows an old page once after a price change (2026-12-04)
 
