@@ -116,8 +116,9 @@ export const verifyCsrfToken = (req: Request, _res: Response, next: NextFunction
   const tokenFromHeader = req.get("X-XSRF-TOKEN");
 
   // Get token and signature from cookies (for same-domain requests)
-  const tokenFromCookie = req.cookies["XSRF-TOKEN"];
-  const signatureFromCookie = req.cookies["XSRF-SIGNATURE"];
+  const cookies = req.cookies as Record<string, string | undefined>;
+  const tokenFromCookie = cookies["XSRF-TOKEN"];
+  const signatureFromCookie = cookies["XSRF-SIGNATURE"];
 
   // Get signature from header (for cross-domain server-to-server requests)
   const signatureFromHeader = req.get("X-XSRF-SIGNATURE");

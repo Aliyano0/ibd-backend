@@ -1135,7 +1135,9 @@ export const getVariantsByProduct = async (
     ...variant,
     imageCount: _count.images,
     attributes:
-      typeof variant.attributes === "string" ? JSON.parse(variant.attributes) : variant.attributes,
+      typeof variant.attributes === "string"
+        ? (JSON.parse(variant.attributes) as unknown)
+        : variant.attributes,
   }));
 
   // Spec 057 §5.1: the quick view picks its option from this list, so each option carries the same sale fields
@@ -1415,6 +1417,15 @@ export const addProductImage = async (data: AddProductImageData) => {
   });
 
   return image;
+};
+
+/** Where the next picture of a product goes: after the last one, so an order set by the admin stays. */
+export const nextProductImageOrder = async (productId: string): Promise<number> => {
+  const { _max } = await prisma.productImage.aggregate({
+    where: { productId },
+    _max: { displayOrder: true },
+  });
+  return _max.displayOrder === null ? 0 : _max.displayOrder + 1;
 };
 
 export const getProductImages = async (productId: string, includeInactive = false) => {

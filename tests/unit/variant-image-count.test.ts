@@ -8,13 +8,14 @@
 
 import { jest, describe, it, expect } from "@jest/globals";
 
-const findMany = jest.fn<(a: any) => Promise<any>>(async () => [
+type Query = { include?: unknown };
+const findMany = jest.fn<(a: Query) => Promise<unknown>>(async () => [
   { id: "v1", productId: "p1", attributes: '{"color":"red"}', _count: { images: 2 } },
   { id: "v2", productId: "p1", attributes: { color: "blue" }, _count: { images: 0 } },
 ]);
 const db = {
   product: { findUnique: jest.fn(async () => ({ id: "p1", isActive: true, price: 100 })) },
-  productVariant: { findMany: (a: any) => findMany(a) },
+  productVariant: { findMany: (a: Query) => findMany(a) },
 };
 jest.unstable_mockModule("@config/database.js", () => ({ prisma: db }));
 // Sale pricing is not what this file is about (its own test is in campaign-sale-api.db.test.ts, "O-var"):
@@ -28,7 +29,7 @@ const svc = await import("@services/product.service.js");
 
 describe("getVariantsByProduct", () => {
   it("returns each variant's photo count as imageCount, without the raw _count", async () => {
-    const variants = (await svc.getVariantsByProduct("p1")) as any[];
+    const variants = await svc.getVariantsByProduct("p1");
     expect(variants.map((v) => v.imageCount)).toEqual([2, 0]);
     expect(variants.every((v) => !("_count" in v))).toBe(true);
     expect(variants[0].attributes).toEqual({ color: "red" }); // JSON string still parsed

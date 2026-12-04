@@ -1713,11 +1713,29 @@ Current settings (optimized):
 
 ---
 
+### "Email me my link" for account holders (spec 058, 2026-12-04)
+`POST /api/v1/orders/draft/send-link` also finds a checkout saved on an account, by the account's email. The answer
+and the limit are unchanged. Details in `specs/058-lint-cleanup-API.md`.
+
+### Email on a resumed checkout (spec 058, 2026-12-04)
+`GET /api/v1/orders/draft/:token` now returns `draftOrder.email`, so a checkout reopened from the emailed link can be
+ordered without typing the email again. Details in `specs/058-lint-cleanup-API.md`.
+
+### Fixes found during the lint cleanup (spec 058, 2026-12-03)
+
+`specs/058-lint-cleanup-API.md`
+
+- Image uploads keep the `altText` an admin sends; without one, "Product image" is saved.
+- New product pictures go after the existing ones, so the order an admin saves (`PUT /api/v1/images/:id`) stays.
+- `DELETE /api/v1/auth/account` validates its body. No body is allowed (Google accounts have no password).
+- The Brevo webhook accepts only text for `event` and `message-id`.
+- All lint rules are errors; `npm run lint:ci` allows no warnings.
+
 ## Deployment
 
 ### CI and the production gate (spec 051)
 
-Every push runs `.github/workflows/ci.yml`: format, lint (capped warnings), typecheck, tests, build, npm audit,
+Every push runs `.github/workflows/ci.yml`: format, lint (no warnings allowed since spec 058), typecheck, tests, build, npm audit,
 gitleaks, Semgrep, a Docker build, and the whole test suite on an empty PostgreSQL after applying the migrations. Dependabot opens weekly update pull requests.
 
 Production is deployed **only** when you start `deploy-production.yml` by hand (Actions → Deploy production → branch

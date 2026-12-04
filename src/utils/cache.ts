@@ -16,7 +16,7 @@ interface CacheItem<T> {
 export const MAX_CACHE_ENTRIES = 500;
 
 export class SimpleCache {
-  private cache = new Map<string, CacheItem<any>>();
+  private cache = new Map<string, CacheItem<unknown>>();
 
   constructor(private readonly maxEntries: number = MAX_CACHE_ENTRIES) {}
 

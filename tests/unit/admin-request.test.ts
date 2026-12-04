@@ -1,3 +1,4 @@
+import { fakeRequest } from "../helpers/express-fakes.js";
 import { describe, it, expect } from "@jest/globals";
 import { isAdminRequest } from "@utils/admin-request.js";
 
@@ -7,6 +8,6 @@ describe("isAdminRequest", () => {
     ["customer", { user: { role: "USER" } }, false],
     ["admin", { user: { role: "ADMIN" } }, true],
   ])("%s", (_n, req, expected) => {
-    expect(isAdminRequest(req as any)).toBe(expected);
+    expect(isAdminRequest(fakeRequest(req))).toBe(expected);
   });
 });

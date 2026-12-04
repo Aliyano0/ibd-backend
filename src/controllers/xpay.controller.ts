@@ -101,7 +101,7 @@ export const getIntentStatus = async (req: Request, res: Response): Promise<void
  * during an incident: with a public/shared cache, flipping `XPAY_ENABLED=false`
  * would leave some shoppers still seeing a dead payment option.
  */
-export const getConfig = async (_req: Request, res: Response): Promise<void> => {
+export const getConfig = (_req: Request, res: Response): void => {
   res.set("Cache-Control", "private, max-age=60, must-revalidate");
   res.set("Vary", "Accept-Encoding");
 

@@ -389,9 +389,16 @@ export const resumeDraft = async (token: string) => {
   // Gift wrap is added on top: the discount and the free-delivery amount above are on goods only (spec 047)
   const total = subtotal + shippingCost - discountAmount + giftWrapTotal;
 
+  // The saved address has no email (an order address has none) and an order needs one, so a checkout reopened from
+  // the emailed link must be told it. Only the holder of the secret link gets this answer.
+  const account = draft.userId
+    ? await prisma.user.findUnique({ where: { id: draft.userId }, select: { email: true } })
+    : null;
+
   return {
     draftOrder: {
       id: draft.id,
+      email: account?.email ?? draft.guestEmail ?? null,
       shippingAddress: draft.shippingAddress,
       billingAddress: draft.billingAddress,
       items: draft.items,
@@ -581,7 +588,8 @@ export const rotateDraftResumeToken = async (
 };
 
 /**
- * Email a fresh resume link to a guest who explicitly asks for one (Spec 040 §7).
+ * Email a fresh resume link to a shopper who explicitly asks for one (Spec 040 §7): a guest's saved checkout, or
+ * the one saved on the account with that email (spec 058). The link goes only to the address that was asked about.
  *
  * Returns whether a draft was found — but the **caller must not reveal that**: the
  * endpoint responds identically either way, so it can't be used to probe which
@@ -594,9 +602,10 @@ export const rotateDraftResumeToken = async (
 export const sendDraftResumeLink = async (email: string): Promise<{ sent: boolean }> => {
   const normalized = email.trim().toLowerCase();
 
+  const sameAddress = { equals: normalized, mode: "insensitive" as const };
   const draft = await prisma.draftOrder.findFirst({
     where: {
-      guestEmail: { equals: normalized, mode: "insensitive" },
+      OR: [{ guestEmail: sameAddress }, { user: { email: sameAddress } }],
       expiresAt: { gt: new Date() },
     },
     orderBy: { updatedAt: "desc" },
@@ -639,7 +648,7 @@ export const sendDraftResumeLink = async (email: string): Promise<{ sent: boolea
     });
   }
 
-  logger.info("[DraftOrder] Resume link requested by guest", { draftOrderId: draft.id });
+  logger.info("[DraftOrder] Resume link requested", { draftOrderId: draft.id });
 
   return { sent: true };
 };

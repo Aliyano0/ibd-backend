@@ -198,12 +198,3 @@ export const errorRequestLogger = (
 
   next(err);
 };
-
-// Extend Express Request type to include request ID
-declare global {
-  namespace Express {
-    interface Request {
-      id?: string;
-    }
-  }
-}

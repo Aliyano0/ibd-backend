@@ -295,6 +295,37 @@ describeDb("Variant selection", () => {
         [ids.flagOnly, ids.tape].sort(),
       );
     });
+
+    // Spec 058: the address snapshot has no email, and the order cannot be placed without one.
+    it("gives back the shopper's email: a guest's own, an account's current one", async () => {
+      const save = async (identity: { guestEmail?: string; userId?: string }) => {
+        const token = crypto.randomBytes(32).toString("hex");
+        await prisma.draftOrder.create({
+          data: {
+            ...identity,
+            resumeTokenHash: crypto.createHash("sha256").update(token).digest("hex"),
+            expiresAt: new Date(Date.now() + 3_600_000),
+            shippingAddress: address,
+            billingAddress: address,
+            items: [{ productId: ids.flagOnly, quantity: 1 }],
+            paymentMethod: "COD",
+            subtotal: 1,
+            shippingCost: 0,
+            discountAmount: 0,
+            total: 1,
+          },
+        });
+        return (await resumeDraft(token)).draftOrder.email;
+      };
+      const guest = `${emailPrefix}saved@example.test`;
+      const account = await prisma.user.findUniqueOrThrow({
+        where: { id: buyer.id },
+        select: { email: true },
+      });
+
+      expect(await save({ guestEmail: guest })).toBe(guest);
+      expect(await save({ userId: buyer.id })).toBe(account.email);
+    });
   });
 
   describe("what the storefront is told", () => {

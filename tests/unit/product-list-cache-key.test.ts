@@ -14,6 +14,7 @@
  * did, so the gap was latent. The database is replaced with a stub: no real DB is needed.
  */
 
+import type { ProductQuery } from "@validators/product.validator.js";
 import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 
 // See tests/unit/xpay-sweep-containment.test.ts for why `unstable_mockModule` + a dynamic import
@@ -26,7 +27,10 @@ const count = jest.fn(async () => 1);
 
 jest.unstable_mockModule("@config/database.js", () => ({
   prisma: {
-    product: { findMany: (args: any) => findMany(args), count: () => count() },
+    product: {
+      findMany: (args: Parameters<typeof findMany>[0]) => findMany(args),
+      count: () => count(),
+    },
     category: { findMany: async () => [] },
     // Sale pricing reads the timed-sales switch on every list read (spec 057); off by default.
     storeSetting: { findMany: async () => [] },
@@ -36,8 +40,9 @@ jest.unstable_mockModule("@config/database.js", () => ({
 const { getProductsOptimized } = await import("@services/product.service.optimized.js");
 const { cache } = await import("@utils/cache.js");
 
-const base = { page: "1", limit: "9" } as any;
-const where = (result: any) => JSON.parse(result.products[0].marker);
+const base = { page: "1", limit: "9" } as ProductQuery;
+const where = (result: { products: object[] }) =>
+  JSON.parse((result.products[0] as { marker: string }).marker) as Record<string, unknown>;
 
 describe("product list cache key", () => {
   beforeEach(() => {

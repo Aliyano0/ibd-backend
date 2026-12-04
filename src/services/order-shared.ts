@@ -129,7 +129,7 @@ export const prepareCatalogueItems = async (
     // Check variant if specified
     let variant = null;
     let variantName = null;
-    let variantAttributes = null;
+    let variantAttributes: Record<string, string> | null = null;
 
     if (item.variantId) {
       variant = await prisma.productVariant.findUnique({
@@ -152,7 +152,7 @@ export const prepareCatalogueItems = async (
       try {
         variantAttributes =
           typeof variant.attributes === "string"
-            ? JSON.parse(variant.attributes)
+            ? (JSON.parse(variant.attributes) as Record<string, string>)
             : variant.attributes;
       } catch {
         variantAttributes = null;
@@ -468,7 +468,7 @@ export const prepareManualOrderItems = async (
 
     let variant = null;
     let variantName = null;
-    let variantAttributes = null;
+    let variantAttributes: Record<string, string> | null = null;
     let cataloguePrice: number;
 
     if (item.variantId) {
@@ -491,7 +491,7 @@ export const prepareManualOrderItems = async (
       try {
         variantAttributes =
           typeof variant.attributes === "string"
-            ? JSON.parse(variant.attributes)
+            ? (JSON.parse(variant.attributes) as Record<string, string>)
             : variant.attributes;
       } catch {
         variantAttributes = null;

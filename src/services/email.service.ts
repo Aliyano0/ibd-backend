@@ -580,7 +580,7 @@ export interface OrderReceiptData {
     fullName: string;
     phoneNumber: string;
     addressLine1: string;
-    addressLine2?: string;
+    addressLine2?: string | undefined;
     city: string;
     postalCode: string;
     country: string;

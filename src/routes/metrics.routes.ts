@@ -133,7 +133,8 @@ router.post("/synthetic", (req: Request, res: Response): void => {
     return;
   }
 
-  const success = req.body?.success;
+  const body = req.body as { success?: unknown; durationSeconds?: unknown } | undefined;
+  const success = body?.success;
   if (success !== true && success !== false) {
     res.status(400).json({ success: false, message: "success must be a boolean" });
     return;
@@ -141,7 +142,7 @@ router.post("/synthetic", (req: Request, res: Response): void => {
 
   syntheticMetrics.success.set(success ? 1 : 0);
 
-  const durationSeconds = Number(req.body?.durationSeconds);
+  const durationSeconds = Number(body?.durationSeconds);
   if (Number.isFinite(durationSeconds) && durationSeconds >= 0) {
     syntheticMetrics.duration.observe(durationSeconds);
   }

@@ -1,4 +1,9 @@
 import type { Request, Response, NextFunction } from "express";
+import type {
+  CreatePromoCodeInput,
+  UpdatePromoCodeInput,
+  ValidatePromoCodeInput,
+} from "@validators/promoCode.validator.js";
 import * as promoCodeService from "@services/promoCode.service.js";
 import { sendSuccess, sendCreated } from "@utils/response.js";
 import { getStringParam } from "@utils/request.js";
@@ -16,7 +21,7 @@ export const validatePromoCode = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const { code, subtotal } = req.body;
+    const { code, subtotal } = req.body as ValidatePromoCodeInput;
     const userId = req.user?.id; // Optional - only if authenticated
 
     const result = await promoCodeService.validatePromoCode(code, subtotal, userId);
@@ -81,7 +86,7 @@ export const createPromoCode = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const promoCode = await promoCodeService.createPromoCode(req.body);
+    const promoCode = await promoCodeService.createPromoCode(req.body as CreatePromoCodeInput);
     sendCreated(res, promoCode, "Promo code created successfully");
   } catch (error) {
     next(error);
@@ -98,7 +103,7 @@ export const updatePromoCode = async (
 ): Promise<void> => {
   try {
     const id = getStringParam(req.params.id, "promo code ID");
-    const promoCode = await promoCodeService.updatePromoCode(id, req.body);
+    const promoCode = await promoCodeService.updatePromoCode(id, req.body as UpdatePromoCodeInput);
     sendSuccess(res, promoCode, "Promo code updated successfully");
   } catch (error) {
     next(error);

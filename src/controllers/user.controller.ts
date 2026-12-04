@@ -4,6 +4,14 @@ import * as draftOrderService from "@services/draft-order.service.js";
 import * as wishlistService from "@services/wishlist.service.js";
 import { sendSuccess } from "@utils/response.js";
 import { getStringParam } from "@utils/request.js";
+import type {
+  AddWishlistItemInput,
+  CreateAddressInput,
+  MergeWishlistInput,
+  UpdateAddressInput,
+  UpdatePasswordInput,
+  UpdateProfileInput,
+} from "@validators/user.validator.js";
 
 // ============================================
 // USER PROFILE CONTROLLERS
@@ -36,7 +44,10 @@ export const updateUserProfile = async (
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
-    const updatedProfile = await userService.updateUserProfile(userId, req.body);
+    const updatedProfile = await userService.updateUserProfile(
+      userId,
+      req.body as UpdateProfileInput,
+    );
     sendSuccess(res, updatedProfile, "Profile updated successfully");
   } catch (error) {
     next(error);
@@ -53,7 +64,7 @@ export const updatePassword = async (
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
-    const { currentPassword, newPassword } = req.body;
+    const { currentPassword, newPassword } = req.body as UpdatePasswordInput;
     const result = await userService.updatePassword(userId, currentPassword, newPassword);
     sendSuccess(res, result);
   } catch (error) {
@@ -110,7 +121,7 @@ export const createAddress = async (
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
-    const address = await userService.createAddress(userId, req.body);
+    const address = await userService.createAddress(userId, req.body as CreateAddressInput);
     sendSuccess(res, address, "Address created successfully");
   } catch (error) {
     next(error);
@@ -128,7 +139,11 @@ export const updateAddress = async (
   try {
     const userId = req.user!.id;
     const addressId = getStringParam(req.params.addressId, "address ID");
-    const updatedAddress = await userService.updateAddress(addressId, userId, req.body);
+    const updatedAddress = await userService.updateAddress(
+      addressId,
+      userId,
+      req.body as UpdateAddressInput,
+    );
     sendSuccess(res, updatedAddress, "Address updated successfully");
   } catch (error) {
     next(error);
@@ -253,7 +268,10 @@ export const addWishlistItem = async (
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
-    const item = await wishlistService.addToWishlist(userId, req.body.productId);
+    const item = await wishlistService.addToWishlist(
+      userId,
+      (req.body as AddWishlistItemInput).productId,
+    );
     sendSuccess(res, item, "Saved to your wishlist");
   } catch (error) {
     next(error);
@@ -286,7 +304,10 @@ export const mergeWishlist = async (
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
-    const result = await wishlistService.mergeWishlist(userId, req.body.productIds);
+    const result = await wishlistService.mergeWishlist(
+      userId,
+      (req.body as MergeWishlistInput).productIds,
+    );
     sendSuccess(res, result);
   } catch (error) {
     next(error);

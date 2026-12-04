@@ -1,4 +1,5 @@
 import type { Request, Response, NextFunction } from "express";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@config/database.js";
 import { sendSuccess, sendError } from "@utils/response.js";
 import { isAdminRequest } from "@utils/admin-request.js";
@@ -93,7 +94,7 @@ export const bulkCreateVariants = async (
       {
         variants: createdVariants.map((v) => ({
           ...v,
-          attributes: JSON.parse(v.attributes),
+          attributes: JSON.parse(v.attributes) as unknown,
         })),
       },
       `${createdVariants.length} variants created successfully`,
@@ -136,16 +137,17 @@ export const bulkUpdateVariants = async (
     // Update all variants in a transaction
     const updatedVariants = await prisma.$transaction(
       updates.map((update) => {
-        const updateData: any = { ...update.data };
-
-        // Convert attributes object to JSON string if present
-        if (updateData.attributes) {
-          updateData.attributes = JSON.stringify(updateData.attributes);
-        }
+        // The attributes object, when present, is stored as a JSON string.
+        const { attributes, ...fields } = update.data;
+        const updateData = {
+          ...fields,
+          ...(attributes ? { attributes: JSON.stringify(attributes) } : {}),
+        };
 
         return prisma.productVariant.update({
           where: { id: update.variantId },
-          data: updateData,
+          // Zod types an optional field as `| undefined`, which Prisma's types refuse; Prisma ignores such a field.
+          data: updateData as Prisma.ProductVariantUpdateInput,
         });
       }),
     );
@@ -154,7 +156,7 @@ export const bulkUpdateVariants = async (
       message: `${updatedVariants.length} variants updated successfully`,
       variants: updatedVariants.map((v) => ({
         ...v,
-        attributes: JSON.parse(v.attributes),
+        attributes: JSON.parse(v.attributes) as unknown,
       })),
     });
   } catch (error) {

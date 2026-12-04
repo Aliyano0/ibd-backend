@@ -74,7 +74,7 @@ export interface ProductForBadges {
   createdAt: Date;
   totalReviews?: number;
   badges?: string[];
-  [key: string]: any; // Allow additional Prisma relation fields
+  [key: string]: unknown; // Allow additional Prisma relation fields
 }
 
 // Google OAuth types
@@ -83,7 +83,7 @@ export interface GoogleAuthOptions {
   scope: string[];
   prompt?: "consent" | "select_account" | "none";
   state?: string;
-  [key: string]: any; // Allow additional Google OAuth properties
+  [key: string]: string | string[] | undefined; // Allow additional Google OAuth properties
 }
 
 export interface GoogleTokenResponse {
@@ -104,25 +104,6 @@ export interface GoogleUserInfo {
   family_name?: string;
   picture?: string;
   locale?: string;
-}
-
-// Cloudinary AI Vision types
-export interface CloudinaryAIVisionTag {
-  tag?: string;
-  name?: string;
-  confidence?: number;
-}
-
-export interface CloudinaryAIVisionAnswer {
-  answer: string;
-  confidence?: number;
-}
-
-export interface CloudinaryAIVisionResult {
-  data: {
-    tags?: CloudinaryAIVisionTag[];
-    answers?: CloudinaryAIVisionAnswer[];
-  };
 }
 
 // Zod error formatting

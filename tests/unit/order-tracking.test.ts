@@ -9,11 +9,11 @@
 
 import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 
-const findFirst = jest.fn<(args: any) => Promise<any>>();
+const findFirst = jest.fn<(args: unknown) => Promise<unknown>>();
 const log = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
 
 jest.unstable_mockModule("@config/database.js", () => ({
-  prisma: { order: { findFirst: (a: any) => findFirst(a) } },
+  prisma: { order: { findFirst: (a: unknown) => findFirst(a) } },
 }));
 jest.unstable_mockModule("@config/cloudinary.js", () => ({ cloudinary: {} }));
 jest.unstable_mockModule("@utils/logger.js", () => ({ default: log }));
@@ -103,7 +103,7 @@ describe("trackGuestOrder", () => {
   });
 
   it("returns both numbers and no internal fields", async () => {
-    const result: any = await trackGuestOrder("sara@example.com", "IBD-QK418");
+    const result = await trackGuestOrder("sara@example.com", "IBD-QK418");
     expect(result.displayNumber).toBe("IBD-QK418");
     expect(result.orderNumber).toBe("cmuoxklji0002p6zpqjka76ee");
     expect(result).not.toHaveProperty("adminNotes");
@@ -141,7 +141,7 @@ describe("trackGuestOrder", () => {
         },
       ],
     });
-    const result: any = await trackGuestOrder("sara@example.com", "IBD-QK418");
+    const result = await trackGuestOrder("sara@example.com", "IBD-QK418");
     expect(result).toMatchObject({
       subtotal: 900,
       shippingCost: 250,

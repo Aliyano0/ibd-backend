@@ -1,4 +1,5 @@
 import type { Request, Response, NextFunction } from "express";
+import type { AddToCartData, UpdateCartItemData } from "@validators/cart.validator.js";
 import * as cartService from "@services/cart.service.js";
 import { sendSuccess } from "@utils/response.js";
 import { getStringParam } from "@utils/request.js";
@@ -27,7 +28,7 @@ export const getCart = async (req: Request, res: Response, next: NextFunction): 
 export const addToCart = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const userId = req.user!.id;
-    const cart = await cartService.addToCart(userId, req.body);
+    const cart = await cartService.addToCart(userId, req.body as AddToCartData);
     sendSuccess(res, cart, "Item added to cart successfully");
   } catch (error) {
     next(error);
@@ -45,7 +46,11 @@ export const updateCartItem = async (
   try {
     const userId = req.user!.id;
     const cartItemId = getStringParam(req.params.cartItemId, "cart item ID");
-    const cart = await cartService.updateCartItem(userId, cartItemId, req.body);
+    const cart = await cartService.updateCartItem(
+      userId,
+      cartItemId,
+      req.body as UpdateCartItemData,
+    );
     sendSuccess(res, cart, "Cart item updated successfully");
   } catch (error) {
     next(error);

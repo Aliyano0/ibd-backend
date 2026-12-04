@@ -108,7 +108,7 @@ const inFlight = new Gauge({
  * is never used, because it would let any scanner mint label values.
  */
 const resolveRoute = (req: Request): string => {
-  const template = req.route?.path;
+  const template = (req.route as { path?: unknown } | undefined)?.path;
   if (typeof template !== "string") return "other";
   return routeGroup(`${req.baseUrl ?? ""}${template}`);
 };

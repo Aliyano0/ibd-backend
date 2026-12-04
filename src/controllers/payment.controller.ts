@@ -44,11 +44,7 @@ const uploadBuffer = (
  * Get bank/wallet account details shown to customers at checkout.
  * Public endpoint — values come from env config, never hardcoded.
  */
-export const getBankDetails = async (
-  _req: Request,
-  res: Response,
-  next: NextFunction,
-): Promise<void> => {
+export const getBankDetails = (_req: Request, res: Response, next: NextFunction): void => {
   try {
     const bank = {
       name: process.env.BANK_NAME || "",
@@ -88,7 +84,7 @@ export const preUploadReceipt = async (
 ): Promise<void> => {
   try {
     // Honeypot — silently reject bots (existing convention)
-    if (req.body._honeypot) {
+    if ((req.body as { _honeypot?: unknown })._honeypot) {
       logger.warn("[Security] Honeypot triggered on receipt upload", {
         ip: ipForLog(req.ip),
         userAgent: req.get("user-agent"),
@@ -201,7 +197,8 @@ export const reUploadReceipt = async (
     // Verify new token + asset exists
     const newPublicId = verifyReceiptToken(data.receiptToken);
     try {
-      const asset = await cloudinary.api.resource(newPublicId, { type: "authenticated" });
+      const asset = (await cloudinary.api.resource(newPublicId, { type: "authenticated" })) as
+        { public_id?: string } | undefined;
       if (!asset?.public_id) {
         throw new Error("missing");
       }

@@ -134,7 +134,9 @@ describeDb("Category-Variant Integration Flows", () => {
       // Verify tree structure
       const treeResponse = await request(app).get("/api/v1/categories/tree-view").expect(200);
 
-      const parent = treeResponse.body.data.categories.find((c: any) => c.id === parentId);
+      const parent = treeResponse.body.data.categories.find(
+        (c: { id: string }) => c.id === parentId,
+      );
       expect(parent).toBeTruthy();
       expect(parent.children).toBeTruthy();
       expect(parent.children.length).toBeGreaterThan(0);
@@ -314,7 +316,9 @@ describeDb("Category-Variant Integration Flows", () => {
         .get(`/api/v1/variants/${variantId}/images`)
         .expect(200);
 
-      const updatedImage = updatedImages.body.data.find((img: any) => img.id === imageId);
+      const updatedImage = updatedImages.body.data.find(
+        (img: { id: string }) => img.id === imageId,
+      );
       expect(updatedImage.altText).toBe("Updated alt text");
       expect(updatedImage.displayOrder).toBe(5);
 
@@ -329,7 +333,7 @@ describeDb("Category-Variant Integration Flows", () => {
         .get(`/api/v1/variants/${variantId}/images`)
         .expect(200);
 
-      const deletedImage = finalImages.body.data.find((img: any) => img.id === imageId);
+      const deletedImage = finalImages.body.data.find((img: { id: string }) => img.id === imageId);
       expect(deletedImage).toBeUndefined();
     });
   });
@@ -346,7 +350,8 @@ describeDb("Category-Variant Integration Flows", () => {
       const categories = productResponse.body.data.categories;
       expect(categories).toBeTruthy();
       const hasCategory = categories.some(
-        (c: any) => c.categoryId === categoryId || c.category?.id === categoryId,
+        (c: { categoryId?: string; category?: { id: string } }) =>
+          c.categoryId === categoryId || c.category?.id === categoryId,
       );
       expect(hasCategory).toBe(true);
 
@@ -484,7 +489,7 @@ describeDb("Category-Variant Integration Flows", () => {
       const products = searchResponse.body.data.products;
 
       // Should include our product with A4 variant
-      const hasOurProduct = products.some((p: any) => p.id === productId);
+      const hasOurProduct = products.some((p: { id: string }) => p.id === productId);
       expect(hasOurProduct).toBe(true);
     });
 
@@ -497,7 +502,7 @@ describeDb("Category-Variant Integration Flows", () => {
       const products = searchResponse.body.data.products;
 
       // Should include our product with A5 Blue variant
-      const hasOurProduct = products.some((p: any) => p.id === productId);
+      const hasOurProduct = products.some((p: { id: string }) => p.id === productId);
       expect(hasOurProduct).toBe(true);
     });
   });
@@ -541,7 +546,7 @@ describeDb("Category-Variant Integration Flows", () => {
         .expect(200);
 
       const duplicates = variantsResponse.body.data.variants.filter(
-        (v: any) => v.sku === existingSKU,
+        (v: { sku: string }) => v.sku === existingSKU,
       );
       expect(duplicates.length).toBe(1);
     });

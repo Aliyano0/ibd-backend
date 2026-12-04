@@ -18,7 +18,7 @@ jest.unstable_mockModule("@config/database.js", () => ({
     user: {
       findUnique: jest.fn(async () => target),
       count: jest.fn(async () => otherActiveAdmins),
-      update: (a: any) => update(a),
+      update: (a: Parameters<typeof update>[0]) => update(a),
     },
     session: { deleteMany: sessionDeleteMany },
   },

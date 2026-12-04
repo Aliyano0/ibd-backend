@@ -1,4 +1,5 @@
 import "dotenv/config";
+import type { Prisma } from "@prisma/client";
 import DatabaseClient from "../src/config/database.js";
 import logger from "../src/utils/logger.js";
 import { writeFileSync } from "fs";
@@ -82,7 +83,11 @@ const CATEGORY_KEYWORDS = {
   },
 };
 
-function analyzeProduct(product: any): ProductMapping {
+type ProductWithCategories = Prisma.ProductGetPayload<{
+  include: { categories: { include: { category: { select: { name: true; slug: true } } } } };
+}>;
+
+function analyzeProduct(product: ProductWithCategories): ProductMapping {
   const name = product.name.toLowerCase();
   const sku = product.sku.toLowerCase();
   const searchText = `${name} ${sku}`;
@@ -118,7 +123,7 @@ function analyzeProduct(product: any): ProductMapping {
     productId: product.id,
     productName: product.name,
     sku: product.sku,
-    currentCategories: product.categories.map((pc: any) => pc.category.name),
+    currentCategories: product.categories.map((pc) => pc.category.name),
     suggestedCategories,
     confidence,
     reasoning:

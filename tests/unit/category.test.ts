@@ -157,7 +157,7 @@ describeDb("Category Management", () => {
       const response = await request(app).get("/api/v1/categories?isActive=true").expect(200);
 
       expect(response.body.success).toBe(true);
-      response.body.data.categories.forEach((cat: any) => {
+      response.body.data.categories.forEach((cat: { isActive: boolean }) => {
         expect(cat.isActive).toBe(true);
       });
     });
@@ -175,7 +175,9 @@ describeDb("Category Management", () => {
       expect(Array.isArray(response.body.data.categories)).toBe(true);
 
       // Check structure has children
-      const parentCat = response.body.data.categories.find((c: any) => c.id === parentCategoryId);
+      const parentCat = response.body.data.categories.find(
+        (c: { id: string }) => c.id === parentCategoryId,
+      );
       if (parentCat) {
         expect(parentCat).toHaveProperty("children");
         expect(Array.isArray(parentCat.children)).toBe(true);
@@ -341,7 +343,7 @@ describeDb("Category Management", () => {
       const categories = listResponse.body.data.categories.slice(0, 3);
 
       if (categories.length >= 2) {
-        const reorderData = categories.map((cat: any, index: number) => ({
+        const reorderData = categories.map((cat: { id: string }, index: number) => ({
           id: cat.id,
           displayOrder: categories.length - index, // Reverse order
         }));

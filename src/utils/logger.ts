@@ -248,7 +248,7 @@ const consoleFormat = winston.format.combine(
   pktTimestamp(),
   winston.format.printf(({ timestamp, level, message, ...meta }) => {
     const metaString = Object.keys(meta).length ? JSON.stringify(meta, null, 2) : "";
-    return `${timestamp} [${level}]: ${message} ${metaString}`;
+    return `${String(timestamp)} [${level}]: ${String(message)} ${metaString}`;
   }),
 );
 
@@ -287,15 +287,15 @@ const productionConsoleFormat = winston.format.combine(
       if (Object.keys(otherMeta).length > 0) {
         // Format other metadata as key-value pairs
         metaString += "\n  📋 Details:";
-        Object.entries(otherMeta).forEach(([key, value]) => {
-          const formattedValue =
+        Object.entries(otherMeta).forEach(([key, value]: [string, unknown]) => {
+          const formattedValue: unknown =
             typeof value === "object"
               ? JSON.stringify(value, null, 2)
                   .split("\n")
                   .map((line, i) => (i === 0 ? line : `      ${line}`))
                   .join("\n")
               : value;
-          metaString += `\n    • ${key}: ${formattedValue}`;
+          metaString += `\n    • ${key}: ${String(formattedValue)}`;
         });
       }
     }
@@ -303,7 +303,7 @@ const productionConsoleFormat = winston.format.combine(
     // Add visual separator for errors and warnings
     const separator = level === "error" || level === "warn" ? "\n" + "─".repeat(80) : "";
 
-    return `${separator}\n⏰ ${timestamp} ${levelLabel} ${message}${metaString}\n`;
+    return `${separator}\n⏰ ${String(timestamp)} ${levelLabel} ${String(message)}${metaString}\n`;
   }),
 );
 
@@ -412,13 +412,17 @@ if (process.env.NODE_ENV === "production") {
 const redactArg = (value: unknown): unknown =>
   typeof value === "string" ? redactString(value) : redactValue(value);
 
-const LEVEL_NAMES = Object.keys(customLevels.levels) as Array<keyof typeof logger>;
+const LEVEL_NAMES = Object.keys(customLevels.levels) as Array<keyof typeof customLevels.levels>;
+
+/** A logger method with its arguments left open: everything passed through here is redacted first. */
+type LogCall = (...args: unknown[]) => winston.Logger;
 
 for (const level of LEVEL_NAMES) {
-  const original = logger[level].bind(logger);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (logger as any)[level] = (message: unknown, ...meta: unknown[]) =>
-    original(redactArg(message), ...(meta.map(redactArg) as never[]));
+  const original = logger[level].bind(logger) as LogCall;
+  Object.assign(logger, {
+    [level]: (message: unknown, ...meta: unknown[]) =>
+      original(redactArg(message), ...meta.map(redactArg)),
+  });
 }
 
 // `logger.log(level, …)` bypasses the level helpers, so wrap it too.
@@ -434,18 +438,15 @@ for (const level of LEVEL_NAMES) {
 // instead of as a rejection, while the real record lost its level for transport filtering.
 // A rejection is precisely the log line an outage has to be diagnosed from (2026-09-29), so
 // this preserves the caller's arity rather than normalising it away.
-const originalLog = logger.log.bind(logger);
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-(logger as any).log = (level: unknown, message?: unknown, ...meta: unknown[]) => {
-  if (message === undefined && level !== null && typeof level === "object") {
-    return originalLog(redactValue(level) as never);
-  }
-  return originalLog(
-    level as never,
-    redactArg(message) as never,
-    ...(meta.map(redactArg) as never[]),
-  );
-};
+const originalLog = logger.log.bind(logger) as LogCall;
+Object.assign(logger, {
+  log: (level: unknown, message?: unknown, ...meta: unknown[]) => {
+    if (message === undefined && level !== null && typeof level === "object") {
+      return originalLog(redactValue(level));
+    }
+    return originalLog(level, redactArg(message), ...meta.map(redactArg));
+  },
+});
 
 // Create convenience methods for common patterns
 logger.logRequest = (method: string, path: string, meta?: Record<string, unknown>) => {

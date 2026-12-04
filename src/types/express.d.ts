@@ -13,6 +13,8 @@ declare global {
   namespace Express {
     interface Request {
       user?: AuthUser;
+      /** Request ID, set by the logging middleware. */
+      id?: string;
       /**
        * Raw request bytes, retained by the JSON parser's `verify` hook
        * (Spec 041 §7.1 / H1).

@@ -6,6 +6,16 @@
 import type { Request, Response, NextFunction } from "express";
 import * as authService from "@services/auth.service.js";
 import { sendSuccess, sendCreated } from "@utils/response.js";
+import type {
+  ChangePasswordInput,
+  LoginInput,
+  RefreshTokenInput,
+  RegisterInput,
+  RequestPasswordResetInput,
+  ResetPasswordInput,
+  VerifyEmailInput,
+  DeleteAccountData,
+} from "@validators/auth.validator.js";
 
 /**
  * POST /api/v1/auth/register
@@ -13,7 +23,7 @@ import { sendSuccess, sendCreated } from "@utils/response.js";
  */
 export const register = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
-    const result = await authService.register(req.body);
+    const result = await authService.register(req.body as RegisterInput);
     sendCreated(res, result, result.message);
   } catch (error) {
     next(error);
@@ -30,7 +40,7 @@ export const verifyEmail = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const { token } = req.body;
+    const { token } = req.body as VerifyEmailInput;
     const result = await authService.verifyEmail(token);
     sendSuccess(res, null, result.message);
   } catch (error) {
@@ -48,7 +58,7 @@ export const resendVerificationEmail = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const { email } = req.body;
+    const { email } = req.body as RequestPasswordResetInput;
     const result = await authService.resendVerificationEmail(email);
     sendSuccess(res, null, result.message);
   } catch (error) {
@@ -62,7 +72,7 @@ export const resendVerificationEmail = async (
  */
 export const login = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
-    const result = await authService.login(req.body);
+    const result = await authService.login(req.body as LoginInput);
     sendSuccess(res, result, "Login successful");
   } catch (error) {
     next(error);
@@ -79,7 +89,7 @@ export const refreshToken = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const { refreshToken } = req.body;
+    const { refreshToken } = req.body as RefreshTokenInput;
     const result = await authService.refreshAccessToken(refreshToken);
     sendSuccess(res, result, "Token refreshed successfully");
   } catch (error) {
@@ -93,7 +103,7 @@ export const refreshToken = async (
  */
 export const logout = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
-    const { refreshToken } = req.body;
+    const { refreshToken } = req.body as RefreshTokenInput;
     const result = await authService.logout(refreshToken);
     sendSuccess(res, null, result.message);
   } catch (error) {
@@ -125,7 +135,7 @@ export const requestPasswordReset = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const { email } = req.body;
+    const { email } = req.body as RequestPasswordResetInput;
     const result = await authService.requestPasswordReset(email);
     sendSuccess(res, null, result.message);
   } catch (error) {
@@ -143,7 +153,7 @@ export const resetPassword = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const { token, password } = req.body;
+    const { token, password } = req.body as ResetPasswordInput;
     const result = await authService.resetPassword(token, password);
     sendSuccess(res, null, result.message);
   } catch (error) {
@@ -162,7 +172,7 @@ export const changePassword = async (
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
-    const { currentPassword, newPassword } = req.body;
+    const { currentPassword, newPassword } = req.body as ChangePasswordInput;
     const result = await authService.changePassword(userId, currentPassword, newPassword);
     sendSuccess(res, null, result.message);
   } catch (error) {
@@ -174,11 +184,7 @@ export const changePassword = async (
  * GET /api/v1/auth/me
  * Get current user info
  */
-export const getCurrentUser = async (
-  req: Request,
-  res: Response,
-  next: NextFunction,
-): Promise<void> => {
+export const getCurrentUser = (req: Request, res: Response, next: NextFunction): void => {
   try {
     // User is already attached by auth middleware
     const user = req.user!;
@@ -199,7 +205,7 @@ export const deleteAccount = async (
 ): Promise<void> => {
   try {
     const userId = req.user!.id;
-    const { password } = req.body;
+    const { password } = req.body as DeleteAccountData;
     const result = await authService.deleteAccount(userId, password);
     sendSuccess(res, null, result.message);
   } catch (error) {

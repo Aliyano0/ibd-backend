@@ -49,10 +49,10 @@ export const cleanupJob = async (): Promise<void> => {
     // HTTP 400 ("Invalid with_field options 'public_id'"), so this cleanup never
     // deleted anything. Valid fields: context, tags, image_metadata,
     // image_analysis, metadata, quality_analysis, accessibility_analysis.
-    const search = await cloudinary.search
+    const search = (await cloudinary.search
       .expression(`folder:${tmpPrefix} AND created_at<${cutoff.toISOString()}`)
       .max_results(500)
-      .execute();
+      .execute()) as { resources?: { public_id: string }[] };
 
     let destroyed = 0;
     let kept = 0;

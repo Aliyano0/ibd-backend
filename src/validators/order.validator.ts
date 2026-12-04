@@ -204,6 +204,8 @@ export const markItemWrappedSchema = z.object({
   wrapped: z.boolean(),
 });
 
+export type MarkItemWrappedData = z.infer<typeof markItemWrappedSchema>;
+
 export const cancelOrderSchema = z.object({
   reason: z.string().min(1, "Cancellation reason is required"),
 });

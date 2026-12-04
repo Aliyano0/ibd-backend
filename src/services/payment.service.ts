@@ -15,6 +15,7 @@ import {
 } from "./email.service.js";
 import { getSignedReceiptUrl } from "./receipt-url.service.js";
 import { emailGiftWrap } from "@services/gift-wrap.service.js";
+import type { CreateOrderData } from "@validators/order.validator.js";
 
 // ============================================
 // ADMIN PAYMENT VERIFICATION SERVICES (Spec 023)
@@ -257,7 +258,9 @@ export const verifyPayment = async (
 
           // Admin: standard order notification — same email COD orders get
           // at checkout, following the established orderEmailData shape
-          const shippingAddr = JSON.parse(fullOrder.shippingAddress as string);
+          const shippingAddr = JSON.parse(fullOrder.shippingAddress as string) as Partial<
+            CreateOrderData["shippingAddress"]
+          >;
           await sendAdminOrderNotification({
             orderId: fullOrder.id,
             orderNumber: fullOrder.orderNumber,
@@ -278,7 +281,7 @@ export const verifyPayment = async (
                 try {
                   variantAttributes =
                     typeof item.variantAttributes === "string"
-                      ? JSON.parse(item.variantAttributes)
+                      ? (JSON.parse(item.variantAttributes) as Record<string, string>)
                       : (item.variantAttributes as Record<string, string>);
                 } catch {
                   variantAttributes = item.variantAttributes as Record<string, string>;

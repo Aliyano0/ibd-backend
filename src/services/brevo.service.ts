@@ -48,7 +48,7 @@ const getBrevoClient = (): BrevoClient => {
 export const sendTransactionalEmail = async (
   to: string,
   templateId: number,
-  params: Record<string, any>,
+  params: Record<string, unknown>,
 ): Promise<string | null> => {
   try {
     const client = getBrevoClient();
