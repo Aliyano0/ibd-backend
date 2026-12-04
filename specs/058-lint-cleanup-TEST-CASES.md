@@ -43,3 +43,6 @@ holds the storefront-only rows.
 | F6 | Real email delivery: saved-checkout link, review invite (only a local catcher was used) | A test mailbox and mail settings that cannot reach customers | Open |
 | F7 | A real Cloudinary upload, also after reordering pictures | A test Cloudinary cloud | Open |
 | F10 | Anything on production | The owner's go-ahead; read-only checks | Open |
+
+2026-12-04: storefront follow-up F4 found that `updateProfileSchema` refuses phone numbers that registration accepts
+(storefront test cases §13, B2). Not changed yet.
