@@ -72,3 +72,4 @@ Spec: [058-lint-cleanup.md](./058-lint-cleanup.md)
 ### Email on a resumed checkout (2026-12-04, with storefront 055)
 - Found in end-to-end testing: `GET /orders/draft/:token` gave the saved address but no email, and an order needs one.
   The answer now carries `draftOrder.email`: the account's current email, else the guest's. Additive; no migration.
+- **Open follow-ups:** what has not been tested is listed in `058-lint-cleanup-TEST-CASES.md`.

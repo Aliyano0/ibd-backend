@@ -22,7 +22,7 @@ Each test failed before its fix.
 | 10 | The formerly legacy lint rules are errors and the project passes | `npm run lint:ci`, `eslint --print-config` |
 | 11 | New product pictures start at 0 or continue after the highest place, also across gaps | `tests/unit/image-upload-order.test.ts` |
 
-Not run: a real Cloudinary upload, a real XPay call, and email sending (all off locally).
+Not run then: a real Cloudinary upload, a real XPay call, and email sending (all off locally). Now tracked below.
 
 ## Email on a resumed checkout (2026-12-04)
 
@@ -30,3 +30,16 @@ Not run: a real Cloudinary upload, a real XPay call, and email sending (all off 
 |---|---|---|
 | 12 | A resumed draft returns the guest's email, or the account's current email | `tests/unit/variant-selection.test.ts` (live database) |
 | 13 | Guest and signed-in shoppers order from the emailed link without retyping | browser, storefront 055 cases 69–70 |
+
+## Open follow-ups: not tested
+
+Added 2026-12-04 at the owner's request. IDs match storefront `specs/055-lint-cleanup-TEST-CASES.md` §12, which also
+holds the storefront-only rows.
+
+| ID | Not tested yet | What it needs | Status |
+|---|---|---|---|
+| F1 | A real XPay call | Live credentials (XPay is parked) | Open |
+| F2, F3 | Bank-transfer receipt upload and re-upload against real storage | A test upload target | Open |
+| F6 | Real email delivery: saved-checkout link, review invite (only a local catcher was used) | A test mailbox and mail settings that cannot reach customers | Open |
+| F7 | A real Cloudinary upload, also after reordering pictures | A test Cloudinary cloud | Open |
+| F10 | Anything on production | The owner's go-ahead; read-only checks | Open |
