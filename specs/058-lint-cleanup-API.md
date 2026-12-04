@@ -23,3 +23,10 @@ The cleanup itself changed no endpoint, request, response or status code, and ne
 `GET /api/v1/orders/draft/:token` adds `data.draftOrder.email` (string or null): the account's current email for a
 signed-in shopper's draft, else the email the guest gave. Nothing else changed. Only the holder of the secret link gets
 this answer, which already carried the name, phone and address.
+
+## "Email me my link" for account holders (2026-12-04)
+
+`POST /api/v1/orders/draft/send-link` now also finds a checkout saved on an account, by the account's email (any
+letter case), not only a guest's. The newest unexpired one of the two is sent, to the address that was asked about.
+The request, the generic answer, the honeypot and the limit (3 an hour) are unchanged, so the answer still does not
+tell whether the address is known. As before, asking issues a new link and the older one stops working.

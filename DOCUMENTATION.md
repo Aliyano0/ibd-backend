@@ -1713,6 +1713,10 @@ Current settings (optimized):
 
 ---
 
+### "Email me my link" for account holders (spec 058, 2026-12-04)
+`POST /api/v1/orders/draft/send-link` also finds a checkout saved on an account, by the account's email. The answer
+and the limit are unchanged. Details in `specs/058-lint-cleanup-API.md`.
+
 ### Email on a resumed checkout (spec 058, 2026-12-04)
 `GET /api/v1/orders/draft/:token` now returns `draftOrder.email`, so a checkout reopened from the emailed link can be
 ordered without typing the email again. Details in `specs/058-lint-cleanup-API.md`.

@@ -45,4 +45,12 @@ holds the storefront-only rows.
 | F10 | Anything on production | The owner's go-ahead; read-only checks | Open |
 
 2026-12-04: storefront follow-up F4 found that `updateProfileSchema` refuses phone numbers that registration accepts
-(storefront test cases §13, B2). Not changed yet.
+(storefront test cases §13, B2). Fixed in the storefront (§14), which now sends the form the API takes.
+
+## "Email me my link" for account holders (2026-12-04)
+
+| # | Case | How it was checked |
+|---|---|---|
+| 14 | A guest's and an account's saved checkout are found, in any letter case; a new link is issued | `tests/unit/draft-resume-link.test.ts` (live database; the account case fails without the change) |
+| 15 | Another address finds nothing and changes nothing | same file |
+| 16 | The mail arrives for an account holder and the link restores the checkout | browser, storefront 055 case 95 |

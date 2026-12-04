@@ -73,3 +73,9 @@ Spec: [058-lint-cleanup.md](./058-lint-cleanup.md)
 - Found in end-to-end testing: `GET /orders/draft/:token` gave the saved address but no email, and an order needs one.
   The answer now carries `draftOrder.email`: the account's current email, else the guest's. Additive; no migration.
 - **Open follow-ups:** what has not been tested is listed in `058-lint-cleanup-TEST-CASES.md`.
+
+### Emailed link for account holders (2026-12-04, owner: fix the faults found; with storefront 055)
+- `POST /orders/draft/send-link` searched only guest checkouts, so an account holder got "we've emailed you" and no
+  mail. It now matches the account's email too. No migration, no new setting.
+- Storefront fault B2 (phone numbers the profile API refuses) is fixed in the storefront; `updateProfileSchema` is
+  unchanged.
