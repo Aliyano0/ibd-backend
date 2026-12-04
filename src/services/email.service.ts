@@ -5,11 +5,42 @@
 
 import logger from "@utils/logger.js";
 import { sendBrevoEmail } from "./email/brevo-client.js";
+import { plainText } from "./email/plain-text.js";
+import { abandonedCartEmail, type SavedCartEmailData } from "./email/templates/abandoned-cart.js";
+import { cardPaymentExpiredEmail } from "./email/templates/card-payment-expired.js";
+import {
+  cardPaymentFailedEmail,
+  type XPayNotifyOrder,
+} from "./email/templates/card-payment-failed.js";
+import { orderDeliveredEmail } from "./email/templates/order-delivered.js";
+import { orderReceiptEmail, type OrderReceiptData } from "./email/templates/order-receipt.js";
+import { orderShippedEmail, type ShipmentEmailDetails } from "./email/templates/order-shipped.js";
+import { passwordResetEmail } from "./email/templates/password-reset.js";
+import { paymentApprovedEmail } from "./email/templates/payment-approved.js";
+import { paymentRejectedEmail } from "./email/templates/payment-rejected.js";
+import {
+  ACCOUNT_LABELS,
+  pendingVerificationEmail,
+} from "./email/templates/pending-verification.js";
+import { reviewInviteEmail } from "./email/templates/review-invite.js";
+import type {
+  BankTransferEmailOrder,
+  GiftWrapLine,
+  RenderedEmail,
+} from "./email/templates/shared.js";
+import { verificationEmail } from "./email/templates/verification.js";
+import { welcomeEmail } from "./email/templates/welcome.js";
 import { prisma } from "@config/database.js";
-import type { EmailType, Prisma } from "@prisma/client";
+import type { EmailType } from "@prisma/client";
 import { getSignedReceiptUrl } from "./receipt-url.service.js";
 
 import { humanOrderNumber } from "@utils/order-number.js";
+
+export type { OrderReceiptData, ShipmentEmailDetails, XPayNotifyOrder, GiftWrapLine };
+export {
+  pendingVerificationMessage,
+  pendingVerificationNextSteps,
+} from "./email/templates/pending-verification.js";
 
 // Email configuration from environment variables
 const EMAIL_REPLY_TO = process.env.EMAIL_REPLY_TO ?? "info@iqbalbookdepot.com";
@@ -27,7 +58,14 @@ const deliver = async (
   userId?: string,
   replyTo?: string,
 ): Promise<void> => {
-  const outcome = await sendBrevoEmail({ to, subject, html, tag: emailType, replyTo });
+  const outcome = await sendBrevoEmail({
+    to,
+    subject,
+    html,
+    text: plainText(html),
+    tag: emailType,
+    replyTo,
+  });
 
   try {
     await prisma.emailLog.create({
@@ -58,6 +96,14 @@ const sendEmail = (
   userId?: string,
 ): Promise<void> => deliver(to, subject, html, emailType, userId, EMAIL_REPLY_TO || undefined);
 
+/** A customer email built from its template */
+const sendRendered = (
+  to: string,
+  email: RenderedEmail,
+  emailType: EmailType,
+  userId?: string,
+): Promise<void> => sendEmail(to, email.subject, email.html, emailType, userId);
+
 /** An email to the shop's own people: no reply address */
 const sendStaffEmail = (
   to: string,
@@ -75,123 +121,7 @@ export const sendVerificationEmail = async (
   token: string,
   userId?: string,
 ): Promise<void> => {
-  const verificationUrl = `${FRONTEND_URL}/verify-email?token=${token}`;
-
-  const html = `
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-      <meta charset="UTF-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Verify Your Email</title>
-      <style>
-        body {
-          font-family: Arial, sans-serif;
-          line-height: 1.6;
-          color: #333;
-          max-width: 600px;
-          margin: 0 auto;
-          padding: 20px;
-        }
-        .preview-text {
-          display: none;
-          max-height: 0px;
-          overflow: hidden;
-          opacity: 0;
-        }
-        .container {
-          background-color: #f9f9f9;
-          border-radius: 8px;
-          padding: 30px;
-          border: 1px solid #ddd;
-        }
-        .header {
-          text-align: center;
-          margin-bottom: 30px;
-        }
-        .logo {
-          font-size: 28px;
-          font-weight: bold;
-          color: #1a365d;
-          margin-bottom: 10px;
-        }
-        .content {
-          background-color: white;
-          padding: 25px;
-          border-radius: 6px;
-          margin-bottom: 20px;
-        }
-        .button {
-          display: inline-block;
-          padding: 14px 30px;
-          background-color: #1a365d;
-          color: white !important;
-          text-decoration: none;
-          border-radius: 6px;
-          font-weight: bold;
-          text-align: center;
-          margin: 20px 0;
-        }
-        .button:hover {
-          background-color: #2d3748;
-        }
-        .footer {
-          text-align: center;
-          font-size: 12px;
-          color: #666;
-          margin-top: 20px;
-        }
-        .divider {
-          border-top: 1px solid #ddd;
-          margin: 20px 0;
-        }
-        .link {
-          color: #1a365d;
-          word-break: break-all;
-        }
-      </style>
-    </head>
-    <body>
-      <!-- Preview text (hidden in email body, visible in email client preview) -->
-      <div class="preview-text">
-        Verify your email address to complete your Iqbal Book Depot registration and start shopping for books and stationery.
-      </div>
-      <div class="container">
-        <div class="header">
-          <div class="logo">Iqbal Book Depot</div>
-          <p style="color: #666;">Verify Your Email Address</p>
-        </div>
-
-        <div class="content">
-          <h2 style="color: #1a365d; margin-top: 0;">Welcome!</h2>
-          <p>Thank you for registering with Iqbal Book Depot. To complete your registration and start shopping, please verify your email address by clicking the button below:</p>
-
-          <div style="text-align: center;">
-            <a href="${verificationUrl}" class="button">Verify Email Address</a>
-          </div>
-
-          <div class="divider"></div>
-
-          <p style="font-size: 14px; color: #666;">If the button above doesn't work, copy and paste this link into your browser:</p>
-          <p style="font-size: 12px;"><a href="${verificationUrl}" class="link">${verificationUrl}</a></p>
-
-          <div class="divider"></div>
-
-          <p style="font-size: 14px; color: #666;"><strong>Note:</strong> This verification link will expire in 24 hours for security reasons.</p>
-
-          <p style="font-size: 14px; color: #666;">If you didn't create an account with Iqbal Book Depot, please ignore this email.</p>
-        </div>
-
-        <div class="footer">
-          <p>© ${new Date().getFullYear()} Iqbal Book Depot. All rights reserved.</p>
-          <p>This is an automated email. Please do not reply to this message.</p>
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
-
-  await sendEmail(email, "Verify Your Email - Iqbal Book Depot", html, "VERIFICATION", userId);
+  await sendRendered(email, verificationEmail(token), "VERIFICATION", userId);
 };
 
 /**
@@ -202,129 +132,7 @@ export const sendPasswordResetEmail = async (
   token: string,
   userId?: string,
 ): Promise<void> => {
-  const resetUrl = `${FRONTEND_URL}/reset-password?token=${token}`;
-
-  const html = `
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-      <meta charset="UTF-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Reset Your Password</title>
-      <style>
-        body {
-          font-family: Arial, sans-serif;
-          line-height: 1.6;
-          color: #333;
-          max-width: 600px;
-          margin: 0 auto;
-          padding: 20px;
-        }
-        .preview-text {
-          display: none;
-          max-height: 0px;
-          overflow: hidden;
-          opacity: 0;
-        }
-        .container {
-          background-color: #f9f9f9;
-          border-radius: 8px;
-          padding: 30px;
-          border: 1px solid #ddd;
-        }
-        .header {
-          text-align: center;
-          margin-bottom: 30px;
-        }
-        .logo {
-          font-size: 28px;
-          font-weight: bold;
-          color: #1a365d;
-          margin-bottom: 10px;
-        }
-        .content {
-          background-color: white;
-          padding: 25px;
-          border-radius: 6px;
-          margin-bottom: 20px;
-        }
-        .button {
-          display: inline-block;
-          padding: 14px 30px;
-          background-color: #1a365d;
-          color: white !important;
-          text-decoration: none;
-          border-radius: 6px;
-          font-weight: bold;
-          text-align: center;
-          margin: 20px 0;
-        }
-        .button:hover {
-          background-color: #2d3748;
-        }
-        .footer {
-          text-align: center;
-          font-size: 12px;
-          color: #666;
-          margin-top: 20px;
-        }
-        .divider {
-          border-top: 1px solid #ddd;
-          margin: 20px 0;
-        }
-        .link {
-          color: #1a365d;
-          word-break: break-all;
-        }
-        .warning {
-          background-color: #fff3cd;
-          border-left: 4px solid #ffc107;
-          padding: 12px;
-          margin: 15px 0;
-        }
-      </style>
-    </head>
-    <body>
-      <!-- Preview text (hidden in email body, visible in email client preview) -->
-      <div class="preview-text">
-        Reset your Iqbal Book Depot password securely. This link expires in 1 hour for your security.
-      </div>
-      <div class="container">
-        <div class="header">
-          <div class="logo">Iqbal Book Depot</div>
-          <p style="color: #666;">Password Reset Request</p>
-        </div>
-
-        <div class="content">
-          <h2 style="color: #1a365d; margin-top: 0;">Reset Your Password</h2>
-          <p>We received a request to reset the password for your Iqbal Book Depot account. Click the button below to create a new password:</p>
-
-          <div style="text-align: center;">
-            <a href="${resetUrl}" class="button">Reset Password</a>
-          </div>
-
-          <div class="divider"></div>
-
-          <p style="font-size: 14px; color: #666;">If the button above doesn't work, copy and paste this link into your browser:</p>
-          <p style="font-size: 12px;"><a href="${resetUrl}" class="link">${resetUrl}</a></p>
-
-          <div class="warning">
-            <strong>⚠️ Security Notice:</strong> This password reset link will expire in 1 hour.
-          </div>
-
-          <p style="font-size: 14px; color: #666;">If you didn't request a password reset, please ignore this email or contact our support team if you have concerns about your account security.</p>
-        </div>
-
-        <div class="footer">
-          <p>© ${new Date().getFullYear()} Iqbal Book Depot. All rights reserved.</p>
-          <p>This is an automated email. Please do not reply to this message.</p>
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
-
-  await sendEmail(email, "Reset Your Password - Iqbal Book Depot", html, "PASSWORD_RESET", userId);
+  await sendRendered(email, passwordResetEmail(token), "PASSWORD_RESET", userId);
 };
 
 /**
@@ -335,126 +143,8 @@ export const sendWelcomeEmail = async (
   fullName: string,
   userId?: string,
 ): Promise<void> => {
-  const shopUrl = `${FRONTEND_URL}/products`;
-
-  const html = `
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-      <meta charset="UTF-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Welcome to Iqbal Book Depot</title>
-      <style>
-        body {
-          font-family: Arial, sans-serif;
-          line-height: 1.6;
-          color: #333;
-          max-width: 600px;
-          margin: 0 auto;
-          padding: 20px;
-        }
-        .preview-text {
-          display: none;
-          max-height: 0px;
-          overflow: hidden;
-          opacity: 0;
-        }
-        .container {
-          background-color: #f9f9f9;
-          border-radius: 8px;
-          padding: 30px;
-          border: 1px solid #ddd;
-        }
-        .header {
-          text-align: center;
-          margin-bottom: 30px;
-        }
-        .logo {
-          font-size: 28px;
-          font-weight: bold;
-          color: #1a365d;
-          margin-bottom: 10px;
-        }
-        .content {
-          background-color: white;
-          padding: 25px;
-          border-radius: 6px;
-          margin-bottom: 20px;
-        }
-        .button {
-          display: inline-block;
-          padding: 14px 30px;
-          background-color: #1a365d;
-          color: white !important;
-          text-decoration: none;
-          border-radius: 6px;
-          font-weight: bold;
-          text-align: center;
-          margin: 20px 0;
-        }
-        .button:hover {
-          background-color: #2d3748;
-        }
-        .footer {
-          text-align: center;
-          font-size: 12px;
-          color: #666;
-          margin-top: 20px;
-        }
-        .feature {
-          padding: 12px;
-          margin: 10px 0;
-          background-color: #f8f9fa;
-          border-radius: 4px;
-        }
-      </style>
-    </head>
-    <body>
-      <!-- Preview text (hidden in email body, visible in email client preview) -->
-      <div class="preview-text">
-        Welcome to Iqbal Book Depot! Your email is verified. Start browsing our collection of books and stationery today.
-      </div>
-      <div class="container">
-        <div class="header">
-          <div class="logo">Iqbal Book Depot</div>
-          <p style="color: #666;">Welcome to Our Community!</p>
-        </div>
-
-        <div class="content">
-          <h2 style="color: #1a365d; margin-top: 0;">Welcome, ${fullName}! 🎉</h2>
-          <p>Your email has been successfully verified! We're thrilled to have you as part of the Iqbal Book Depot family.</p>
-
-          <p>Now you can:</p>
-          <div class="feature">✅ Browse our extensive collection of books and stationery</div>
-          <div class="feature">✅ Add items to your cart and place orders</div>
-          <div class="feature">✅ Track your orders in real-time</div>
-          <div class="feature">✅ Save your favorite items for later</div>
-          <div class="feature">✅ Write reviews and share your thoughts</div>
-
-          <div style="text-align: center;">
-            <a href="${shopUrl}" class="button">Start Shopping</a>
-          </div>
-
-          <p style="font-size: 14px; color: #666; margin-top: 20px;">If you have any questions or need assistance, our support team is always here to help.</p>
-        </div>
-
-        <div class="footer">
-          <p>© ${new Date().getFullYear()} Iqbal Book Depot. All rights reserved.</p>
-          <p>This is an automated email. Please do not reply to this message.</p>
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
-
-  await sendEmail(email, "Welcome to Iqbal Book Depot! 🎉", html, "WELCOME", userId);
+  await sendRendered(email, welcomeEmail(fullName), "WELCOME", userId);
 };
-
-/** Gift wrap on one order line (spec 047) */
-export interface GiftWrapLine {
-  fee: number;
-  message: string | null;
-}
 
 /** "Gift wrap +Rs. 200" and the printed message under an item — what the packer and the customer both see. */
 export const giftWrapLineHtml = (wrap?: GiftWrapLine | null): string =>
@@ -467,56 +157,6 @@ const giftWrapTotalRowHtml = (amount: number | undefined, styled: "bold" | "plai
   amount && amount > 0
     ? `<tr><td>${styled === "bold" ? "<strong>Gift wrap:</strong>" : "Gift wrap:"}</td><td style="text-align: right;">${styled === "bold" ? `<strong>${formatCurrency(amount)}</strong>` : formatCurrency(amount)}</td></tr>`
     : "";
-
-/**
- * Order Receipt Data Interface
- */
-export interface OrderReceiptData {
-  orderId: string;
-  /** Long unguessable reference — used in links only. */
-  orderNumber: string;
-  /** Short customer-facing number "IBD-QK418" (spec 046) — what is shown in the email. */
-  displayNumber?: string | null;
-  orderDate: string;
-  customerName: string;
-  customerEmail: string;
-  userId?: string;
-  items: Array<{
-    name: string;
-    sku: string;
-    quantity: number;
-    unitPrice: number;
-    totalPrice: number;
-    variantName?: string | null;
-    variantAttributes?: Record<string, string> | null;
-    /** Gift wrap on this line (spec 047): the fee charged and the printed message, if any */
-    giftWrap?: GiftWrapLine | null;
-  }>;
-  subtotal: number;
-  /** Sum of the gift-wrap fees — part of `total`, shown on its own row (spec 047) */
-  giftWrapTotal?: number;
-  /**
-   * What the customer was actually charged for delivery (spec: order.shippingCost).
-   *
-   * This was missing entirely, so the receipt hard-coded "FREE" while the total it
-   * printed alongside came from the same row and *did* include delivery — a receipt
-   * that contradicted itself, and one the customer is meant to keep. It is optional
-   * because the two callers build it from a structural source, and an absent value
-   * must print nothing rather than a fabricated zero.
-   */
-  shippingCost?: number;
-  total: number;
-  paymentMethod: string;
-  shippingAddress: {
-    fullName: string;
-    phoneNumber: string;
-    addressLine1: string;
-    addressLine2?: string | undefined;
-    city: string;
-    postalCode: string;
-    country: string;
-  };
-}
 
 /**
  * Format address for email display
@@ -1318,338 +958,12 @@ export const sendOrderReceiptEmail = async (
   email: string,
   orderData: OrderReceiptData,
 ): Promise<void> => {
-  // Guest orders go to track-order page, authenticated orders go to their order history
-  const orderUrl = orderData.userId
-    ? `${FRONTEND_URL}/user` // Authenticated users can view in their profile
-    : `${FRONTEND_URL}/track-order`; // Guest users use tracking page
-
-  // Generate items HTML
-  const itemsHtml = orderData.items
-    .map((item) => {
-      const variantInfo = item.variantName
-        ? `<div style="margin-top: 4px; font-size: 13px; color: #666; font-weight: 500;">
-              ${item.variantName}
-            </div>`
-        : "";
-
-      const variantChips =
-        item.variantAttributes && Object.keys(item.variantAttributes).length > 0
-          ? `<div style="margin-top: 6px;">
-              ${Object.entries(item.variantAttributes)
-                .map(
-                  ([key, value]) =>
-                    `<span style="display: inline-block; font-size: 11px; color: #555; background-color: #f3f4f6; padding: 2px 8px; border-radius: 4px; margin-right: 4px; margin-top: 2px;">${key}: ${value}</span>`,
-                )
-                .join("")}
-            </div>`
-          : "";
-
-      return `
-    <tr>
-      <td style="padding: 12px; border-bottom: 1px solid #eee;">
-        <strong>${item.name}</strong>
-        ${variantInfo}
-        <span style="font-size: 12px; color: #666;">SKU: ${item.sku}</span>
-        ${variantChips}
-        ${giftWrapLineHtml(item.giftWrap)}
-      </td>
-      <td style="padding: 12px; border-bottom: 1px solid #eee; text-align: center;">
-        ${item.quantity}
-      </td>
-      <td style="padding: 12px; border-bottom: 1px solid #eee; text-align: right;">
-        ${formatCurrency(item.unitPrice)}
-      </td>
-      <td style="padding: 12px; border-bottom: 1px solid #eee; text-align: right;">
-        <strong>${formatCurrency(item.totalPrice)}</strong>
-      </td>
-    </tr>
-  `;
-    })
-    .join("");
-
-  const html = `
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-      <meta charset="UTF-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Order Confirmation</title>
-      <style>
-        body {
-          font-family: Arial, sans-serif;
-          line-height: 1.6;
-          color: #333;
-          max-width: 650px;
-          margin: 0 auto;
-          padding: 20px;
-        }
-        .preview-text {
-          display: none;
-          max-height: 0px;
-          overflow: hidden;
-          opacity: 0;
-        }
-        .container {
-          background-color: #f9f9f9;
-          border-radius: 8px;
-          padding: 30px;
-          border: 1px solid #ddd;
-        }
-        .header {
-          text-align: center;
-          margin-bottom: 30px;
-          padding-bottom: 20px;
-          border-bottom: 2px solid #1a365d;
-        }
-        .logo {
-          font-size: 28px;
-          font-weight: bold;
-          color: #1a365d;
-          margin-bottom: 10px;
-        }
-        .order-number {
-          font-size: 20px;
-          color: #1a365d;
-          font-weight: bold;
-          margin: 10px 0;
-        }
-        .content {
-          background-color: white;
-          padding: 25px;
-          border-radius: 6px;
-          margin-bottom: 20px;
-        }
-        .info-section {
-          margin: 20px 0;
-        }
-        .info-label {
-          font-weight: bold;
-          color: #1a365d;
-          margin-bottom: 8px;
-        }
-        table {
-          width: 100%;
-          border-collapse: collapse;
-          margin: 20px 0;
-        }
-        th {
-          background-color: #f8f9fa;
-          padding: 12px;
-          text-align: left;
-          font-weight: bold;
-          color: #1a365d;
-          border-bottom: 2px solid #1a365d;
-        }
-        .totals-table {
-          width: 100%;
-          max-width: 300px;
-          margin-left: auto;
-          margin-top: 20px;
-        }
-        .totals-table td {
-          padding: 8px 12px;
-          border-bottom: 1px solid #eee;
-        }
-        .total-row {
-          font-size: 18px;
-          font-weight: bold;
-          color: #1a365d;
-          border-top: 2px solid #1a365d !important;
-        }
-        .button {
-          display: inline-block;
-          padding: 14px 30px;
-          background-color: #1a365d;
-          color: white !important;
-          text-decoration: none;
-          border-radius: 6px;
-          font-weight: bold;
-          text-align: center;
-          margin: 20px 0;
-        }
-        .button:hover {
-          background-color: #2d3748;
-        }
-        .footer {
-          text-align: center;
-          font-size: 12px;
-          color: #666;
-          margin-top: 20px;
-          padding-top: 20px;
-          border-top: 1px solid #ddd;
-        }
-        .success-badge {
-          display: inline-block;
-          background-color: #d4edda;
-          color: #155724;
-          padding: 8px 16px;
-          border-radius: 4px;
-          font-weight: bold;
-          margin: 10px 0;
-        }
-        .info-box {
-          background-color: #e7f3ff;
-          border-left: 4px solid #1a365d;
-          padding: 15px;
-          margin: 20px 0;
-          border-radius: 4px;
-        }
-      </style>
-    </head>
-    <body>
-      <!-- Preview text -->
-      <div class="preview-text">
-        Your order ${humanOrderNumber(orderData)} has been confirmed. Total: ${formatCurrency(orderData.total)}. Thank you for shopping with us!
-      </div>
-      <div class="container">
-        <div class="header">
-          <div class="logo">📚 Iqbal Book Depot</div>
-          <div class="success-badge">✓ Order Confirmed</div>
-          <div class="order-number">Order ${humanOrderNumber(orderData)}</div>
-          <p style="color: #666; margin: 5px 0;">Placed on ${orderData.orderDate}</p>
-        </div>
-
-        <div class="content">
-          <h2 style="color: #1a365d; margin-top: 0;">Thank you for your order, ${orderData.customerName}!</h2>
-          <p>We've received your order and will begin processing it shortly. You'll receive another email when your order ships.</p>
-
-          <div class="info-box">
-            <strong>📧 Order confirmation sent to:</strong> ${orderData.customerEmail}<br>
-            <strong>💳 Payment method:</strong> ${orderData.paymentMethod}
-          </div>
-
-          <!-- Order Items -->
-          <div class="info-section">
-            <div class="info-label">Order Items</div>
-            <table>
-              <thead>
-                <tr>
-                  <th>Item</th>
-                  <th style="text-align: center;">Quantity</th>
-                  <th style="text-align: right;">Unit Price</th>
-                  <th style="text-align: right;">Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${itemsHtml}
-              </tbody>
-            </table>
-          </div>
-
-          <!-- Order Totals -->
-          <table class="totals-table">
-            <tr>
-              <td>Subtotal:</td>
-              <td style="text-align: right;">${formatCurrency(orderData.subtotal)}</td>
-            </tr>
-            <tr>
-              <td>Shipping:</td>
-              <td style="text-align: right;">${
-                // Same defect as the customer receipt: hard-coded "FREE" against a total
-                // that includes delivery. The admin is the one who has to see the real
-                // figure, so this cannot stay a literal.
-                orderData.shippingCost === undefined
-                  ? ""
-                  : orderData.shippingCost > 0
-                    ? formatCurrency(orderData.shippingCost)
-                    : "FREE"
-              }</td>
-            </tr>
-            ${giftWrapTotalRowHtml(orderData.giftWrapTotal, "plain")}
-            <tr class="total-row">
-              <td>Total:</td>
-              <td style="text-align: right;">${formatCurrency(orderData.total)}</td>
-            </tr>
-          </table>
-
-          <!-- Shipping Address -->
-          <div class="info-section">
-            <div class="info-label">📍 Shipping Address</div>
-            <div style="padding: 12px; background-color: #f8f9fa; border-radius: 4px; margin-top: 8px;">
-              ${formatAddress(orderData.shippingAddress)}
-            </div>
-          </div>
-
-          <div style="text-align: center; margin-top: 30px;">
-            <a href="${orderUrl}" class="button">View Order Details</a>
-          </div>
-
-          <div style="margin-top: 30px; padding: 15px; background-color: #fff3cd; border-radius: 4px; border-left: 4px solid #ffc107;">
-            <strong>Need Help?</strong><br>
-            If you have any questions about your order, please contact our customer support team. We're here to help!
-          </div>
-        </div>
-
-        <div class="footer">
-          <p>© ${new Date().getFullYear()} Iqbal Book Depot. All rights reserved.</p>
-          <p>This is an automated email. Please do not reply to this message.</p>
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
-
-  await sendEmail(
-    email,
-    `Order Confirmation ${humanOrderNumber(orderData)} - Iqbal Book Depot`,
-    html,
-    "ORDER_CONFIRMATION",
-    orderData.userId,
-  );
+  await sendRendered(email, orderReceiptEmail(orderData), "ORDER_CONFIRMATION", orderData.userId);
 };
 
 // ═══════════════════════════════════════════════════════════════
 // Bank Transfer Payment Emails (Spec 023)
 // ═══════════════════════════════════════════════════════════════
-
-/** Minimal order/payment shape the bank transfer emails need */
-interface BankTransferEmailOrder {
-  id: string;
-  orderNumber: string;
-  displayNumber?: string | null;
-  total: Prisma.Decimal;
-  userId?: string | null;
-  user?: { email: string; fullName: string } | null;
-  guestEmail?: string | null;
-  items?: Array<{
-    productName: string;
-    variantName?: string | null;
-    quantity: number;
-    unitPrice: number;
-    totalPrice: number;
-    giftWrap?: GiftWrapLine | null;
-  }>;
-  /** Sum of gift-wrap fees, included in `total` (spec 047) */
-  giftWrapTotal?: number | Prisma.Decimal;
-}
-
-/** Shared responsive table markup for order items (works down to 320px) */
-const itemsTableHtml = (items: NonNullable<BankTransferEmailOrder["items"]>): string => `
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse; margin: 15px 0; font-size: 14px;">
-    <thead>
-      <tr style="text-align: left; color: #666; font-size: 12px;">
-        <th style="padding: 6px 4px; border-bottom: 2px solid #1a3a5c;">Item</th>
-        <th style="padding: 6px 4px; border-bottom: 2px solid #1a3a5c; text-align: center;">Qty</th>
-        <th style="padding: 6px 4px; border-bottom: 2px solid #1a3a5c; text-align: right;">Price</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${items
-        .map(
-          (item) => `
-        <tr>
-          <td style="padding: 10px 4px; border-bottom: 1px solid #eee;">
-            <strong>${escapeHtml(item.productName)}</strong>
-            ${item.variantName ? `<div style="font-size: 12px; color: #666;">${escapeHtml(item.variantName)}</div>` : ""}
-            ${giftWrapLineHtml(item.giftWrap)}
-          </td>
-          <td style="padding: 10px 4px; border-bottom: 1px solid #eee; text-align: center;">${item.quantity}</td>
-          <td style="padding: 10px 4px; border-bottom: 1px solid #eee; text-align: right; white-space: nowrap;">Rs. ${item.totalPrice.toLocaleString("en-PK")}</td>
-        </tr>`,
-        )
-        .join("")}
-    </tbody>
-  </table>`;
 
 /** Shared responsive button — full width on small screens, inline on desktop */
 const buttonHtml = (url: string, label: string, bg = "#1a3a5c"): string => `
@@ -1658,68 +972,10 @@ const buttonHtml = (url: string, label: string, bg = "#1a3a5c"): string => `
   </div>`;
 
 /** Shared responsive footer */
-const footerHtml = (unsubscribe = false): string => `
+const footerHtml = (): string => `
   <div style="margin-top: 30px; padding-top: 15px; border-top: 1px solid #eee; color: #999; font-size: 12px;">
-    © ${new Date().getFullYear()} Iqbal Book Depot. ${unsubscribe ? 'If you no longer wish to receive these emails, <a href="' + FRONTEND_URL + '" style="color: #999;">unsubscribe</a>.' : "This is an automated email — please do not reply."}
+    © ${new Date().getFullYear()} Iqbal Book Depot. This is an automated email — please do not reply.
   </div>`;
-
-/**
- * Spec 055 §6 — courier details shared by the shipped and delivered emails.
- * Every value is escaped, and only a validated https:// address is ever put in an href.
- */
-export const buildCourierTrackingHtml = (shipment: {
-  courierName: string;
-  trackingNumber: string;
-  trackingUrl?: string | null | undefined;
-}): string => {
-  const name = escapeHtml(shipment.courierName);
-  const number = escapeHtml(shipment.trackingNumber);
-  const url = shipment.trackingUrl;
-  const safeUrl = url && /^https:\/\/\S+$/i.test(url) ? escapeHtml(url) : null;
-
-  return `
-    <div style="margin: 16px 0; padding: 12px 14px; background-color: #f0fdf4; border-radius: 6px; font-size: 14px;">
-      <p style="margin: 0 0 4px;"><strong>Courier:</strong> ${name}</p>
-      <p style="margin: 0;"><strong>Tracking number:</strong> ${number}</p>
-      ${safeUrl ? `<p style="margin: 8px 0 0;"><a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="color: #15803d;">Track parcel</a></p>` : ""}
-    </div>`;
-};
-
-const ACCOUNT_LABELS: Record<string, string> = {
-  bank: "Bank Transfer",
-  easypaisa: "Easypaisa",
-  jazzcash: "JazzCash",
-  nayapay: "Nayapay",
-};
-
-/**
- * 1. Order Pending Verification — sent immediately after a bank transfer order is placed
- */
-/**
- * Receipt-independent copy for manual orders (spec 054 §4.5). A manual bank transfer is entered by
- * the shop, so the customer never uploaded a receipt — telling them "we received your receipt" would
- * be false. The web path keeps the receipt wording.
- */
-export const pendingVerificationMessage = (
-  accountLabel: string,
-  receiptExpected: boolean,
-): string =>
-  receiptExpected
-    ? `We've received your ${accountLabel} payment receipt. Our team will verify your payment within 24 hours.`
-    : `We've recorded your ${accountLabel} payment details for this order. Our team will confirm your payment within 24 hours.`;
-
-export const pendingVerificationNextSteps = (receiptExpected: boolean): string[] =>
-  receiptExpected
-    ? [
-        "Our team verifies your payment receipt",
-        "You'll receive an order confirmation email once verified",
-        "Track your order status anytime using the link below",
-      ]
-    : [
-        "Our team confirms your payment",
-        "You'll receive an order confirmation email once confirmed",
-        "Track your order status anytime using the link below",
-      ];
 
 export const sendOrderPendingVerificationEmail = async (
   order: BankTransferEmailOrder,
@@ -1732,62 +988,9 @@ export const sendOrderPendingVerificationEmail = async (
     receiptExpected?: boolean;
   },
 ): Promise<void> => {
-  const receiptExpected = ctx.receiptExpected ?? true;
-  const accountLabel = ACCOUNT_LABELS[ctx.accountUsed ?? ""] ?? "Bank Transfer";
-  // Registered users track in their profile; guests use the public tracking page
-  const trackUrl = order.userId
-    ? `${FRONTEND_URL}/user/orders`
-    : `${FRONTEND_URL}/track-order?orderNumber=${encodeURIComponent(humanOrderNumber(order))}`;
-
-  const itemsHtml = order.items?.length
-    ? itemsTableHtml(order.items)
-    : `<p style="color: #666;">(Order items unavailable)</p>`;
-
-  const html = `
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-      <meta charset="UTF-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Order Received - Payment Verification Pending</title>
-    </head>
-    <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
-      <center>
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto;">
-          <tr>
-            <td style="padding: 16px;" align="center">
-              <h1 style="color: #1a3a5c; font-size: 22px; margin: 0;">Iqbal Book Depot</h1>
-            </td>
-          </tr>
-          <tr>
-            <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
-              <h2 style="margin-top: 0; font-size: 19px;">Order Received — Payment Verification Pending</h2>
-              <p>Hi ${ctx.customerName},</p>
-              <p>Thank you for your order <strong>${humanOrderNumber(order)}</strong>! Here's what you ordered:</p>
-              ${itemsHtml}
-              <p style="text-align: right; font-size: 16px;"><strong>Order Total: Rs. ${Number(order.total).toLocaleString("en-PK")}</strong></p>
-              <p>${pendingVerificationMessage(accountLabel, receiptExpected)}</p>
-              <p><strong>What happens next?</strong></p>
-              <ul>
-                ${pendingVerificationNextSteps(receiptExpected)
-                  .map((step) => `<li>${step}</li>`)
-                  .join("\n                ")}
-              </ul>
-              ${buttonHtml(trackUrl, "View Order Status")}
-              <p style="color: #666; font-size: 13px;">Need help? Contact us at ${ADMIN_EMAIL}</p>
-              ${footerHtml()}
-            </td>
-          </tr>
-        </table>
-      </center>
-    </body>
-    </html>
-  `;
-
-  await sendEmail(
+  await sendRendered(
     ctx.customerEmail,
-    `Order ${humanOrderNumber(order)} Received — Payment Verification Pending`,
-    html,
+    pendingVerificationEmail(order, ctx),
     "PAYMENT_PENDING_VERIFICATION",
     order.userId ?? undefined,
   );
@@ -1884,93 +1087,9 @@ export const sendPaymentApprovedEmail = async (
   },
   ctx: { customerEmail: string; customerName: string },
 ): Promise<void> => {
-  const trackUrl = order.userId
-    ? `${FRONTEND_URL}/user/orders`
-    : `${FRONTEND_URL}/track-order?orderNumber=${encodeURIComponent(humanOrderNumber(order))}`;
-
-  const itemsHtml = order.items?.length ? itemsTableHtml(order.items) : "";
-
-  // Shipping address (JSON string from Prisma or already parsed)
-  let addressHtml = "";
-  if (order.shippingAddress) {
-    const addr =
-      typeof order.shippingAddress === "string"
-        ? (JSON.parse(order.shippingAddress) as {
-            fullName?: string;
-            addressLine1?: string;
-            addressLine2?: string | null;
-            city?: string;
-            postalCode?: string;
-          })
-        : order.shippingAddress;
-    const lines = [
-      addr.fullName,
-      addr.addressLine1,
-      addr.addressLine2,
-      `${addr.city ?? ""} ${addr.postalCode ?? ""}`.trim(),
-    ]
-      .filter(Boolean)
-      .join("<br>");
-    if (lines) {
-      addressHtml = `
-        <h3 style="font-size: 15px; margin-bottom: 6px;">Delivery Address</h3>
-        <p style="margin-top: 0; color: #555; font-size: 14px;">${lines}</p>`;
-    }
-  }
-
-  const totalsHtml = `
-    <table role="presentation" width="100%" style="margin-top: 10px; font-size: 14px; border-collapse: collapse;">
-      ${order.subtotal !== undefined ? `<tr><td style="padding: 4px 0; color: #555;">Subtotal</td><td style="padding: 4px 0; text-align: right;">Rs. ${order.subtotal.toLocaleString("en-PK")}</td></tr>` : ""}
-      ${order.shippingCost !== undefined ? `<tr><td style="padding: 4px 0; color: #555;">Shipping</td><td style="padding: 4px 0; text-align: right;">${order.shippingCost > 0 ? `Rs. ${order.shippingCost.toLocaleString("en-PK")}` : "Free"}</td></tr>` : ""}
-      ${Number(order.giftWrapTotal) > 0 ? `<tr><td style="padding: 4px 0; color: #555;">Gift wrap</td><td style="padding: 4px 0; text-align: right;">Rs. ${Number(order.giftWrapTotal).toLocaleString("en-PK")}</td></tr>` : ""}
-      <tr><td style="padding: 6px 0;"><strong>Total Paid</strong></td><td style="padding: 6px 0; text-align: right;"><strong>Rs. ${Number(order.total).toLocaleString("en-PK")}</strong></td></tr>
-    </table>`;
-
-  const html = `
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-      <meta charset="UTF-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Payment Verified - Order Confirmed</title>
-    </head>
-    <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
-      <center>
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto;">
-          <tr>
-            <td style="padding: 16px;" align="center">
-              <h1 style="color: #1a3a5c; font-size: 22px; margin: 0;">Iqbal Book Depot</h1>
-            </td>
-          </tr>
-          <tr>
-            <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
-              <h2 style="margin-top: 0; font-size: 19px; color: #15803d;">Payment Verified — Order Confirmed! ✓</h2>
-              <p>Hi ${ctx.customerName},</p>
-              <p>Great news! Your payment for order <strong>${humanOrderNumber(order)}</strong> has been verified and your order is now confirmed.</p>
-              ${itemsHtml}
-              ${totalsHtml}
-              ${addressHtml}
-              <p><strong>What's next?</strong></p>
-              <ul>
-                <li>We're processing your order</li>
-                <li>You'll receive a shipping notification with tracking details</li>
-                <li>Track your order anytime using the link below</li>
-              </ul>
-              ${buttonHtml(trackUrl, "Track Your Order", "#15803d")}
-              <p>Thank you for shopping with Iqbal Book Depot!</p>
-              ${footerHtml()}
-            </td>
-          </tr>
-        </table>
-      </center>
-    </body>
-    </html>
-  `;
-
-  await sendEmail(
+  await sendRendered(
     ctx.customerEmail,
-    `Order Confirmed — ${humanOrderNumber(order)} (Payment Verified)`,
-    html,
+    paymentApprovedEmail(order, ctx),
     "PAYMENT_APPROVED",
     order.userId ?? undefined,
   );
@@ -1986,66 +1105,9 @@ export const sendPaymentRejectedEmail = async (
   payment: { rejectedReason: string | null } | null,
   ctx: { customerEmail: string; customerName: string; allowReceiptUpload?: boolean },
 ): Promise<void> => {
-  const allowReceiptUpload = ctx.allowReceiptUpload ?? true;
-  const reason =
-    payment?.rejectedReason ||
-    (allowReceiptUpload
-      ? "The receipt could not be verified."
-      : "The payment could not be confirmed.");
-  const reuploadUrl = order.userId
-    ? `${FRONTEND_URL}/user/orders`
-    : `${FRONTEND_URL}/track-order?orderNumber=${encodeURIComponent(humanOrderNumber(order))}`;
-
-  const heading = allowReceiptUpload
-    ? "Payment Verification Issue"
-    : "Payment Could Not Be Confirmed";
-  const intro = allowReceiptUpload
-    ? `We were unable to verify the payment for your order`
-    : `There was a problem confirming the payment for your order`;
-  const nextSteps = allowReceiptUpload
-    ? `<li>Review the rejection reason above</li>
-                <li>Upload a new, clearer receipt from your order status page</li>
-                <li>Or contact our support team for assistance</li>`
-    : `<li>Review the reason above</li>
-                <li>Contact our support team so we can check the payment with you</li>`;
-  const buttonLabel = allowReceiptUpload ? "View Order & Upload New Receipt" : "View Order Status";
-
-  const html = `
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-      <meta charset="UTF-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>${heading} - Order ${humanOrderNumber(order)}</title>
-    </head>
-    <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
-      <center>
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto;">
-          <tr>
-            <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
-              <h2 style="color: #b91c1c; margin-top: 0; font-size: 19px;">${heading} — Order ${humanOrderNumber(order)}</h2>
-              <p>Hi ${ctx.customerName},</p>
-              <p>${intro} <strong>${humanOrderNumber(order)}</strong>.</p>
-              <p><strong>Reason:</strong> ${reason}</p>
-              <p><strong>Next steps:</strong></p>
-              <ul>
-                ${nextSteps}
-              </ul>
-              ${buttonHtml(reuploadUrl, buttonLabel, "#b91c1c")}
-              <p style="color: #666; font-size: 13px;">Need help? Email us at ${ADMIN_EMAIL} or reply to this email.</p>
-              ${footerHtml()}
-            </td>
-          </tr>
-        </table>
-      </center>
-    </body>
-    </html>
-  `;
-
-  await sendEmail(
+  await sendRendered(
     ctx.customerEmail,
-    `Action Required — Payment for Order ${humanOrderNumber(order)} Could Not Be Confirmed`,
-    html,
+    paymentRejectedEmail(order, payment?.rejectedReason, ctx),
     "PAYMENT_REJECTED",
     order.userId ?? undefined,
   );
@@ -2074,152 +1136,12 @@ export const sendOrderDeliveredEmail = async (
   },
   ctx: { customerEmail: string; customerName: string },
 ): Promise<void> => {
-  const trackUrl = order.userId
-    ? `${FRONTEND_URL}/user/orders`
-    : `${FRONTEND_URL}/track-order?orderNumber=${encodeURIComponent(humanOrderNumber(order))}`;
-
-  const itemsHtml = order.items?.length ? itemsTableHtml(order.items) : "";
-
-  // Shipping address (JSON string from Prisma or already parsed)
-  let addressHtml = "";
-  if (order.shippingAddress) {
-    const addr =
-      typeof order.shippingAddress === "string"
-        ? (JSON.parse(order.shippingAddress) as {
-            fullName?: string;
-            addressLine1?: string;
-            addressLine2?: string | null;
-            city?: string;
-            postalCode?: string;
-          })
-        : order.shippingAddress;
-    const lines = [
-      addr.fullName,
-      addr.addressLine1,
-      addr.addressLine2,
-      `${addr.city ?? ""} ${addr.postalCode ?? ""}`.trim(),
-    ]
-      .filter((line): line is string => Boolean(line))
-      .map(escapeHtml)
-      .join("<br>");
-    if (lines) {
-      addressHtml = `
-        <h3 style="font-size: 15px; margin-bottom: 6px;">Delivery Address</h3>
-        <p style="margin-top: 0; color: #555; font-size: 14px;">${lines}</p>`;
-    }
-  }
-
-  // Spec 055 §6 — show the courier and link alongside the tracking number.
-  const trackingHtml =
-    order.trackingNumber || order.courierName
-      ? buildCourierTrackingHtml({
-          courierName: order.courierName ?? "Courier",
-          trackingNumber: order.trackingNumber ?? "—",
-          trackingUrl: order.trackingUrl,
-        })
-      : "";
-
-  const html = `
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-      <meta charset="UTF-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Order Delivered</title>
-    </head>
-    <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
-      <center>
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto;">
-          <tr>
-            <td style="padding: 16px;" align="center">
-              <h1 style="color: #1a3a5c; font-size: 22px; margin: 0;">Iqbal Book Depot</h1>
-            </td>
-          </tr>
-          <tr>
-            <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
-              <h2 style="margin-top: 0; font-size: 19px; color: #15803d;">Order Delivered! ✓</h2>
-              <p>Hi ${escapeHtml(ctx.customerName)},</p>
-              <p>Your order <strong>${escapeHtml(humanOrderNumber(order))}</strong> has been <strong>delivered</strong>. We hope you enjoy your purchase!</p>
-              ${itemsHtml}
-              ${trackingHtml}
-              ${addressHtml}
-              <p>If anything is wrong with your order — a missing or damaged item — just reply to this email or reach out through the link below and we'll make it right.</p>
-              ${buttonHtml(escapeHtml(trackUrl), "View Order", "#15803d")}
-              <p>Thank you for shopping with Iqbal Book Depot!</p>
-              ${footerHtml()}
-            </td>
-          </tr>
-        </table>
-      </center>
-    </body>
-    </html>
-  `;
-
-  await sendEmail(
+  await sendRendered(
     ctx.customerEmail,
-    `Order Delivered — ${humanOrderNumber(order)}`,
-    html,
+    orderDeliveredEmail(order, ctx),
     "ORDER_DELIVERED",
     order.userId ?? undefined,
   );
-};
-
-/**
- * Spec 055 §6 — shipped notification, sent once by `order.service.ts` when an order with a tracking
- * number first becomes SHIPPED (or the number is first added while shipped). Every dynamic value is
- * escaped; a failed send is swallowed by `sendEmail` so it can never fail the status update.
- */
-export interface ShipmentEmailDetails {
-  courierName: string;
-  trackingNumber: string;
-  trackingUrl?: string | null | undefined;
-}
-
-export const buildShippedEmailHtml = (
-  order: BankTransferEmailOrder,
-  shipment: ShipmentEmailDetails,
-  ctx: { customerEmail: string; customerName: string },
-): string => {
-  const humanNumber = escapeHtml(humanOrderNumber(order));
-  const trackUrl = order.userId
-    ? `${FRONTEND_URL}/user/orders`
-    : `${FRONTEND_URL}/track-order?orderNumber=${encodeURIComponent(humanOrderNumber(order))}`;
-
-  const html = `
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-      <meta charset="UTF-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Order Shipped</title>
-    </head>
-    <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
-      <center>
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto;">
-          <tr>
-            <td style="padding: 16px;" align="center">
-              <h1 style="color: #1a3a5c; font-size: 22px; margin: 0;">Iqbal Book Depot</h1>
-            </td>
-          </tr>
-          <tr>
-            <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
-              <h2 style="margin-top: 0; font-size: 19px; color: #15803d;">Your Order Has Shipped! ✓</h2>
-              <p>Hi ${escapeHtml(ctx.customerName)},</p>
-              <p>Good news — your order <strong>${humanNumber}</strong> is on its way.</p>
-              ${buildCourierTrackingHtml(shipment)}
-              <p>You can follow your order from the link below. If anything looks wrong, just reply to this email and we'll check it for you.</p>
-              ${buttonHtml(escapeHtml(trackUrl), "Track Your Order", "#15803d")}
-              <p>Thank you for shopping with Iqbal Book Depot!</p>
-              ${footerHtml()}
-            </td>
-          </tr>
-        </table>
-      </center>
-    </body>
-    </html>
-  `;
-
-  return html;
 };
 
 export const sendOrderShippedEmail = async (
@@ -2227,12 +1149,9 @@ export const sendOrderShippedEmail = async (
   shipment: ShipmentEmailDetails,
   ctx: { customerEmail: string; customerName: string },
 ): Promise<void> => {
-  const html = buildShippedEmailHtml(order, shipment, ctx);
-
-  await sendEmail(
+  await sendRendered(
     ctx.customerEmail,
-    `Order Shipped — ${humanOrderNumber(order)}`,
-    html,
+    orderShippedEmail(order, shipment, ctx),
     "ORDER_SHIPPED",
     order.userId ?? undefined,
   );
@@ -2250,145 +1169,23 @@ export const sendReviewInviteEmail = async (args: {
   token: string;
   expiresAt: Date;
 }): Promise<void> => {
-  const link = `${FRONTEND_URL}/review/${encodeURIComponent(args.token)}`;
-  const expires = escapeHtml(
-    args.expiresAt.toLocaleDateString("en-GB", {
-      timeZone: "Asia/Karachi",
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-    }),
-  );
-  const productLines = args.products
-    .slice(0, 10)
-    .map((name) => `<li>${escapeHtml(name)}</li>`)
-    .join("");
-
-  const html = `
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-      <meta charset="UTF-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Tell us about your order</title>
-    </head>
-    <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
-      <center>
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto;">
-          <tr>
-            <td style="padding: 16px;" align="center">
-              <h1 style="color: #1a3a5c; font-size: 22px; margin: 0;">Iqbal Book Depot</h1>
-            </td>
-          </tr>
-          <tr>
-            <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
-              <h2 style="margin-top: 0; font-size: 19px; color: #1a3a5c;">How was your order?</h2>
-              <p>Hi ${escapeHtml(args.firstName)},</p>
-              <p>Thanks for shopping with us. If you have a moment, tell us what you thought of:</p>
-              <ul>${productLines}</ul>
-              <p>This private link is just for your order and stops working on <strong>${expires}</strong>.</p>
-              ${buttonHtml(escapeHtml(link), "Write a review", "#1a3a5c")}
-              <p>If you have already written a review, no action is needed.</p>
-              ${footerHtml()}
-            </td>
-          </tr>
-        </table>
-      </center>
-    </body>
-    </html>
-  `;
-
-  await sendEmail(args.to, "Tell us about your order", html, "REVIEW_INVITE");
+  await sendRendered(args.to, reviewInviteEmail(args), "REVIEW_INVITE");
 };
 
 /**
- * 5. Abandoned cart recovery — sent 6h after a draft order is left behind.
- * Marketing-type email: includes unsubscribe headers.
+ * 5. Abandoned cart recovery — sent a few hours after a saved checkout is left behind, or when the shopper asks
+ * for the link.
  */
 export const sendAbandonedCartEmail = async (
   to: string,
-  ctx: {
-    customerName: string;
-    resumeToken: string;
-    items: Array<{ name: string; quantity: number; price: number }>;
-    total: number;
-  },
+  data: SavedCartEmailData,
 ): Promise<void> => {
-  const resumeUrl = `${FRONTEND_URL}/checkout?resume=${encodeURIComponent(ctx.resumeToken)}`;
-
-  const itemsHtml = itemsTableHtml(
-    ctx.items.map((item) => ({
-      productName: item.name,
-      variantName: null,
-      quantity: item.quantity,
-      unitPrice: item.price,
-      totalPrice: item.price * item.quantity,
-    })),
-  );
-
-  const html = `
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-      <meta charset="UTF-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Complete Your Order</title>
-    </head>
-    <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
-      <center>
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto;">
-          <tr>
-            <td style="padding: 16px;" align="center">
-              <h1 style="color: #1a3a5c; font-size: 22px; margin: 0;">Iqbal Book Depot</h1>
-            </td>
-          </tr>
-          <tr>
-            <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
-              <h2 style="margin-top: 0; font-size: 19px;">Complete Your Order — Items Still in Your Cart!</h2>
-              <p>Hi ${ctx.customerName},</p>
-              <p>You're almost there! We noticed you left some items in your cart:</p>
-              ${itemsHtml}
-              <p style="text-align: right; font-size: 16px;"><strong>Cart Total: Rs. ${ctx.total.toLocaleString("en-PK")}</strong></p>
-              <p>Don't miss out! Your items are waiting for you.</p>
-              ${buttonHtml(resumeUrl, "Complete Your Order Now")}
-              <p style="color: #666; font-size: 13px;">This link takes you back to checkout with all your details saved. It expires in 72 hours.</p>
-              <p style="color: #999; font-size: 12px;">Questions? Reply to this email anytime.</p>
-              ${footerHtml(true)}
-            </td>
-          </tr>
-        </table>
-      </center>
-    </body>
-    </html>
-  `;
-
-  await sendEmail(to, "Complete Your Order — Items Still in Your Cart!", html, "ABANDONED_CART");
+  await sendRendered(to, abandonedCartEmail(data), "ABANDONED_CART");
 };
 
 // ═══════════════════════════════════════════════════════════════
 // Spec 041 §10 — XPay customer + ops notifications
 // ═══════════════════════════════════════════════════════════════
-
-/**
- * The order fields the XPay customer notifications need — deliberately **narrower
- * than `BankTransferEmailOrder`**: these emails carry no items and no totals, so
- * they cannot be broken by a change to that richer shape.
- */
-export interface XPayNotifyOrder {
-  orderNumber: string;
-  displayNumber?: string | null;
-  userId?: string | null;
-}
-
-/**
- * Where a customer can act on an order: the account area for a registered
- * customer, the public tracking page for a guest. A guest has no session, so
- * `/user/orders` would only bounce them to a login they cannot complete.
- */
-const orderStatusUrl = (order: { orderNumber: string; userId?: string | null }): string =>
-  order.userId
-    ? `${FRONTEND_URL}/user/orders`
-    : `${FRONTEND_URL}/track-order?orderNumber=${encodeURIComponent(humanOrderNumber(order))}`;
 
 /**
  * Spec 041 §10 — "Payment failed — try again or choose another method".
@@ -2408,46 +1205,9 @@ export const sendXPayPaymentFailedEmail = async (
   order: XPayNotifyOrder,
   ctx: { customerEmail: string; customerName: string },
 ): Promise<void> => {
-  const retryUrl = orderStatusUrl(order);
-
-  const html = `
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-      <meta charset="UTF-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Payment could not be completed - Order ${humanOrderNumber(order)}</title>
-    </head>
-    <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
-      <center>
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto;">
-          <tr>
-            <td style="padding: 16px;" align="center">
-              <h1 style="color: #1a3a5c; font-size: 22px; margin: 0;">Iqbal Book Depot</h1>
-            </td>
-          </tr>
-          <tr>
-            <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
-              <h2 style="margin-top: 0; font-size: 19px; color: #b91c1c;">Your payment didn't go through</h2>
-              <p>Hi ${ctx.customerName},</p>
-              <p>We couldn't complete the online payment for order <strong>${humanOrderNumber(order)}</strong>, so it has not been confirmed.</p>
-              <p><strong>Your order is still saved.</strong> You can try again with the same card, or choose another method — cash on delivery and bank transfer are both available.</p>
-              ${buttonHtml(retryUrl, "Try Payment Again", "#1a3a5c")}
-              <p style="color: #666; font-size: 13px;">If your bank shows a pending charge, it is normally released on its own within a few days; nothing further is needed from you.</p>
-              <p>Need help? Email us at ${ADMIN_EMAIL} or reply to this email.</p>
-              ${footerHtml()}
-            </td>
-          </tr>
-        </table>
-      </center>
-    </body>
-    </html>
-  `;
-
-  await sendEmail(
+  await sendRendered(
     ctx.customerEmail,
-    `Payment could not be completed — Order ${humanOrderNumber(order)}`,
-    html,
+    cardPaymentFailedEmail(order, ctx),
     "PAYMENT_FAILED",
     order.userId ?? undefined,
   );
@@ -2468,46 +1228,9 @@ export const sendXPayPaymentExpiredEmail = async (
   order: XPayNotifyOrder,
   ctx: { customerEmail: string; customerName: string },
 ): Promise<void> => {
-  const shopUrl = `${FRONTEND_URL}/products`;
-
-  const html = `
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-      <meta charset="UTF-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Order ${humanOrderNumber(order)} was cancelled - payment not completed</title>
-    </head>
-    <body style="margin: 0; padding: 0; background-color: #f4f5f7; font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #333;">
-      <center>
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; width: 100%; margin: 0 auto;">
-          <tr>
-            <td style="padding: 16px;" align="center">
-              <h1 style="color: #1a3a5c; font-size: 22px; margin: 0;">Iqbal Book Depot</h1>
-            </td>
-          </tr>
-          <tr>
-            <td style="background-color: #ffffff; border-radius: 8px; padding: 24px 20px;">
-              <h2 style="margin-top: 0; font-size: 19px;">Your order wasn't completed</h2>
-              <p>Hi ${ctx.customerName},</p>
-              <p>The online payment for order <strong>${humanOrderNumber(order)}</strong> was never completed, so we have cancelled it and returned the items to stock.</p>
-              <p>Nothing was charged for this order. If you still want these items, you can order them again in a couple of minutes:</p>
-              ${buttonHtml(shopUrl, "Browse the Store", "#1a3a5c")}
-              <p style="color: #666; font-size: 13px;">Stock moves quickly, so an item may sell out before you return — we're sorry for the inconvenience.</p>
-              <p>Need help? Email us at ${ADMIN_EMAIL} or reply to this email.</p>
-              ${footerHtml()}
-            </td>
-          </tr>
-        </table>
-      </center>
-    </body>
-    </html>
-  `;
-
-  await sendEmail(
+  await sendRendered(
     ctx.customerEmail,
-    `Your order ${humanOrderNumber(order)} was cancelled — payment not completed`,
-    html,
+    cardPaymentExpiredEmail(order, ctx),
     "PAYMENT_EXPIRED",
     order.userId ?? undefined,
   );

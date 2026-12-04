@@ -1,92 +1,159 @@
-/** Made-up emails that show every building block. Phase 3 replaces them with the real templates. */
+/** Every customer email, filled with made-up data, for `npm run email:preview` and the layout tests. */
 
-import {
-  button,
-  divider,
-  heading,
-  infoBox,
-  keyValueRows,
-  layout,
-  orderItemsTable,
-  paragraph,
-  sectionTitle,
-  totals,
-  trackingBlock,
-} from "../src/services/email/components.js";
-import { html } from "../src/services/email/html.js";
-import { siteUrl } from "../src/services/email/theme.js";
+import { abandonedCartEmail } from "../src/services/email/templates/abandoned-cart.js";
+import { cardPaymentExpiredEmail } from "../src/services/email/templates/card-payment-expired.js";
+import { cardPaymentFailedEmail } from "../src/services/email/templates/card-payment-failed.js";
+import { orderDeliveredEmail } from "../src/services/email/templates/order-delivered.js";
+import { orderReceiptEmail } from "../src/services/email/templates/order-receipt.js";
+import { orderShippedEmail } from "../src/services/email/templates/order-shipped.js";
+import { passwordResetEmail } from "../src/services/email/templates/password-reset.js";
+import { paymentApprovedEmail } from "../src/services/email/templates/payment-approved.js";
+import { paymentRejectedEmail } from "../src/services/email/templates/payment-rejected.js";
+import { pendingVerificationEmail } from "../src/services/email/templates/pending-verification.js";
+import { reviewInviteEmail } from "../src/services/email/templates/review-invite.js";
+import type { RenderedEmail } from "../src/services/email/templates/shared.js";
+import { verificationEmail } from "../src/services/email/templates/verification.js";
+import { welcomeEmail } from "../src/services/email/templates/welcome.js";
 
 const items = [
   {
-    name: "Hot Glue Sticks (Pack of 60 sticks)",
+    productName: "Hot Glue Sticks (Pack of 60 sticks)",
+    variantName: null,
     quantity: 1,
     unitPrice: 2100,
     totalPrice: 2100,
     giftWrap: { fee: 200, message: "Happy birthday, Ayesha!\nFrom Sana" },
   },
-  { name: "Osaka Tape", detail: "Colour: Red", quantity: 3, unitPrice: 120, totalPrice: 360 },
   {
-    name: "Back to School Kit",
-    detail: "Register 200 pages × 2, Blue pen × 4, Eraser × 2",
+    productName: "Osaka Tape",
+    variantName: "Osaka Tape - Red",
+    quantity: 3,
+    unitPrice: 120,
+    totalPrice: 360,
+  },
+  {
+    productName: "Back to School Kit",
+    variantName: "Register 200 pages × 2, Blue pen × 4, Eraser × 2",
     quantity: 1,
     unitPrice: 1450,
     totalPrice: 1450,
   },
 ];
 
-const sums = totals([
-  { label: "Subtotal", amount: 3910 },
-  { label: "Promo code", amount: 200, saving: true },
-  { label: "Delivery", amount: 400 },
-  { label: "Gift wrap", amount: 200 },
-  { label: "Total", amount: 4310, strong: true },
-]);
+const address = {
+  fullName: "Sana Ahmed",
+  phoneNumber: "+923001234567",
+  addressLine1: "House 1, Test Street, Landhi",
+  city: "Karachi",
+  postalCode: "75600",
+  country: "Pakistan",
+};
+
+const order = {
+  id: "sample",
+  orderNumber: "sample-reference",
+  displayNumber: "IBD-QK418",
+  subtotal: 3910,
+  discountAmount: 200,
+  promoCodeId: "sample",
+  shippingCost: 400,
+  giftWrapTotal: 200,
+  total: 4310 as never,
+  userId: null,
+  items,
+};
+
+const who = { customerEmail: "sana@example.com", customerName: "Sana Ahmed" };
+const shipment = {
+  courierName: "TCS",
+  trackingNumber: "779412345678",
+  trackingUrl: "https://example.com/track/779412345678",
+};
+
+const sample = (name: string, title: string, email: RenderedEmail) => ({
+  name,
+  title: `${title} — subject: ${email.subject}`,
+  html: email.html,
+});
 
 export const previewSamples = () => [
-  {
-    name: "order-confirmation",
-    title: "Sample: order confirmation",
-    html: layout({
-      title: "Order Confirmation IBD-QK418",
-      preheader: "We have your order. Total Rs. 4,310, cash on delivery.",
-      body: html`${heading("Thank you for your order")}
-      ${paragraph("Assalam o Alaikum Sana, we have received your order and will start preparing it.")}
-      ${keyValueRows([
-        ["Order", html`<strong>IBD-QK418</strong>`],
-        ["Payment", "Cash on delivery"],
-      ])}
-      ${sectionTitle("Your items")} ${orderItemsTable(items)} ${sums}
-      ${sectionTitle("Delivery address")}
-      ${paragraph(html`Sana Ahmed<br />House 1, Test Street, Landhi<br />Karachi 75600<br />0300 1234567`)}
-      ${button({ href: siteUrl("/track-order"), label: "Track your order" })}`,
+  sample(
+    "order-confirmation",
+    "Order confirmation",
+    orderReceiptEmail({
+      ...order,
+      orderId: order.id,
+      orderDate: "December 5, 2026 at 02:34 PM",
+      customerName: who.customerName,
+      customerEmail: who.customerEmail,
+      userId: "",
+      items: items.map((item, i) => ({
+        ...item,
+        name: item.productName,
+        sku: `SKU-${i + 1}`,
+      })),
+      discountLabel: "Promo code",
+      total: 4310,
+      paymentMethod: "COD",
+      shippingAddress: address,
     }),
-  },
-  {
-    name: "order-shipped",
-    title: "Sample: order shipped",
-    html: layout({
-      title: "Order Shipped IBD-QK418",
-      preheader: "Your parcel is on its way.",
-      body: html`${heading("Your order is on its way")}
-      ${paragraph("We handed your parcel to the courier today.")}
-      ${trackingBlock({ courierName: "TCS", trackingNumber: "779412345678", trackingUrl: "https://example.com/track/779412345678" })}
-      ${paragraph("Standard delivery in Karachi takes 2–4 business days.", { muted: true })}
-      ${button({ href: siteUrl("/track-order"), label: "Track your order" })}`,
+  ),
+  sample("verification", "Confirm email address", verificationEmail("sample-token")),
+  sample("welcome", "Welcome", welcomeEmail(who.customerName)),
+  sample("password-reset", "Password reset", passwordResetEmail("sample-token")),
+  sample(
+    "payment-pending",
+    "Bank transfer: checking the payment",
+    pendingVerificationEmail(order, { ...who, accountUsed: "easypaisa" }),
+  ),
+  sample(
+    "payment-approved",
+    "Bank transfer: verified",
+    paymentApprovedEmail({ ...order, shippingAddress: address }, who),
+  ),
+  sample(
+    "payment-rejected",
+    "Bank transfer: rejected (website order)",
+    paymentRejectedEmail(order, "The amount does not match the order total.", who),
+  ),
+  sample(
+    "payment-rejected-manual",
+    "Bank transfer: rejected (order taken by the shop)",
+    paymentRejectedEmail(order, null, { ...who, allowReceiptUpload: false }),
+  ),
+  sample("order-shipped", "Shipped", orderShippedEmail(order, shipment, who)),
+  sample(
+    "order-delivered",
+    "Delivered",
+    orderDeliveredEmail({ ...order, ...shipment, shippingAddress: address }, who),
+  ),
+  sample(
+    "review-invite",
+    "Review invite",
+    reviewInviteEmail({
+      firstName: "Sana",
+      products: items.map((item) => item.productName),
+      token: "sample-token",
+      expiresAt: new Date("2026-12-19T12:00:00Z"),
     }),
-  },
-  {
-    name: "notices",
-    title: "Sample: the three kinds of notice",
-    html: layout({
-      title: "Notices",
-      preheader: "Done, waiting and needs attention.",
-      body: html`${heading("Notices")}
-      ${infoBox({ tone: "sage", title: "Payment approved", body: "We have confirmed your payment." })}
-      ${infoBox({ tone: "amber", title: "Checking your payment", body: "This usually takes a few hours during shop timings." })}
-      ${infoBox({ tone: "clay", title: "We could not confirm your payment", body: "The receipt was not readable. Please upload a clear photo of it." })}
-      ${divider()}
-      ${paragraph("If something looks wrong, reply to this email or message us on WhatsApp.")}`,
-      footerNote: "This is where the line about stopping reminder emails goes.",
+  ),
+  sample(
+    "saved-checkout",
+    "Saved checkout reminder",
+    abandonedCartEmail({
+      customerName: who.customerName,
+      resumeToken: "sample-token",
+      items: [{ name: "Osaka Tape - Red", quantity: 3, price: 120 }],
+      subtotal: 360,
+      shippingCost: 400,
+      total: 760,
+      expiresAt: new Date("2026-12-08T09:30:00Z"),
     }),
-  },
+  ),
+  sample("online-payment-failed", "Online payment failed", cardPaymentFailedEmail(order, who)),
+  sample(
+    "online-payment-expired",
+    "Online payment not completed",
+    cardPaymentExpiredEmail(order, who),
+  ),
 ];

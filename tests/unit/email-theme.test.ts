@@ -94,12 +94,14 @@ describe("every sample email", () => {
     expect(text.startsWith("Iqbal Book Depot")).toBe(true); // no bar above the logo
     expect(text).toContain("Thank you for your order");
     expect(text).toContain("Order IBD-QK418");
-    expect(text).toContain("Hot Glue Sticks (Pack of 60 sticks)\n1 × Rs. 2,100");
+    expect(text).toContain("Hot Glue Sticks (Pack of 60 sticks)\nSKU: SKU-1\n\n1 × Rs. 2,100");
     expect(text).toContain("Total Rs. 4,310");
-    expect(text).toContain("Track your order (https://shop.example.test/track-order)");
+    expect(text).toContain(
+      "View your order (https://shop.example.test/track-order?orderNumber=IBD-QK418)",
+    );
     expect(text).toContain("Chat on WhatsApp (https://wa.me/923332359864)");
     expect(text).not.toContain("Button not working");
-    expect(text).not.toContain("We have your order. Total"); // the preheader is not part of the message
+    expect(text).not.toContain("We have your order IBD-QK418. Total"); // the preheader is not part of the message
   });
 });
 

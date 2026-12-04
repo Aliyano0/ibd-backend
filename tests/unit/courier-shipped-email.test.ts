@@ -4,8 +4,8 @@
  */
 import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 
-const { buildCourierTrackingHtml, buildShippedEmailHtml } =
-  await import("@services/email.service.js");
+const { trackingBlock } = await import("@services/email/components.js");
+const { orderShippedEmail } = await import("@services/email/templates/order-shipped.js");
 
 const order = {
   id: "ord_1",
@@ -18,26 +18,30 @@ const order = {
 
 describe("shipped and delivered email content (spec 055 §6)", () => {
   it("escapes courier values and links only trusted https addresses", () => {
-    const html = buildCourierTrackingHtml({
-      courierName: "<b>Speedy</b>",
-      trackingNumber: "PK<1>/2",
-      trackingUrl: "https://example.com/t?a=1&b=2",
-    });
+    const html = String(
+      trackingBlock({
+        courierName: "<b>Speedy</b>",
+        trackingNumber: "PK<1>/2",
+        trackingUrl: "https://example.com/t?a=1&b=2",
+      }),
+    );
     expect(html).toContain("&lt;b&gt;Speedy&lt;/b&gt;");
     expect(html).toContain("PK&lt;1&gt;/2");
     expect(html).toContain('href="https://example.com/t?a=1&amp;b=2"');
     expect(html).toContain('rel="noopener noreferrer"');
 
-    const unsafe = buildCourierTrackingHtml({
-      courierName: "Speedy",
-      trackingNumber: "PK-1",
-      trackingUrl: "javascript:alert(1)",
-    });
+    const unsafe = String(
+      trackingBlock({
+        courierName: "Speedy",
+        trackingNumber: "PK-1",
+        trackingUrl: "javascript:alert(1)",
+      }),
+    );
     expect(unsafe).not.toContain("<a href=");
   });
 
   it("escapes the customer name, order number and tracking details in the shipped email", () => {
-    const html = buildShippedEmailHtml(
+    const { html } = orderShippedEmail(
       order,
       { courierName: "Speedy & Co", trackingNumber: "PK-123", trackingUrl: null },
       { customerEmail: order.guestEmail, customerName: "Sara <script>" },

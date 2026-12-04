@@ -31,8 +31,25 @@ export const paragraph = (content: HtmlValue, options: { muted?: boolean } = {})
     ${content}
   </p>`;
 
+/** A bulleted list; a table keeps the bullets where Outlook puts them */
+export const list = (items: readonly HtmlValue[]): SafeHtml =>
+  html`<table ${TABLE} width="100%" style="margin:0 0 14px;">
+    ${items.map(
+      (item) =>
+        html`<tr>
+          <td valign="top" width="18" style="${TEXT}color:${COLOR.navy};">•</td>
+          <td valign="top" style="${TEXT}color:${COLOR.dark};word-break:break-word;">${item}</td>
+        </tr>`,
+    )}
+  </table>`;
+
 export const link = (href: string, label: string, color: string = COLOR.navy): SafeHtml =>
-  html`<a href="${safeUrl(href)}" style="color:${color};text-decoration:underline;">${label}</a>`;
+  html`<a
+    href="${safeUrl(href)}"
+    rel="noopener noreferrer"
+    style="color:${color};text-decoration:underline;"
+    >${label}</a
+  >`;
 
 const buttonTable = (href: string, label: string, background: string): SafeHtml =>
   html`<table ${TABLE} style="margin:0;">
@@ -206,6 +223,14 @@ export const trackingBlock = (shipment: {
       ${url && /^https:\/\/\S+$/i.test(url) ? html`<br />${link(url, "Track parcel")}` : ""}`,
   });
 };
+
+/** Replies reach the shop (spec 062 §7, question 5), so emails invite them */
+export const helpLine = (lead = "Need help?"): SafeHtml =>
+  paragraph(
+    html`${lead} Reply to this email or
+    ${link(`https://wa.me/${STORE.whatsappNumber}`, "message us on WhatsApp")}.`,
+    { muted: true },
+  );
 
 const footer = (note: HtmlValue): SafeHtml => {
   const line = `margin:0 0 10px;font-family:${FONT.body};font-size:14px;line-height:1.6;color:${COLOR.onDeep};`;
