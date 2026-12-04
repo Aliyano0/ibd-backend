@@ -91,6 +91,7 @@ describe("every sample email", () => {
   it("has a readable plain-text version", () => {
     const text = plainText(samples[0]!.html);
     expect(text).not.toMatch(/<|&amp;|&#39;/);
+    expect(text.startsWith("Iqbal Book Depot")).toBe(true); // no bar above the logo
     expect(text).toContain("Thank you for your order");
     expect(text).toContain("Order IBD-QK418");
     expect(text).toContain("Hot Glue Sticks (Pack of 60 sticks)\n1 × Rs. 2,100");
@@ -144,7 +145,7 @@ describe("text contrast", () => {
     ["a link in a sage notice", COLOR.navy, COLOR["sage-soft"]],
     ["an amber notice", COLOR.dark, COLOR.amberSoft],
     ["a clay notice", COLOR.dark, COLOR["clay-soft"]],
-    ["the delivery bar", COLOR.white, COLOR["navy-deep"]],
+    ["the footer's heading", COLOR.white, COLOR["navy-deep"]],
     ["the footer", COLOR.onDeep, COLOR["navy-deep"]],
     ["the footer's small print", COLOR.onDeepMuted, COLOR["navy-deep"]],
   ])("%s is readable", (_name, text, background) => {

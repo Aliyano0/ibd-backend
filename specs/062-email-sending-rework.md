@@ -122,7 +122,7 @@ can never be read as a Brevo template placeholder.
 
 **As built (phase 2, 2026-12-05):** `services/email/` holds `email-theme.json`, `theme.ts`, `html.ts` (escapes every
 value, `{` included), `components.ts` and `plain-text.ts` (the text version of a laid-out email). The layout follows
-the site: the navy delivery bar, the logo on white, the message on a white card over cream, then the navy footer with
+the site (without its delivery bar, which the owner had removed on 2026-12-05): the logo on white, the message on a white card over cream, then the navy footer with
 address, hours, phone, email, a WhatsApp button, help links and social links. Two differences from the table above:
 the logo is the storefront's own file (`https://iqbalbookdepot.com/ibd-logo-main.png`, 36 KB; `EMAIL_LOGO_URL`
 overrides it) rather than a Cloudinary copy, and "waiting" notices use a pale amber the site does not have. The

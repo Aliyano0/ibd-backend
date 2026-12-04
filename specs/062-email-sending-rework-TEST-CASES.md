@@ -37,7 +37,8 @@ Automated: `tests/unit/email-theme.test.ts` (22). Browser: the three sample emai
 | 19 | Text colours reach 4.5:1 on their backgrounds (14 pairs) | ✅ |
 | 20 | Samples fit 320, 375 and 700 px wide with no sideways scrolling; logo loads (Chromium) | ✅ |
 | 21 | The built (`dist`) email modules load the theme file and render | ✅ |
-| 22 | The sample order confirmation sent to the shop inbox (owner's go-ahead, 2026-12-05, made-up order, marked as a sample): Brevo reports it delivered and opened | ✅ the owner's view of the design is still to come |
+| 22 | The sample order confirmation sent to the shop inbox (owner's go-ahead, 2026-12-05, made-up order, marked as a sample): Brevo reports it delivered and opened; the owner: "looks good", then asked for the "Delivering in Karachi" bar to go | ✅ |
+| 23 | Without the bar the email starts at the logo (samples at 320, 375 and 700 px, and the plain text) | ✅ |
 
 Not tested: Gmail, iOS Mail and Outlook (phase 6, real sends).
 

@@ -250,7 +250,7 @@ const footer = (note: HtmlValue): SafeHtml => {
 };
 
 /**
- * A whole email: the site's delivery bar, the logo on white, the message on a white card over cream, and the footer.
+ * A whole email: the logo on white, the message on a white card over cream, and the footer.
  */
 export function layout(options: {
   title: string;
@@ -283,15 +283,6 @@ export function layout(options: {
           <td align="center">
             <!--[if mso]><table role="presentation" width="600" align="center"><tr><td><![endif]-->
             <table ${TABLE} width="100%" style="max-width:600px;text-align:left;">
-              <tr>
-                <td
-                  align="center"
-                  bgcolor="${COLOR["navy-deep"]}"
-                  style="background-color:${COLOR["navy-deep"]};padding:10px 16px;font-family:${FONT.body};font-size:13px;font-weight:700;color:${COLOR.white};"
-                >
-                  ${STORE.delivering}
-                </td>
-              </tr>
               <tr>
                 <td
                   align="center"
