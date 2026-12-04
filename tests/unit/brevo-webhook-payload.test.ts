@@ -6,7 +6,7 @@ const secret = "test-brevo-webhook-secret";
 process.env.BREVO_WEBHOOK_SECRET = secret;
 
 interface Update {
-  where: { messageId: unknown };
+  where: { messageId: { in: string[] } };
   data: Record<string, unknown>;
 }
 const updateMany = jest.fn(async (_args: Update) => ({ count: 1 }));
@@ -25,7 +25,9 @@ const post = async (body: unknown): Promise<number> => {
   return status.mock.calls[0]?.[0] as number;
 };
 
-const messageId = "<201798300811.5787683@relay.domain.com>";
+const bareId = "201798300811.5787683@relay.domain.com";
+const messageId = `<${bareId}>`;
+const bothForms = { messageId: { in: [bareId, messageId] } };
 
 describe("Brevo webhook payload", () => {
   beforeEach(() => updateMany.mockClear());
@@ -35,9 +37,15 @@ describe("Brevo webhook payload", () => {
       post({ event: "hard_bounce", "message-id": messageId, ts: 1604933619, reason: "down" }),
     ).resolves.toBe(200);
     expect(updateMany).toHaveBeenCalledWith({
-      where: { messageId },
+      where: bothForms,
       data: { status: "BOUNCED", bouncedAt: new Date(1604933619000), errorMessage: "down" },
     });
+  });
+
+  // The log holds the id as the send API gave it, in angle brackets
+  it("finds the email whether or not the webhook sends the brackets", async () => {
+    await expect(post({ event: "delivered", "message-id": bareId })).resolves.toBe(200);
+    expect(updateMany.mock.calls[0]?.[0].where).toEqual(bothForms);
   });
 
   // An object here would reach the database as a filter and could match every email log

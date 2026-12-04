@@ -1,32 +1,30 @@
 /**
  * Owner notification email (spec 045). Everything in the message is customer-typed, so it must be
  * HTML-escaped, and the subject must not be able to carry a line break (mail-header injection).
- * `nodemailer` and the database are stubbed; the real email service runs.
+ * The Brevo client and the database are stubbed; the real email service runs.
  */
 
 import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 
-// The service reads its SMTP credentials when it is imported, so they must exist first.
-process.env.EMAIL_SERVICE = "nodemailer";
-process.env.EMAIL_USER = "sender@example.com";
-process.env.EMAIL_PASSWORD = "not-a-real-password";
 process.env.ADMIN_EMAIL = "owner@example.com";
 
-const sendMail = jest.fn(async (_options: { to: string; subject: string; html: string }) => ({
-  messageId: "m1",
-}));
+const sendMail = jest.fn(
+  async (_email: { to: string; subject: string; html: string; replyTo?: string }) => ({
+    sent: true as const,
+    messageId: "m1",
+  }),
+);
 const emailLogCreate = jest.fn(async (_args: unknown) => ({}));
 
-jest.unstable_mockModule("nodemailer", () => ({
-  default: {
-    createTransport: () => ({ sendMail: (o: Parameters<typeof sendMail>[0]) => sendMail(o) }),
-  },
+jest.unstable_mockModule("@services/email/brevo-client.js", () => ({
+  sendBrevoEmail: (email: Parameters<typeof sendMail>[0]) => sendMail(email),
 }));
 jest.unstable_mockModule("@config/database.js", () => ({
   prisma: { emailLog: { create: (a: unknown) => emailLogCreate(a) } },
 }));
 
-const { sendAdminInquiryNotification } = await import("@services/email.service.js");
+const { sendAdminInquiryNotification, sendWelcomeEmail } =
+  await import("@services/email.service.js");
 
 const inquiry = {
   id: "inq_1",
@@ -56,6 +54,14 @@ describe("sendAdminInquiryNotification", () => {
     expect(mail.html).toContain("https://wa.me/923332359864");
     expect(mail.html).toContain("50 reams");
     expect(emailLogCreate).toHaveBeenCalledTimes(1); // logged like every other transactional email
+  });
+
+  // Spec 062 §7, question 5
+  it("gives customer emails the shop's reply address, and its own emails none", async () => {
+    await sendAdminInquiryNotification(inquiry);
+    await sendWelcomeEmail("shopper@example.test", "Shopper");
+    expect(sendMail.mock.calls[0][0].replyTo).toBeUndefined();
+    expect(sendMail.mock.calls[1][0].replyTo).toBe("info@iqbalbookdepot.com");
   });
 
   it("labels a school list correctly", async () => {

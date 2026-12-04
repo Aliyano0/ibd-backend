@@ -143,7 +143,7 @@ ibd-backend/
 | Validation | Zod | 4.4.3 |
 | Authentication | JWT | jsonwebtoken 9.0.2 |
 | File Storage | Cloudinary | cloudinary 2.6.2 |
-| Email | Nodemailer | 6.9.17 |
+| Email | Brevo transactional API (`fetch`) | v3 |
 | Logging | Winston | 3.17.0 |
 | Testing | Jest + Supertest | Latest |
 
@@ -166,7 +166,7 @@ ibd-backend/
 - Node.js 20.x or higher
 - PostgreSQL database (Neon recommended)
 - Cloudinary account (for image uploads)
-- SMTP server (for emails)
+- Brevo account with a verified sender domain (for emails)
 
 ### Installation
 
@@ -211,13 +211,11 @@ ibd-backend/
    CLOUDINARY_API_KEY="your-api-key"
    CLOUDINARY_API_SECRET="your-api-secret"
 
-   # Email
-   EMAIL_HOST="smtp.gmail.com"
-   EMAIL_PORT="587"
-   EMAIL_SECURE="false"
-   EMAIL_USER="your-email@gmail.com"
-   EMAIL_PASSWORD="your-app-password"
+   # Email (Brevo API; leave the key empty to send nothing)
+   BREVO_API_KEY=""
+   BREVO_WEBHOOK_SECRET="your-webhook-secret"
    EMAIL_FROM="noreply@iqbalbookdepot.com"
+   EMAIL_REPLY_TO="info@iqbalbookdepot.com"
 
    # Server
    PORT="5000"
@@ -1797,11 +1795,10 @@ GOOGLE_CALLBACK_URL=https://ibd-landhi-ibd-backend.hf.space/api/v1/auth/google/c
 CLOUDINARY_CLOUD_NAME
 CLOUDINARY_API_KEY
 CLOUDINARY_API_SECRET
-EMAIL_HOST
-EMAIL_PORT
-EMAIL_USER
-EMAIL_PASSWORD
+BREVO_API_KEY
+BREVO_WEBHOOK_SECRET
 EMAIL_FROM
+EMAIL_REPLY_TO
 FRONTEND_URL
 ```
 
@@ -2265,3 +2262,13 @@ For issues, questions, or contributions, please refer to the project repository.
 ---
 
 **End of Documentation**
+
+## Email sending (spec 062, phase 1)
+
+- All email goes through `services/email.service.ts` to `services/email/brevo-client.ts`: one `POST
+  /v3/smtp/email`, 10 s timeout, one retry for `429`/`503` when the wait is 5 s or less, an idempotency key per email,
+  and a circuit breaker that pauses calls for a minute after five server or network failures in a row. SMTP,
+  Nodemailer and the Brevo SDK are no longer used.
+- Every send leaves an `EmailLog` row; the Brevo webhook updates it by message id, with or without angle brackets.
+- Customer emails carry `EMAIL_REPLY_TO`; emails to the shop do not.
+- Tests cannot reach Brevo: `tests/setup.ts` empties the key and fails a test that tries.

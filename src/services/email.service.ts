@@ -1,124 +1,34 @@
 /**
  * Email Service
- * Handles sending emails using Nodemailer or Brevo
+ * The shop's emails, sent through Brevo (spec 062)
  */
 
-import nodemailer from "nodemailer";
-import type { Transporter } from "nodemailer";
 import logger from "@utils/logger.js";
-import { sendHtmlEmail as sendViaBrevo } from "./brevo.service.js";
+import { sendBrevoEmail } from "./email/brevo-client.js";
 import { prisma } from "@config/database.js";
-import type { EmailType, EmailStatus, Prisma } from "@prisma/client";
+import type { EmailType, Prisma } from "@prisma/client";
 import { getSignedReceiptUrl } from "./receipt-url.service.js";
 
 import { humanOrderNumber } from "@utils/order-number.js";
 
 // Email configuration from environment variables
-const EMAIL_SERVICE = process.env.EMAIL_SERVICE || "nodemailer"; // 'nodemailer' or 'brevo'
-const EMAIL_HOST = process.env.EMAIL_HOST || "smtp.gmail.com";
-const EMAIL_PORT = parseInt(process.env.EMAIL_PORT || "587");
-const EMAIL_SECURE = process.env.EMAIL_SECURE === "true"; // true for 465, false for other ports
-const EMAIL_USER = process.env.EMAIL_USER || "";
-const EMAIL_PASSWORD = process.env.EMAIL_PASSWORD || "";
-const EMAIL_FROM = process.env.EMAIL_FROM || "noreply@iqbalbookdepot.com";
+const EMAIL_REPLY_TO = process.env.EMAIL_REPLY_TO ?? "info@iqbalbookdepot.com";
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "iqbalbookdepot06@gmail.com";
 const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:3000";
 
-// Create reusable transporter
-let transporter: Transporter | null = null;
-
 /**
- * Initialize email transporter
+ * Send one email and record it in `EmailLog`. Never throws: a failed email must not fail what caused it.
  */
-const getTransporter = (): Transporter => {
-  if (!transporter) {
-    // Check if email is configured
-    if (!EMAIL_USER || !EMAIL_PASSWORD) {
-      logger.warn("Email credentials not configured. Emails will be logged instead of sent.");
-    }
-
-    transporter = nodemailer.createTransport({
-      host: EMAIL_HOST,
-      port: EMAIL_PORT,
-      secure: EMAIL_SECURE,
-      auth: {
-        user: EMAIL_USER,
-        pass: EMAIL_PASSWORD,
-      },
-    });
-  }
-
-  return transporter;
-};
-
-/**
- * Send email using configured provider (Nodemailer or Brevo)
- */
-const sendEmail = async (
+const deliver = async (
   to: string,
   subject: string,
   html: string,
   emailType: EmailType,
   userId?: string,
+  replyTo?: string,
 ): Promise<void> => {
-  try {
-    // Route to appropriate email provider
-    if (EMAIL_SERVICE === "brevo") {
-      // Use Brevo for email delivery
-      await sendViaBrevo(to, subject, html, emailType, userId);
-    } else {
-      // Use Nodemailer (default, backward compatible)
-      await sendViaNodemailer(to, subject, html, emailType, userId);
-    }
-  } catch (error) {
-    // Log error but don't throw - allow registration/password reset to continue
-    logger.error("Error sending email (continuing anyway):", error);
-    logger.warn(`Email to ${to} failed but operation will continue. Subject: ${subject}`);
-  }
-};
+  const outcome = await sendBrevoEmail({ to, subject, html, tag: emailType, replyTo });
 
-/**
- * Send email via Nodemailer (SMTP)
- */
-const sendViaNodemailer = async (
-  to: string,
-  subject: string,
-  html: string,
-  emailType: EmailType,
-  userId?: string,
-): Promise<void> => {
-  const transporter = getTransporter();
-  let status: EmailStatus = "SENT";
-  let errorMessage: string | null = null;
-
-  // If email is not configured, just log the email
-  if (!EMAIL_USER || !EMAIL_PASSWORD) {
-    logger.info("Email would be sent via Nodemailer (not configured):", {
-      to,
-      subject,
-      html: html.substring(0, 200) + "...",
-    });
-    status = "FAILED";
-    errorMessage = "Email credentials not configured";
-  } else {
-    try {
-      const mailOptions = {
-        from: `"Iqbal Book Depot" <${EMAIL_FROM}>`,
-        to,
-        subject,
-        html,
-      };
-
-      await transporter.sendMail(mailOptions);
-      logger.info(`Email sent successfully via Nodemailer to ${to}: ${subject}`);
-    } catch (error) {
-      logger.error("Error sending email via Nodemailer:", error);
-      status = "FAILED";
-      errorMessage = error instanceof Error ? error.message : "Unknown error";
-    }
-  }
-
-  // Log email to database
   try {
     await prisma.emailLog.create({
       data: {
@@ -126,8 +36,11 @@ const sendViaNodemailer = async (
         email: to,
         emailType: emailType,
         subject: subject,
-        status: status,
-        errorMessage: errorMessage,
+        messageId: outcome.sent ? outcome.messageId : null,
+        status: outcome.sent ? "SENT" : "FAILED",
+        errorMessage: outcome.sent
+          ? null
+          : [outcome.reason, outcome.detail].filter(Boolean).join(": "),
       },
     });
   } catch (logError) {
@@ -135,6 +48,24 @@ const sendViaNodemailer = async (
     logger.error("Failed to log email to database:", logError);
   }
 };
+
+/** An email to a customer: their reply reaches the shop (`EMAIL_REPLY_TO`; set it empty for no reply address) */
+const sendEmail = (
+  to: string,
+  subject: string,
+  html: string,
+  emailType: EmailType,
+  userId?: string,
+): Promise<void> => deliver(to, subject, html, emailType, userId, EMAIL_REPLY_TO || undefined);
+
+/** An email to the shop's own people: no reply address */
+const sendStaffEmail = (
+  to: string,
+  subject: string,
+  html: string,
+  emailType: EmailType,
+  userId?: string,
+): Promise<void> => deliver(to, subject, html, emailType, userId);
 
 /**
  * Send verification email
@@ -615,11 +546,6 @@ const formatCurrency = (amount: number): string => {
 /**
  * Spec 041 §12.7 (D5) — daily money-reconciliation digest to ops.
  *
- * Goes through the internal `sendEmail` dispatch rather than a provider-specific
- * helper so it respects `EMAIL_SERVICE` (Brevo or Nodemailer); a report that only
- * works on one provider is a report that silently stops arriving after a config
- * change.
- *
  * `emailType` is an existing coarse value: `EmailType` has no ops-report member,
  * and the codebase already reuses these labels for adjacent admin mail. If exact
  * email analytics ever matter, add a dedicated `XPAY_RECONCILE_REPORT` enum value
@@ -630,15 +556,15 @@ export const sendXPayReconcileReportEmail = async (
   subject: string,
   html: string,
 ): Promise<void> => {
-  await sendEmail(recipient, subject, html, "PAYMENT_PENDING_VERIFICATION");
+  await sendStaffEmail(recipient, subject, html, "PAYMENT_PENDING_VERIFICATION");
 };
 
 /**
  * The generic **internal ops** sender (spec 041 §13 alerting).
  *
  * An alias, not a second implementation: `sendXPayReconcileReportEmail` is already the
- * internal-mail entry point — it goes through the provider-agnostic `sendEmail`
- * dispatch and uses the coarse `PAYMENT_PENDING_VERIFICATION` type whose rationale is
+ * internal-mail entry point — it goes through `sendStaffEmail`
+ * and uses the coarse `PAYMENT_PENDING_VERIFICATION` type whose rationale is
  * documented above. A copy would just be a second place for that rationale to drift,
  * and the alias keeps a breaker alert from reading as a "reconcile report" at its call
  * site.
@@ -1057,7 +983,7 @@ export const sendAdminOrderNotification = async (orderData: OrderReceiptData): P
     </html>
   `;
 
-  await sendEmail(
+  await sendStaffEmail(
     ADMIN_EMAIL,
     `🚨 NEW ORDER ${humanOrderNumber(orderData)} - Action Required`,
     html,
@@ -1376,7 +1302,7 @@ export const sendManualOrderAdminNotification = async (
     </html>
   `;
 
-  await sendEmail(
+  await sendStaffEmail(
     ADMIN_EMAIL,
     `📋 NEW MANUAL ORDER ${humanOrderNumber(orderData)} - ${channelLabel}`,
     html,
@@ -1924,7 +1850,7 @@ export const sendAdminPaymentReceiptEmail = async (
     </html>
   `;
 
-  await sendEmail(
+  await sendStaffEmail(
     ADMIN_EMAIL,
     `Payment Receipt — Order ${humanOrderNumber(order)} (Rs. ${Number(order.total).toLocaleString("en-PK")})`,
     html,
@@ -2654,7 +2580,7 @@ export const sendXPayAmountMismatchAlertEmail = async (details: {
     </html>
   `;
 
-  await sendEmail(
+  await sendStaffEmail(
     ADMIN_EMAIL,
     `⚠️ Amount mismatch — order ${humanOrderNumber(details)} held for review (ref ${details.reference})`,
     html,
@@ -2722,7 +2648,7 @@ export const sendAdminInquiryNotification = async (
       <p style="color:#888;font-size:12px;">Reply on WhatsApp or by email. This message was sent to ${escapeHtml(ADMIN_EMAIL)}.</p>
     </div>`;
 
-  await sendEmail(
+  await sendStaffEmail(
     ADMIN_EMAIL,
     `New ${label.toLowerCase()} request from ${subjectName}`,
     html,

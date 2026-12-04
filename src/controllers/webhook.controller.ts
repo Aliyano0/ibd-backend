@@ -25,6 +25,15 @@ interface BrevoWebhookBody {
 
 const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
 
+/**
+ * Brevo's send API answers with the message id in angle brackets, and that is what `EmailLog` holds; its webhook may
+ * send the id with or without them.
+ */
+const messageIdForms = (messageId: string): string[] => {
+  const bare = messageId.replace(/^<|>$/g, "");
+  return [bare, `<${bare}>`];
+};
+
 /** When the event happened; now, if Brevo's time is missing or unusable. */
 const eventTime = (ts: unknown): Date => {
   const date = new Date(Number(ts) * 1000);
@@ -178,7 +187,7 @@ export const handleBrevoWebhook = async (req: Request, res: Response) => {
 
     // Update email log in database
     const updatedCount = await prisma.emailLog.updateMany({
-      where: { messageId: messageId },
+      where: { messageId: { in: messageIdForms(messageId) } },
       data: updateData,
     });
 

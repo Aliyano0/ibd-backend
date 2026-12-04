@@ -1,7 +1,7 @@
 # 062 — Email sending rework: Brevo API and one shared email theme
 
-**Status:** plan (2026-12-03); owner decisions taken 2026-12-05 except the reply address (§7). Nothing built. Branch
-`feat/email-rework`. Builds on the July 2026 email upgrade (`specs/email-upgrade/`),
+**Status:** plan (2026-12-03); owner decisions taken 2026-12-05 (§7). Phase 1 built on branch `feat/email-rework`, not
+deployed (see 062-Progress). Builds on the July 2026 email upgrade (`specs/email-upgrade/`),
 which added the token security, rate limits, `EmailLog` and the Brevo webhook; all of that stays.
 
 ## 1. Goals
@@ -63,15 +63,20 @@ storefront's Tailwind 4 theme anyway (the colours would still be copied). Recomm
 - `POST https://api.brevo.com/v3/smtp/email` with the `api-key` header, `sender` (`EMAIL_FROM`, `EMAIL_FROM_NAME`),
   `to`, `subject`, `htmlContent`, optional `replyTo` (the shop address on customer emails, if §7 question 5 goes with A) and `tags` (the email type,
   for Brevo's reports and the webhook).
-- Response `messageId` is stored in `EmailLog` as today.
-- 10 s timeout (`AbortSignal.timeout`). **One** retry, only for `429` or `503` and only when Brevo said so; never after
-  a timeout, because Brevo has no idempotency key and the email may have gone out. The existing
-  `utils/circuit-breaker.ts` stops calling Brevo for a minute after repeated failures.
+- Response `messageId` is stored in `EmailLog` as today. The webhook matches it with or without angle brackets
+  (Brevo's examples show both; the owner's eventplanner project records it as arriving without them).
+- 10 s timeout (`AbortSignal.timeout`). **One** retry, only for `429` or `503`, only when the wait Brevo asks for is
+  5 s or less; never after a timeout. Every email carries `headers.idempotencyKey` (a UUID, remembered by Brevo for
+  30 minutes; corrected 2026-12-05, the plan had said Brevo has none), and the retry reuses it, so
+  `duplicate_parameter` on the retry means it was already sent. The existing `utils/circuit-breaker.ts` stops calling
+  Brevo for a minute after five server or network failures in a row.
+- Brevo's error message is kept in `EmailLog` but not logged: it can quote the recipient's address.
 - Never throws to the caller (as today: a failed email must not fail an order); it logs and records `FAILED`.
 - No API key (development, tests): the email is logged, not sent, exactly like today's credential-less path. The test
   guard changes from "SMTP without a password" to "no Brevo key, and `fetch` to `api.brevo.com` fails the test".
-- Plain-text part: Brevo's documentation shows one body type per request (`htmlContent` or `textContent`). Phase 1
-  checks with a real send whether both may be given; if not, HTML only, as today.
+- Plain-text part: both `htmlContent` and `textContent` are optional request fields, and the eventplanner sender
+  (read 2026-12-05, reference only) sends both. The client takes an optional `text`; phase 2's templates give it, and
+  the first real send confirms it.
 
 ### 4.2 Theme and helpers: `services/email/theme.ts`, `services/email/components.ts`
 
@@ -131,11 +136,11 @@ see it in Gmail (web and Android), iOS Mail and Outlook.
 
 | # | Phase | Contents |
 |---|---|---|
-| 1 | Brevo client | `brevo-client.ts`, the test guard moved to it, one real test send to the owner's inbox (also settles the plain-text question) |
+| 1 | Brevo client | `brevo-client.ts`, sending switched to it (the SMTP code, `brevo.service.ts` and the SMTP settings went with it, as they became dead), the test guard moved to it, one real test send to the owner's inbox |
 | 2 | Theme and helpers | `email-theme.json`, `theme.ts`, `components.ts`, `html` tagged template, `npm run email:preview`, unit tests |
 | 3 | Customer emails | The 13 customer emails moved to templates, one or two per commit, preview checked |
 | 4 | Staff and ops emails | The 6 staff emails, ops alert and ops digest |
-| 5 | Clean-up | Remove `@getbrevo/brevo`, `nodemailer`, `brevo.service.ts`, the SMTP code and settings (`EMAIL_SERVICE`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_SECURE`, `EMAIL_USER`, `EMAIL_PASSWORD`, `BREVO_TEMPLATE_*`); docs (`DOCUMENTATION.md`, `.env.example`, API docs) |
+| 5 | Clean-up | Remove the `@getbrevo/brevo`, `nodemailer` and `@types/nodemailer` packages; remaining docs |
 | 6 | Owner review and go-live | Real sends of every email to the owner; deploy; watch `EmailLog` and the Brevo webhook for a day |
 
 About 3 to 4 days. It can run alongside spec 061; both avoid each other's files.
@@ -161,28 +166,16 @@ About 3 to 4 days. It can run alongside spec 061; both avoid each other's files.
 | 2 | Keep SMTP as a fallback? | No: remove it. Sending is the Brevo API only, with one shared template that matches the storefront's theme **and layout** |
 | 3 | WhatsApp button and store hours in the customer email footer? | Yes, both |
 | 4 | Wording | Keep it where a normal shopper understands it; improve it where not. Changed wording is listed for the owner's review (phase 6) |
-| 5 | Reply address | **Open**, see below |
+| 5 | Reply address | `info@iqbalbookdepot.com` (`EMAIL_REPLY_TO`). The owner: every `@iqbalbookdepot.com` address is forwarded to the shop's Gmail. "Do not reply" lines go (phase 3) |
 
 So phase 6 needs no switch of provider; after the deploy the SMTP settings can be deleted from the Space.
 
 ### Question 5: where does a customer's reply go?
 
-Today (from the code): no email sets a reply address, so a reply goes to the sender, `EMAIL_FROM` (default
-`noreply@iqbalbookdepot.com`; the value on the Space was not read). The wording also contradicts itself:
-
-- "Please do not reply": verification, password reset, welcome, order receipt.
-- "Reply to this email": order delivered, abandoned cart, payment rejected, card payment failed, card payment expired.
-
-The domain's mail goes to Cloudflare Email Routing (MX records, looked up 2026-12-05). Whether `noreply@` or `info@`
-is forwarded to a real inbox was not checked.
-
-| Option | Effect |
-|---|---|
-| **A (recommended):** customer emails carry a reply address (new `EMAIL_REPLY_TO`) | A reply reaches the shop. The "do not reply" lines go |
-| B: no reply address | Keep "do not reply", remove every "reply to this email", point to WhatsApp and the footer contacts |
-
-For A the owner names the address (`info@iqbalbookdepot.com`, as in the site footer, if it is forwarded; or the shop's
-inbox directly) and confirms that a test mail to it arrives.
+Before this spec no email set a reply address, so a reply went to the sender (`EMAIL_FROM`), while the wording both
+forbade replies (verification, password reset, welcome, order receipt) and invited them (delivered, abandoned cart,
+payment rejected, card payment failed or expired). Because the whole domain is forwarded to the shop's Gmail, those
+replies still arrived. Customer emails now carry the reply address; emails to the shop carry none.
 
 ## 8. Carried in Phase 0: the storefront shows an old page once after a price change (2026-12-04)
 
