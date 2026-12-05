@@ -1696,6 +1696,9 @@ export const trackGuestOrder = async (email: string, orderNumber: string) => {
     displayNumber: order.displayNumber,
     status: order.status,
     paymentMethod: order.paymentMethod,
+    // An order the shop took itself has no receipt for the customer to upload (spec 054 §4.4). Only this answer to
+    // that question leaves the server, not how the order was entered.
+    receiptUploadAllowed: order.source !== "MANUAL",
     items: order.items.map((item) => ({
       id: item.id,
       productName: item.productName,
