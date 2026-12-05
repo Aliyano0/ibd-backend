@@ -260,3 +260,69 @@ templates in [062-email-sending-rework.md](./062-email-sending-rework.md), store
 **Recommendation:** do not refactor as part of the migration. Each item is its own small spec, done one at a time
 behind the existing tests and a browser check, starting with the email layout (backend) and the product cards
 (storefront), where a change today must be made 17 or 3 times.
+
+## 11. `.dockerignore`: measured, not applied (2026-12-05)
+
+The owner asked for non-production files to be left out to make the image smaller, then had the change **reverted**.
+`.dockerignore` is unchanged; this is the record for later.
+
+**It cannot make the image smaller.** `.dockerignore` limits what is sent to the build. The final stage copies only
+`dist`, `node_modules`, `package*.json` and `prisma`, so nothing excluded here was in the image.
+
+Measured with local builds of the same commit, with and without the additions below:
+
+| | Now | With the additions |
+|---|---|---|
+| Files sent to the build | 621, 7.5 MB | 244, 2.6 MB |
+| Final image | 785 MB | 785 MB |
+
+`dist`, `prisma` and the package files were identical in content in both images, and `node_modules` had the same files.
+
+**What the current file misses:**
+- It lists `spec`, but the folder is `specs`, so the specs, tests, root documents and, in local builds, untracked
+  documents are sent to the build. They stay out of the final image.
+- Only `.env`, `.env.local` and `.env.*.local` are listed; another name such as `.env.production` would be sent.
+  `.env.*` covers them.
+- The line "monitoring/ is gitignored (see .gitignore)." lacks its `#`.
+
+**Additions tried** (a `*` pattern matches the top folder only):
+
+```
+.env.*
+*.md
+spec
+specs
+tests
+jest.config.cjs
+test-load.js
+test-index-performance.js
+.claude
+.github
+.editorconfig
+.gitattributes
+.gitleaks.toml
+.nvmrc
+.prettierrc
+eslint.config.mjs
+create-admin.ts
+generate-token.ts
+make-admin.ts
+unlock-admin.ts
+update-user-role.ts
+verify-user.ts
+product-category-mappings.*
+email-previews
+public
+Dockerfile
+.dockerignore
+docker-compose.yml
+docker-*.sh
+deploy
+```
+
+The same file is used by the droplet workflow and the Hugging Face Space.
+
+**Where the size is** (needs `Dockerfile` or dependency changes, not looked into further): `node_modules` is 424 MB of
+the 785 MB, the largest being `@prisma` 167 MB, `prisma` 41 MB, `effect` 34 MB, `@electric-sql` 26 MB and
+`typescript` 24 MB. `dist` is 5 MB, of which about 3.4 MB is source maps and type files. This matters here because each
+deploy uploads the image to the droplet (§5).

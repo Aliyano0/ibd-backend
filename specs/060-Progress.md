@@ -16,3 +16,4 @@ Spec: [060-digitalocean-droplet-migration.md](./060-digitalocean-droplet-migrati
 | 9. Droplet setup + first deploy | §6 | ⬜ owner | | Needs the droplet, DNS and the Actions settings |
 | 10. Cutover | Google redirect, webhooks, Vercel `NEXT_PUBLIC_API_URL`, watch a day | ⬜ owner | | §6 |
 | 11. Retire the Space | Pause it, remove `deploy-production.yml` | ⬜ later | | After a quiet week |
+| 12. `.dockerignore` review | Smaller image | ⏸ not applied | 2026-12-05 | Owner had it reverted; it would not shrink the image. Findings in spec §11 |
