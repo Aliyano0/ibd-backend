@@ -1407,7 +1407,7 @@ All features are documented in the `specs/` directory:
       - Webhook integration for delivery events
       - Rate limiting (3/hour verification, 5/day password reset)
       - HMAC-SHA256 secure token signatures
-      - Backward compatible with existing Nodemailer setup
+      - Sending and templates replaced in December 2026: see "Email sending (spec 062)" at the end of this file
       - Status: Phase 1-4 Complete, Production Ready
 
 11. **Enhanced Logging** - `specs/016-enhanced-logging-system.md`
@@ -2263,7 +2263,7 @@ For issues, questions, or contributions, please refer to the project repository.
 
 **End of Documentation**
 
-## Email sending (spec 062, phase 1)
+## Email sending (spec 062)
 
 - All email goes through `services/email.service.ts` to `services/email/brevo-client.ts`: one `POST
   /v3/smtp/email`, 10 s timeout, one retry for `429`/`503` when the wait is 5 s or less, an idempotency key per email,
@@ -2281,3 +2281,7 @@ For issues, questions, or contributions, please refer to the project repository.
   link to must stay where they are: the storefront checks this in `tests/unit/email-links.test.ts`.
 - Internal emails (phase 4): `templates/staff-*.ts`, short footer, no reply address. Order notices link to
   `/admin/orders?order=<id>`. No email markup remains in `email.service.ts`, `ops-alert.service.ts` or the report jobs.
+- Settings: `BREVO_API_KEY`, `EMAIL_FROM`, `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO`, `EMAIL_LOGO_URL`, `ADMIN_EMAIL`,
+  `BREVO_WEBHOOK_SECRET`. `EMAIL_SERVICE`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_SECURE`, `EMAIL_USER`, `EMAIL_PASSWORD`
+  and `BREVO_TEMPLATE_*` are read by nothing since this spec: delete them from a deployment **after** it runs this
+  code, not before (the release before it still needs `EMAIL_SERVICE=brevo`).

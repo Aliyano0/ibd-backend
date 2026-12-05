@@ -48,13 +48,13 @@ Configure these in your Hugging Face Space Settings → Variables:
 - `JWT_SECRET` - JWT signing secret (min 32 chars)
 - `JWT_REFRESH_SECRET` - Refresh token secret (min 32 chars)
 
-**Email (Recommended):**
-- `EMAIL_HOST` - SMTP host (e.g., smtp.gmail.com)
-- `EMAIL_PORT` - SMTP port (e.g., 587)
-- `EMAIL_SECURE` - false for TLS
-- `EMAIL_USER` - SMTP username
-- `EMAIL_PASSWORD` - SMTP password/app password
-- `EMAIL_FROM` - From email address
+**Email (Recommended):** sent through Brevo's API (spec 062). Without a key nothing is sent.
+- `BREVO_API_KEY` - Brevo API key (secret)
+- `EMAIL_FROM` - From address, on a domain verified in Brevo
+- `EMAIL_FROM_NAME` - Sender name (default: Iqbal Book Depot)
+- `EMAIL_REPLY_TO` - Where customers' replies go (default: info@iqbalbookdepot.com)
+- `ADMIN_EMAIL` - Inbox for new-order notices and alerts
+- `BREVO_WEBHOOK_SECRET` - Secret for Brevo's delivery webhook
 
 **File Upload (Recommended):**
 - `CLOUDINARY_CLOUD_NAME` - Cloudinary cloud name
@@ -76,7 +76,7 @@ Configure these in your Hugging Face Space Settings → Variables:
 - **Authentication:** JWT with httpOnly cookies
 - **Validation:** Zod 4.4.3
 - **File Storage:** Cloudinary
-- **Email:** Nodemailer (SMTP)
+- **Email:** Brevo transactional API
 
 ## Deployment on Hugging Face Spaces
 

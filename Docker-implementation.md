@@ -180,8 +180,7 @@ JWT_SECRET="your-secure-secret-min-32-chars"
 JWT_REFRESH_SECRET="your-secure-refresh-secret-min-32-chars"
 
 # Email (if using)
-EMAIL_USER="your-email@example.com"
-EMAIL_PASSWORD="your-app-password"
+BREVO_API_KEY="your-brevo-api-key"
 EMAIL_FROM="noreply@iqbalbookdepot.com"
 
 # Cloudinary (if using)
@@ -200,9 +199,6 @@ PORT=5000
 FRONTEND_URL=http://localhost:3000
 JWT_ACCESS_TOKEN_EXPIRY=15m
 JWT_REFRESH_TOKEN_EXPIRY=7d
-EMAIL_HOST=smtp.gmail.com
-EMAIL_PORT=587
-EMAIL_SECURE=false
 LOG_LEVEL=info
 ```
 
@@ -437,7 +433,7 @@ docker push account-id.dkr.ecr.region.amazonaws.com/ibd-backend:latest
 
 - [ ] Set strong JWT secrets
 - [ ] Configure production database URL
-- [ ] Set up SMTP for email
+- [ ] Set the Brevo API key and a verified sender address
 - [ ] Configure Cloudinary credentials
 - [ ] Set FRONTEND_URL to production domain
 - [ ] Enable HTTPS/TLS
@@ -485,10 +481,10 @@ nc -zv your-db-host 5432
 docker-compose logs ibd-backend | grep -i email
 ```
 
-**Verify SMTP credentials:**
-- EMAIL_USER and EMAIL_PASSWORD are set
-- Using correct SMTP host and port
-- Using App Password for Gmail
+**Verify the Brevo settings:**
+- `BREVO_API_KEY` is set
+- `EMAIL_FROM` is on a domain verified in Brevo
+- The reason for a failed send is in the `email_logs` table
 
 ### Health Check Failing
 

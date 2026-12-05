@@ -22,7 +22,7 @@ Make sure to set these critical variables:
 - `DATABASE_URL` - Your Neon PostgreSQL connection string
 - `JWT_SECRET` - Strong secret for JWT tokens
 - `JWT_REFRESH_SECRET` - Strong secret for refresh tokens
-- `EMAIL_USER` and `EMAIL_PASSWORD` - SMTP credentials
+- `BREVO_API_KEY`, `EMAIL_FROM` - email through Brevo (without a key nothing is sent)
 - `CLOUDINARY_*` - Cloudinary credentials
 
 ### 2. Build the Docker Image

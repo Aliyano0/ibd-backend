@@ -85,6 +85,16 @@ the storefront. The amount-mismatch alert, report, alert and digest were trigger
 | 46 | Unit: `email-staff.test.ts`, the Karachi date in `xpay-reconcile-report.test.ts` | ✅ |
 | 47 | Real inboxes for the internal emails; the signed receipt picture from real Cloudinary | owner, phase 6 |
 
+## Phase 5: clean-up (2026-12-05)
+
+| # | Case | Status |
+|---|---|---|
+| 48 | The three packages are gone from `package.json`, the lockfile and `node_modules`; nothing else changed in the lockfile | ✅ |
+| 49 | Format, typecheck, build, lint and the full test suite pass without them | ✅ 125 suites, 2,268 tests; `npm audit --audit-level=high` passes, with the same 20 moderate findings as before |
+| 50 | Production Docker image: builds from the lockfile, starts with a local database, health check 200 | ✅ |
+| 51 | In that image, registering sends nothing without a key and logs the verification email | ✅ |
+| 52 | `tsc` memory and file count recorded before and after (spec §5) | ✅ |
+
 ## Still to run
 
 | # | Case | Status |

@@ -206,6 +206,26 @@ see it in Gmail (web and Android), iOS Mail and Outlook.
 
 About 3 to 4 days. It can run alongside spec 061; both avoid each other's files.
 
+**As built (phase 5, 2026-12-05).** `@getbrevo/brevo`, `nodemailer` and `@types/nodemailer` are uninstalled; no other
+package left or changed with them (the lockfile only lost their three entries). Code had stopped using them in phase 1.
+
+| Measure | Production release (`e7c67de`) | This branch |
+|---|---|---|
+| Files TypeScript reads | 1,393 | 582 |
+| `tsc` memory after garbage collection (3 runs) | 428 MB | 407 MB |
+| `node_modules` on disk, before and after removing the three | 554 MB | 533 MB |
+
+The drop in files came with phase 1, when the SDK stopped being imported. The memory gain is small (about 5%). Readings
+without forced garbage collection vary from 469 to 576 MB for the same input and show no difference.
+
+Checked: the production Docker image builds from the new lockfile (`npm ci`), contains neither package, starts against a
+local database, answers the health check and registers an account; with no key the verification email is logged, not
+sent.
+
+Documents updated: `README.md`, `README_HF.md`, `DOCKER.md`, `Docker-implementation.md`, `HUGGINGFACE_DEPLOYMENT.md`,
+`PRD.md`, `DOCUMENTATION.md`; older email specs marked superseded. The parked monitoring stack's own SMTP notes
+(`monitoring/reference/`) are about Alertmanager, not the app, and are unchanged.
+
 ## 6. Planned checks (test-case file written as each phase is built)
 
 - Each template: renders with sample data; every dynamic value is escaped (a name like `<b>"x"</b> {{params.x}}`
