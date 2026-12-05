@@ -102,7 +102,7 @@ the storefront. The amount-mismatch alert, report, alert and digest were trigger
 | 53 | 22 samples (14 customer, 8 shop, including the reconciliation report and the monitoring digest from their own builders): no page overflow at 320, 375 and 700 px before sending | ✅ |
 | 54 | All 22 sent through Brevo to the shop inbox, each accepted with its own message id; plain text included, reply address on customer ones | ✅ |
 | 55 | The owner's review in the inbox (Gmail web and phone, and other mail apps if used) | owner |
-| 56 | After the deploy: one real order, a day of `email_logs` and webhook lines, then the settings in spec §5.1 deleted | owner, after deploy |
+| 56 | After the deploy: one real order, a day of `email_logs` and webhook lines, then the settings in spec §5.1 deleted | 🔶 live guest order placed by the owner on 2026-12-05: the email works. A day of watching and the deletion are still to do |
 
 ## Changes after the owner's review (2026-12-05)
 
