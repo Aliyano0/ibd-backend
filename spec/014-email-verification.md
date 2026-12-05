@@ -1,5 +1,8 @@
 # 014 - Email Verification System
 
+> **Superseded in part (December 2026, `specs/062-email-sending-rework.md`):** SMTP, Nodemailer, the Brevo SDK,
+> `EMAIL_SERVICE` and the old templates are gone. Kept as history.
+
 **Date:** 2026-06-22
 **Status:** Completed
 **Version:** 1.0.0

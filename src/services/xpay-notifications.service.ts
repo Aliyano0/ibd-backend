@@ -5,7 +5,7 @@
  * split exists for one reason: every function here is safe to call detached. §10
  * requires the sends to happen **after** the webhook 2xx, so the transitions fire
  * these through `runDetached` — which means a problem with an email (no address, a
- * template that throws, an SMTP outage) must never reach the payment path.
+ * template that throws, a mail provider outage) must never reach the payment path.
  *
  * Each function therefore:
  *  · loads only the fields it needs and **skips with a warning** when no recipient

@@ -143,7 +143,7 @@ ibd-backend/
 | Validation | Zod | 4.4.3 |
 | Authentication | JWT | jsonwebtoken 9.0.2 |
 | File Storage | Cloudinary | cloudinary 2.6.2 |
-| Email | Nodemailer | 6.9.17 |
+| Email | Brevo transactional API (`fetch`) | v3 |
 | Logging | Winston | 3.17.0 |
 | Testing | Jest + Supertest | Latest |
 
@@ -166,7 +166,7 @@ ibd-backend/
 - Node.js 20.x or higher
 - PostgreSQL database (Neon recommended)
 - Cloudinary account (for image uploads)
-- SMTP server (for emails)
+- Brevo account with a verified sender domain (for emails)
 
 ### Installation
 
@@ -211,13 +211,11 @@ ibd-backend/
    CLOUDINARY_API_KEY="your-api-key"
    CLOUDINARY_API_SECRET="your-api-secret"
 
-   # Email
-   EMAIL_HOST="smtp.gmail.com"
-   EMAIL_PORT="587"
-   EMAIL_SECURE="false"
-   EMAIL_USER="your-email@gmail.com"
-   EMAIL_PASSWORD="your-app-password"
+   # Email (Brevo API; leave the key empty to send nothing)
+   BREVO_API_KEY=""
+   BREVO_WEBHOOK_SECRET="your-webhook-secret"
    EMAIL_FROM="noreply@iqbalbookdepot.com"
+   EMAIL_REPLY_TO="info@iqbalbookdepot.com"
 
    # Server
    PORT="5000"
@@ -1409,7 +1407,7 @@ All features are documented in the `specs/` directory:
       - Webhook integration for delivery events
       - Rate limiting (3/hour verification, 5/day password reset)
       - HMAC-SHA256 secure token signatures
-      - Backward compatible with existing Nodemailer setup
+      - Sending and templates replaced in December 2026: see "Email sending (spec 062)" at the end of this file
       - Status: Phase 1-4 Complete, Production Ready
 
 11. **Enhanced Logging** - `specs/016-enhanced-logging-system.md`
@@ -1797,11 +1795,10 @@ GOOGLE_CALLBACK_URL=https://ibd-landhi-ibd-backend.hf.space/api/v1/auth/google/c
 CLOUDINARY_CLOUD_NAME
 CLOUDINARY_API_KEY
 CLOUDINARY_API_SECRET
-EMAIL_HOST
-EMAIL_PORT
-EMAIL_USER
-EMAIL_PASSWORD
+BREVO_API_KEY
+BREVO_WEBHOOK_SECRET
 EMAIL_FROM
+EMAIL_REPLY_TO
 FRONTEND_URL
 ```
 
@@ -2265,3 +2262,30 @@ For issues, questions, or contributions, please refer to the project repository.
 ---
 
 **End of Documentation**
+
+## Email sending (spec 062)
+
+- All email goes through `services/email.service.ts` to `services/email/brevo-client.ts`: one `POST
+  /v3/smtp/email`, 10 s timeout, one retry for `429`/`503` when the wait is 5 s or less, an idempotency key per email,
+  and a circuit breaker that pauses calls for a minute after five server or network failures in a row. SMTP,
+  Nodemailer and the Brevo SDK are no longer used.
+- Every send leaves an `EmailLog` row; the Brevo webhook updates it by message id, with or without angle brackets.
+- Customer emails carry `EMAIL_REPLY_TO`; emails to the shop do not.
+- Tests cannot reach Brevo: `tests/setup.ts` empties the key and fails a test that tries.
+- Shared look (phase 2): `services/email/` (`theme.ts` with `email-theme.json`, `html.ts` escaping by default,
+  `components.ts`, `plain-text.ts`). `npm run email:preview` writes sample emails to `email-previews/`.
+  `EMAIL_LOGO_URL` overrides the logo; links use `FRONTEND_URL`.
+- Customer emails (phase 3): one template per email in `services/email/templates/`; `email.service.ts` builds the data,
+  renders and sends it with a plain-text version. Order dates are printed in Karachi time. The saved-checkout email is
+  priced by `savedCheckoutEmail` (`draft-order.service.ts`), the same pricing the resume link shows. Pages the emails
+  link to must stay where they are: the storefront checks this in `tests/unit/email-links.test.ts`.
+- Internal emails (phase 4): `templates/staff-*.ts`, short footer, no reply address. Order notices link to
+  `/admin/orders?order=<id>`. No email markup remains in `email.service.ts`, `ops-alert.service.ts` or the report jobs.
+- Settings: `BREVO_API_KEY`, `EMAIL_FROM`, `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO`, `EMAIL_LOGO_URL`, `ADMIN_EMAIL`,
+  `BREVO_WEBHOOK_SECRET`. `EMAIL_SERVICE`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_SECURE`, `EMAIL_USER`, `EMAIL_PASSWORD`
+  and `BREVO_TEMPLATE_*` are read by nothing since this spec: delete them from a deployment only **after** it has run
+  this code for a day (the release before it still needs `EMAIL_SERVICE=brevo`). Steps: spec 062 §5.1.
+- Header: a navy band with the storefront's `ibd-logo-main.png`; `EMAIL_LOGO_URL` replaces it (for the planned
+  navy-background logo). Requirements and steps: `specs/062-email-logo-guide.md`.
+- Shop-taken orders have no receipt upload: `POST /orders/track` returns `receiptUploadAllowed`, and
+  `POST /orders/:orderId/receipt` refuses a manual order with `400` (spec 062 §10).

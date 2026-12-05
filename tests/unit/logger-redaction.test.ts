@@ -181,7 +181,7 @@ describe("logger credential redaction (spec 041 A3 enforcement #2)", () => {
     it("scrubs PII interpolated into a message, where no key exists", async () => {
       const logger = (await import("@utils/logger.js")).default;
 
-      // Shaped like the real call site in brevo.service.ts
+      // Shaped like a message that has an address written into it
       // ("Email to ${to} failed but operation will continue"), which key-matching
       // cannot reach because the address is already inside the string.
       logger.warn(`Email to ${EMAIL} failed but operation will continue`);

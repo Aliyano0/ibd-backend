@@ -1,4 +1,5 @@
 import { collapseKitLines } from "@services/kit-email.js";
+import { buildOrderReceiptData } from "@services/order-email.service.js";
 import { prisma } from "@config/database.js";
 import { BadRequestError, NotFoundError, ConflictError } from "@utils/errors.js";
 import logger from "@utils/logger.js";
@@ -15,7 +16,6 @@ import {
 } from "./email.service.js";
 import { getSignedReceiptUrl } from "./receipt-url.service.js";
 import { emailGiftWrap } from "@services/gift-wrap.service.js";
-import type { CreateOrderData } from "@validators/order.validator.js";
 
 // ============================================
 // ADMIN PAYMENT VERIFICATION SERVICES (Spec 023)
@@ -256,62 +256,10 @@ export const verifyPayment = async (
             customerName,
           });
 
-          // Admin: standard order notification — same email COD orders get
-          // at checkout, following the established orderEmailData shape
-          const shippingAddr = JSON.parse(fullOrder.shippingAddress as string) as Partial<
-            CreateOrderData["shippingAddress"]
-          >;
-          await sendAdminOrderNotification({
-            orderId: fullOrder.id,
-            orderNumber: fullOrder.orderNumber,
-            displayNumber: fullOrder.displayNumber,
-            orderDate: fullOrder.createdAt.toLocaleDateString("en-US", {
-              year: "numeric",
-              month: "long",
-              day: "numeric",
-              hour: "2-digit",
-              minute: "2-digit",
-            }),
-            customerName,
-            customerEmail,
-            userId: fullOrder.userId ?? "",
-            items: collapseKitLines(fullOrder.items).map((item) => {
-              let variantAttributes: Record<string, string> | null = null;
-              if (item.variantAttributes) {
-                try {
-                  variantAttributes =
-                    typeof item.variantAttributes === "string"
-                      ? (JSON.parse(item.variantAttributes) as Record<string, string>)
-                      : (item.variantAttributes as Record<string, string>);
-                } catch {
-                  variantAttributes = item.variantAttributes as Record<string, string>;
-                }
-              }
-              return {
-                name: item.productName,
-                sku: item.sku,
-                quantity: item.quantity,
-                unitPrice: Number(item.unitPrice),
-                totalPrice: Number(item.totalPrice),
-                variantName: item.variantName,
-                variantAttributes,
-                giftWrap: emailGiftWrap(item),
-              };
-            }),
-            subtotal: Number(fullOrder.subtotal),
-            giftWrapTotal: Number(fullOrder.giftWrapTotal),
-            total: Number(fullOrder.total),
-            paymentMethod: fullOrder.paymentMethod,
-            shippingAddress: {
-              fullName: shippingAddr.fullName || "",
-              phoneNumber: shippingAddr.phoneNumber || "",
-              addressLine1: shippingAddr.addressLine1 || "",
-              addressLine2: shippingAddr.addressLine2,
-              city: shippingAddr.city || "",
-              postalCode: shippingAddr.postalCode || "",
-              country: shippingAddr.country || "Pakistan",
-            },
-          });
+          // Admin: the same new-order notice a cash order gets at checkout, built the same way
+          await sendAdminOrderNotification(
+            buildOrderReceiptData(fullOrder, { customerEmail, customerName }),
+          );
         }
       } else {
         // `updatedPayment` (the row written inside the transaction) — NOT

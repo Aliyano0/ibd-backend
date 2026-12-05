@@ -30,7 +30,7 @@ const { default: orderRoutes } = await import("@routes/order.routes.js");
 const { default: cartRoutes } = await import("@routes/cart.routes.js");
 const { clearPublicCacheOnWrite } = await import("@utils/public-cache.js");
 const { createOrder, cancelOrder } = await import("@services/order.service.js");
-const { createOrUpdateDraft, resumeDraft, draftEmailItems } =
+const { createOrUpdateDraft, resumeDraft, savedCheckoutEmail } =
   await import("@services/draft-order.service.js");
 const { createManualOrder } = await import("@services/manual-order.service.js");
 const { createDraftOrderSchema } = await import("@validators/payment.validator.js");
@@ -874,10 +874,10 @@ describeDb("Kits in baskets and orders (spec 057 phase 4b)", () => {
         kits: [{ kitId: kitA, quantity: 2, choices: choiceS() }],
       });
       const row = await prisma.draftOrder.findFirstOrThrow({ where: { id: saved.draftOrderId } });
-      const items = await draftEmailItems(row);
-      expect(items).toEqual([
-        { name: `${runId} full`, quantity: 1, price: 1000 },
-        { name: `${runId} kit a`, quantity: 2, price: 1200 },
+      const email = await savedCheckoutEmail(row);
+      expect(email.items).toEqual([
+        { name: `${runId} full`, quantity: 1, price: 1000, total: 1000 },
+        { name: `${runId} kit a`, quantity: 2, price: 1200, total: 2400 },
       ]);
     });
   });

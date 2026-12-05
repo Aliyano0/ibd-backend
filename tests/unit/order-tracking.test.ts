@@ -102,6 +102,18 @@ describe("trackGuestOrder", () => {
     expect(messages[0]).toBe("Order not found or email does not match");
   });
 
+  it("says whether a receipt can be uploaded, without saying how the order was entered", async () => {
+    for (const [source, allowed] of [
+      ["WEB", true],
+      ["MANUAL", false],
+    ] as const) {
+      findFirst.mockResolvedValueOnce({ ...row, source });
+      const result = await trackGuestOrder("sara@example.com", "IBD-QK418");
+      expect(result.receiptUploadAllowed).toBe(allowed);
+      expect(result).not.toHaveProperty("source");
+    }
+  });
+
   it("returns both numbers and no internal fields", async () => {
     const result = await trackGuestOrder("sara@example.com", "IBD-QK418");
     expect(result.displayNumber).toBe("IBD-QK418");

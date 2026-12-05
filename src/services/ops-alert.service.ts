@@ -28,6 +28,7 @@
  */
 
 import { sendOpsAlertEmail } from "./email.service.js";
+import { opsAlertHtml } from "./email/templates/staff-report.js";
 import { describeError } from "@utils/describe-error.js";
 import logger from "@utils/logger.js";
 
@@ -73,23 +74,6 @@ export const resetAlertDedupe = (): void => {
   lastAlertAt.clear();
 };
 
-const alertHtml = (alert: OpsAlert): string => `
-  <!DOCTYPE html>
-  <html lang="en">
-  <head><meta charset="UTF-8"><title>${alert.title}</title></head>
-  <body style="margin:0;padding:16px;background-color:#f4f5f7;font-family:Arial,Helvetica,sans-serif;color:#333;">
-    <div style="max-width:600px;margin:0 auto;background:#fff;border-radius:8px;padding:24px 20px;">
-      <h2 style="margin-top:0;font-size:19px;color:#b91c1c;">${alert.title}</h2>
-      ${alert.details?.length ? `<ul>${alert.details.map((line) => `<li>${line}</li>`).join("")}</ul>` : ""}
-      <p style="font-size:13px;color:#666;">
-        Metric: <code>${alert.metric}</code> — see spec 041 §13. This alert repeats at most once per
-        quiet period; the underlying event is also in the application log.
-      </p>
-    </div>
-  </body>
-  </html>
-`;
-
 /**
  * Emails ops about one §13 event. Safe to call from a request path: it never
  * throws and never awaits anything slow before the caller can respond (callers that
@@ -123,7 +107,11 @@ export const alertOps = async (alert: OpsAlert): Promise<void> => {
   }
 
   try {
-    await sendOpsAlertEmail(recipient, `[IBD ops] ${alert.title}`, alertHtml(alert));
+    await sendOpsAlertEmail(
+      recipient,
+      `[IBD ops] ${alert.title}`,
+      opsAlertHtml({ ...alert, quietMinutes: dedupeMinutes }),
+    );
   } catch (error) {
     logger.error("Ops alert email could not be sent", {
       metric: alert.metric,

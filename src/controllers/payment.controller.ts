@@ -184,6 +184,13 @@ export const reUploadReceipt = async (
       throw new BadRequestError("This order was not paid via bank transfer");
     }
 
+    // The storefront shows no upload button for these; this refuses the request itself (spec 054 §4.4)
+    if (order.source === "MANUAL") {
+      throw new BadRequestError(
+        "This order was taken by our team. Please contact us about its payment.",
+      );
+    }
+
     if (order.status !== "PAYMENT_REJECTED" && order.status !== "PENDING") {
       throw new BadRequestError(
         "Receipts can only be re-uploaded for rejected or pending payment orders",

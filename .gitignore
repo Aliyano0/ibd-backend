@@ -12,6 +12,9 @@ pnpm-debug.log*
 .env.test.local
 .env.production.local
 
+# Sample emails written by `npm run email:preview`
+email-previews/
+
 # Build outputs
 dist/
 build/

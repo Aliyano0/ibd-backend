@@ -11,8 +11,15 @@ jest.unstable_mockModule("@config/database.js", () => ({
   prisma: { emailLog: { create: jest.fn(async () => ({})) } },
 }));
 
-const { sendOrderDeliveredEmail, sendXPayPaymentFailedEmail, giftWrapLineHtml } =
+const { sendOrderDeliveredEmail, sendXPayPaymentFailedEmail } =
   await import("@services/email.service.js");
+const { orderItemsTable } = await import("@services/email/components.js");
+
+/** One order line as every email that lists items prints it */
+const itemLine = (giftWrap: { fee: number; message: string | null } | null | undefined): string =>
+  String(
+    orderItemsTable([{ name: "Diary", quantity: 1, unitPrice: 500, totalPrice: 500, giftWrap }]),
+  );
 
 const captured = () =>
   log.info.mock.calls
@@ -63,20 +70,20 @@ describe("order emails use the short number", () => {
 
 describe("gift wrap in order emails (spec 047)", () => {
   it("shows the fee and the printed message under the item", () => {
-    const html = giftWrapLineHtml({ fee: 200, message: "Happy birthday Sara!" });
-    expect(html).toContain("Gift wrap (+Rs. 200)");
+    const html = itemLine({ fee: 200, message: "Happy birthday Sara!" }).replace(/\s+/g, " ");
+    expect(html).toContain("Gift wrap +Rs. 200");
     expect(html).toContain("Happy birthday Sara!");
   });
 
   it("escapes the customer-typed message so it can never inject markup into the owner's inbox", () => {
-    const html = giftWrapLineHtml({ fee: 200, message: "<script>alert(1)</script> \"x\" & 'y'" });
+    const html = itemLine({ fee: 200, message: "<script>alert(1)</script> \"x\" & 'y'" });
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;");
     expect(html).toContain("&amp;");
   });
 
   it("prints nothing for an unwrapped line", () => {
-    expect(giftWrapLineHtml(null)).toBe("");
-    expect(giftWrapLineHtml(undefined)).toBe("");
+    expect(itemLine(null)).not.toContain("Gift wrap");
+    expect(itemLine(undefined)).not.toContain("Gift wrap");
   });
 });

@@ -13,7 +13,7 @@ This guide walks you through deploying the IBD Backend API to Hugging Face Space
 - Hugging Face account (free): https://huggingface.co/join
 - Git installed locally
 - Neon PostgreSQL database (free tier available)
-- Email SMTP credentials (optional but recommended)
+- Brevo account with a verified sender domain (optional but recommended)
 - Cloudinary account (optional but recommended)
 
 ## Deployment Steps
@@ -156,35 +156,25 @@ This guide walks you through deploying the IBD Backend API to Hugging Face Space
    Value: your-refresh-secret-key-min-32-chars-change-in-production
    ```
 
-   **Email (Recommended):**
+   **Email (Recommended):** sent through Brevo's API. Without a key nothing is sent.
    ```
-   Name: EMAIL_HOST
-   Value: smtp.gmail.com
-   ```
-
-   ```
-   Name: EMAIL_PORT
-   Value: 587
-   ```
-
-   ```
-   Name: EMAIL_SECURE
-   Value: false
-   ```
-
-   ```
-   Name: EMAIL_USER
-   Value: your-email@gmail.com
-   ```
-
-   ```
-   Name: EMAIL_PASSWORD
-   Value: your-app-password
+   Name: BREVO_API_KEY
+   Value: your-brevo-api-key
    ```
 
    ```
    Name: EMAIL_FROM
    Value: noreply@iqbalbookdepot.com
+   ```
+
+   ```
+   Name: ADMIN_EMAIL
+   Value: the-shop-inbox@example.com
+   ```
+
+   ```
+   Name: BREVO_WEBHOOK_SECRET
+   Value: a-long-random-string
    ```
 
    **Cloudinary (Recommended):**
@@ -225,7 +215,8 @@ This guide walks you through deploying the IBD Backend API to Hugging Face Space
      - `JWT_REFRESH_SECRET`
      - `DATABASE_URL`
      - `DIRECT_URL`
-     - `EMAIL_PASSWORD`
+     - `BREVO_API_KEY`
+     - `BREVO_WEBHOOK_SECRET`
      - `CLOUDINARY_API_SECRET`
 
 ### Step 6: Wait for Build
@@ -413,12 +404,12 @@ docker logs <container-id> | grep "database"
 
 **Check logs for email errors:**
 1. Go to Space → Logs
-2. Search for "email" or "smtp"
+2. Search for "email"
 
 **Verify:**
-- EMAIL_USER and EMAIL_PASSWORD are set
-- Using App Password for Gmail (not regular password)
-- SMTP host and port are correct
+- `BREVO_API_KEY` is set
+- `EMAIL_FROM` is on a domain verified in Brevo
+- The reason for a failed send is in the `email_logs` table
 
 ### CORS Issues
 
@@ -686,7 +677,7 @@ Use this checklist for deployment:
 - [ ] Code tested locally with Docker
 - [ ] README_HF.md ready with correct frontmatter
 - [ ] Neon database created and accessible
-- [ ] Email SMTP credentials ready
+- [ ] Brevo API key ready
 - [ ] Cloudinary credentials ready (optional)
 
 **Deployment:**

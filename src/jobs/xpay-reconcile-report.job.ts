@@ -13,6 +13,11 @@
 import { prisma } from "@config/database.js";
 import { XPAY_CONFIG } from "@config/xpay.js";
 import { sendXPayReconcileReportEmail } from "@services/email.service.js";
+import {
+  reportEmailHtml,
+  type ReportEmailSection,
+} from "@services/email/templates/staff-report.js";
+import { karachiDateTime } from "@services/email/templates/shared.js";
 import { describeError } from "@utils/describe-error.js";
 import { xpayMetrics } from "@utils/metrics.js";
 import logger from "@utils/logger.js";
@@ -38,6 +43,12 @@ export interface ReconcileReportInput {
   deadLettered: ReportRow[];
   acceptedUnapplied: ReportRow[];
 }
+
+const STATUS: Record<ReportSection["status"], Pick<ReportEmailSection, "state" | "tone">> = {
+  clean: { state: "clean", tone: "ok" },
+  findings: { state: "NEEDS REVIEW", tone: "attention" },
+  untracked: { state: "not tracked", tone: "unknown" },
+};
 
 const section = (title: string, rows: ReportRow[], cleanSummary: string): ReportSection =>
   rows.length > 0
@@ -85,21 +96,9 @@ export const buildReconcileReport = (
   ];
 
   const attention = sections.filter((entry) => entry.status === "findings");
-  const bodyRows = sections
-    .map((entry) => {
-      const badge =
-        entry.status === "findings" ? "⚠️ NEEDS REVIEW" : entry.status === "clean" ? "✅" : "ℹ️";
-
-      const rows = entry.rows
-        .map((row) => `<li>${row.label}${row.detail ? ` — <code>${row.detail}</code>` : ""}</li>`)
-        .join("");
-
-      return `<h3>${badge} ${entry.title}</h3><p>${entry.summary}</p>${rows ? `<ul>${rows}</ul>` : ""}`;
-    })
-    .join("");
-
-  const generatedAt = new Date().toISOString();
-  const day = generatedAt.slice(0, 10);
+  const generatedAt = new Date();
+  // The shop's own date: the job runs at night in Karachi, when the server (on UTC) is still on the day before
+  const day = generatedAt.toLocaleDateString("en-CA", { timeZone: "Asia/Karachi" });
 
   // The subject is what gets triaged from a phone lock screen, so a single problem
   // is named outright. With several, a count keeps it readable — the body has the
@@ -113,12 +112,22 @@ export const buildReconcileReport = (
 
   return {
     subject,
-    html:
-      `<h2>XPay daily reconciliation report</h2><p>Generated ${generatedAt}</p>` +
-      (attention.length > 0
-        ? `<p><strong>Needs review: ${attention.map((entry) => entry.title).join(" · ")}</strong></p>`
-        : "<p>No money is unaccounted for.</p>") +
-      bodyRows,
+    html: reportEmailHtml({
+      title: subject,
+      heading: "Online payment reconciliation",
+      intro: `Generated ${karachiDateTime(generatedAt)} (Karachi time).${
+        attention.length ? "" : " No money is unaccounted for."
+      }`,
+      attention: attention.length
+        ? `Needs review: ${attention.map((entry) => entry.title).join(" · ")}`
+        : undefined,
+      sections: sections.map((entry) => ({
+        title: entry.title,
+        summary: entry.summary,
+        rows: entry.rows,
+        ...STATUS[entry.status],
+      })),
+    }),
     hasFindings: attention.length > 0,
     sections,
   };

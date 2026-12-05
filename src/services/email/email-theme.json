@@ -1,0 +1,28 @@
+{
+  "colors": {
+    "navy": "#2d3473",
+    "navy-deep": "#1e2552",
+    "dark": "#1a1a2e",
+    "cream": "#f9f8f5",
+    "border": "#e5e7eb",
+    "clay": "#b4654a",
+    "clay-dark": "#9c5238",
+    "clay-soft": "#f6e9e4",
+    "sage": "#4f7a62",
+    "sage-soft": "#e6efe9",
+    "amber": "#9a6a26",
+    "whatsapp": "#25784a"
+  },
+  "fonts": { "heading": "Fraunces", "body": "DM Sans" },
+  "store": {
+    "name": "Iqbal Book Depot",
+    "addressLines": ["QTR 43/1 4/D Landhi 6, Karachi", "Sindh 75160, Pakistan"],
+    "hours": ["Mon – Sun: 10am – 10pm", "Friday: 12pm – 6pm"],
+    "phoneDisplay": "+92 333 2359864",
+    "phoneTel": "+923332359864",
+    "email": "info@iqbalbookdepot.com",
+    "whatsappNumber": "923332359864",
+    "facebook": "https://www.facebook.com/ibd06/",
+    "instagram": "https://www.instagram.com/iqbalbookdepot06/"
+  }
+}

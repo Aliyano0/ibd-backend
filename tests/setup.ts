@@ -2,6 +2,7 @@
 
 import dotenv from "dotenv";
 import { assertSafeTestDatabase, OPT_OUT_VARIABLE } from "./helpers/database-guard.js";
+import { blockBrevo, takeBlockedBrevoCalls } from "./helpers/brevo-guard.js";
 
 // Read BEFORE `.env` is loaded, so only the shell can opt out of the guard: a line left in `.env` does not count.
 const hostAllowedByShell = process.env[OPT_OUT_VARIABLE];
@@ -69,22 +70,15 @@ process.env.XPAY_API_SIGNATURE_SECRET = "unit-test-api-signature-secret";
 process.env.XPAY_API_WEBHOOK_SECRET = "unit-test-webhook-hmac-secret";
 process.env.XPAY_SDK_URL = "https://js.xstak.com/v5/xpay-stage.js";
 
-// Spec 041 §10 (G-1/G-2): the XPay transitions now send customer + admin email, and
-// the DB-backed suites drive those transitions for real. Loading `.env` above has
-// already loaded a developer's `.env`, which on a working checkout carries live Brevo
-// credentials — so without this guard a `npm test` emailed a real provider (and the
-// admin alert address) from the test process. Verified: 21 provider sends in one run of
-// the XPay suites, including "Payment could not be completed" and the amount-mismatch
-// alert for throwaway fixtures.
-//
-// Forced to the local, credential-less path instead: `sendViaNodemailer` then only logs
-// "would be sent" and writes an `EmailLog` row with status FAILED, so the notification
-// code is still exercised end to end without a network call. Assigned explicitly rather
-// than deleted because `email.service.ts` reads these at module load and would otherwise
-// fall back to a real `smtp.gmail.com` transport built from the remaining values.
-process.env.EMAIL_SERVICE = "nodemailer";
-process.env.EMAIL_USER = "";
-process.env.EMAIL_PASSWORD = "";
+// Spec 041 §10 (G-1/G-2): the XPay transitions send customer and admin email, and the DB-backed suites drive them for
+// real. `.env` above may hold a live Brevo key, and one test run once emailed 21 real messages. So the key is emptied
+// (assigned, not deleted: nothing may put it back), which makes the sender only log and record the email; and a
+// request to Brevo from a test is refused and fails that test (spec 062 §4.1).
+process.env.BREVO_API_KEY = "";
+blockBrevo();
+afterEach(() => {
+  expect(takeBlockedBrevoCalls()).toEqual([]);
+});
 
 // Add any global test utilities or mocks here
 // For example: jest.setTimeout(10000);

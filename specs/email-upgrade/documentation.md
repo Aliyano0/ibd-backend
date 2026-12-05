@@ -1,5 +1,8 @@
 # Email System Upgrade - Documentation
 
+> **Superseded in part (December 2026, `specs/062-email-sending-rework.md`):** SMTP, Nodemailer, the Brevo SDK,
+> `EMAIL_SERVICE` and the old templates are gone. Kept as history.
+
 **Version**: 3.0
 **Last Updated**: July 15, 2026
 **Status**: Phase 1-4 Complete, Production Ready
