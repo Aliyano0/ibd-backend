@@ -226,6 +226,49 @@ Documents updated: `README.md`, `README_HF.md`, `DOCKER.md`, `Docker-implementat
 `PRD.md`, `DOCUMENTATION.md`; older email specs marked superseded. The parked monitoring stack's own SMTP notes
 (`monitoring/reference/`) are about Alertmanager, not the app, and are unchanged.
 
+### 5.1 Go-live (phase 6)
+
+**Before the deploy**
+
+- The owner has reviewed the sample emails (22 sent to the shop inbox on 2026-12-05, subjects `[SAMPLE nn/22]`).
+- On the Space, `FRONTEND_URL` is the shop's public address: every link in the new emails is built from it.
+- No database migration and no new required setting come with this spec.
+
+**Deploy, backend first**
+
+1. Backend: merge `feat/email-rework` into `main`, push, wait for CI to pass, then run the "Deploy production" workflow
+   on `main` and type `deploy`.
+2. Storefront: merge `feat/email-rework` into `main` and push (Vercel deploys it).
+
+**After the deploy**
+
+- Place one real order and check that both the customer's email and the shop's notice arrive.
+- For a day, watch the `email_logs` table (failed sends) and the Brevo webhook lines in the Space log.
+
+**Then delete these from the Space** (Settings → Variables and secrets), those of them that are there. The new code
+reads none of them.
+
+| Delete | What it was for |
+|---|---|
+| `EMAIL_SERVICE` | Chose between SMTP and Brevo |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_SECURE` | SMTP server |
+| `EMAIL_USER`, `EMAIL_PASSWORD` | SMTP login |
+| `BREVO_TEMPLATE_VERIFICATION`, `BREVO_TEMPLATE_PASSWORD_RESET`, `BREVO_TEMPLATE_WELCOME`, `BREVO_TEMPLATE_ORDER_CONFIRMATION` | Templates kept in the Brevo dashboard, never used |
+
+**Delete them only after the new release has run for a day.** The release before it (`e7c67de`) sends by SMTP unless
+`EMAIL_SERVICE=brevo`, so if you roll back after deleting, add `EMAIL_SERVICE=brevo` again first. Expect the Space to
+restart when its settings change.
+
+| Keep | |
+|---|---|
+| `BREVO_API_KEY`, `BREVO_WEBHOOK_SECRET` | Sending, and Brevo's delivery reports |
+| `EMAIL_FROM`, `EMAIL_FROM_NAME` | Sender, on the domain verified in Brevo |
+| `ADMIN_EMAIL` | Where order notices and alerts go |
+| `FRONTEND_URL` | Links in emails; also used for CORS and Google sign-in |
+
+Optional and new: `EMAIL_REPLY_TO` (unset means `info@iqbalbookdepot.com`) and `EMAIL_LOGO_URL` (unset means the live
+storefront's logo). Nothing changes on Vercel.
+
 ## 6. Planned checks (test-case file written as each phase is built)
 
 - Each template: renders with sample data; every dynamic value is escaped (a name like `<b>"x"</b> {{params.x}}`

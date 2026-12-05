@@ -10,7 +10,7 @@ Spec: [062-email-sending-rework.md](./062-email-sending-rework.md)
 | 3. Customer emails | 13 templates | ✅ built and tested locally; wording awaits the owner | 2026-12-05 | `services/email/templates/`; plain text sent too; faults in the old emails fixed (spec §4.3 table); real flows run against a local copy with Brevo calls trapped, every link followed in a browser; storefront spec 059 (Contact section id, link test) |
 | 4. Staff and ops emails | The 6 staff emails, ops alert and ops digest | ✅ built and tested locally | 2026-12-05 | `templates/staff-*.ts`; faults in the old emails fixed (spec §4.3 table), most serious: cash orders shown as confirmed and order links leading to a 404; real flows on a local copy, links followed in a browser; storefront spec 059. A slip during testing is recorded below |
 | 5. Clean-up | Remove Brevo SDK, Nodemailer, SMTP settings; docs | ✅ done | 2026-12-05 | Three packages uninstalled (lockfile loses only those); docs updated; production Docker image built and started locally without them. After the deploy, delete the unused SMTP settings from the Space (list in `DOCUMENTATION.md`) |
-| 6. Owner review and go-live | Real inboxes, deploy, watch a day | ⬜ | | |
+| 6. Owner review and go-live | Real inboxes, deploy, watch a day | 🔶 samples sent, waiting for the owner's review | 2026-12-05 | 22 samples with made-up data sent to the shop inbox at the owner's request, all accepted by Brevo (delivery not checked from here). Deploy steps and the settings to delete afterwards: spec §5.1. Nothing pushed or deployed |
 
 ## Incident during phase 4 testing (2026-12-05)
 

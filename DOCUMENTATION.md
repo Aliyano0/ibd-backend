@@ -2283,5 +2283,5 @@ For issues, questions, or contributions, please refer to the project repository.
   `/admin/orders?order=<id>`. No email markup remains in `email.service.ts`, `ops-alert.service.ts` or the report jobs.
 - Settings: `BREVO_API_KEY`, `EMAIL_FROM`, `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO`, `EMAIL_LOGO_URL`, `ADMIN_EMAIL`,
   `BREVO_WEBHOOK_SECRET`. `EMAIL_SERVICE`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_SECURE`, `EMAIL_USER`, `EMAIL_PASSWORD`
-  and `BREVO_TEMPLATE_*` are read by nothing since this spec: delete them from a deployment **after** it runs this
-  code, not before (the release before it still needs `EMAIL_SERVICE=brevo`).
+  and `BREVO_TEMPLATE_*` are read by nothing since this spec: delete them from a deployment only **after** it has run
+  this code for a day (the release before it still needs `EMAIL_SERVICE=brevo`). Steps: spec 062 §5.1.
