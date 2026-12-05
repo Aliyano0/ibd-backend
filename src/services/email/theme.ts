@@ -33,8 +33,8 @@ export const siteUrl = (path = ""): string =>
   `${(process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/+$/, "")}${path}`;
 
 /**
- * The storefront's logo on a white rounded plate with clear corners (696 × 216, shown 232 wide; spec 062 §10).
- * The storefront serves it, so it has to be deployed there before an email can show it.
+ * The storefront's own logo file (1415 × 367, white background), shown 232 wide in the navy header. The owner will
+ * supply a version drawn for a navy background; `EMAIL_LOGO_URL` points emails at it (spec 062 §10).
  */
 export const logoUrl = (): string =>
-  process.env.EMAIL_LOGO_URL || "https://iqbalbookdepot.com/ibd-logo-email.png";
+  process.env.EMAIL_LOGO_URL || "https://iqbalbookdepot.com/ibd-logo-main.png";

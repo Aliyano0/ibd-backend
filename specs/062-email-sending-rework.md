@@ -234,14 +234,11 @@ Documents updated: `README.md`, `README_HF.md`, `DOCKER.md`, `Docker-implementat
 - On the Space, `FRONTEND_URL` is the shop's public address: every link in the new emails is built from it.
 - No database migration and no new required setting come with this spec.
 
-**Deploy, storefront first this time.** Every new email shows a logo picture that the storefront serves (§10.1), and
-nothing in the storefront change needs the new backend: until it arrives, the tracking page behaves as before.
+**Deploy, backend first**
 
-1. Storefront: merge `feat/email-rework` into `main` and push (Vercel deploys it).
-2. Check that `https://iqbalbookdepot.com/ibd-logo-email.png` opens. Then one sample can be sent to look at the new
-   header on a phone in dark mode.
-3. Backend: merge `feat/email-rework` into `main`, push, wait for CI to pass, then run the "Deploy production" workflow
+1. Backend: merge `feat/email-rework` into `main`, push, wait for CI to pass, then run the "Deploy production" workflow
    on `main` and type `deploy`.
+2. Storefront: merge `feat/email-rework` into `main` and push (Vercel deploys it).
 
 **After the deploy**
 
@@ -270,7 +267,7 @@ restart when its settings change.
 | `FRONTEND_URL` | Links in emails; also used for CORS and Google sign-in |
 
 Optional and new: `EMAIL_REPLY_TO` (unset means `info@iqbalbookdepot.com`) and `EMAIL_LOGO_URL` (unset means
-`ibd-logo-email.png` on the live storefront). No setting changes on Vercel.
+`ibd-logo-main.png` on the live storefront). No setting changes on Vercel.
 
 ## 6. Planned checks (test-case file written as each phase is built)
 
@@ -386,17 +383,18 @@ The owner: on phones in dark mode the white logo looked wrong. The logo file has
 repaints the white around it but not the picture, leaving a bare white box on black. A white header therefore cannot
 work.
 
-Now: a navy band (`#2d3473`) holding `ibd-logo-email.png`, the same logo on a white rounded plate with clear corners
-(696 × 216, shown 232 wide, in the storefront's `public/`). The plate is part of the picture, so no mail app can repaint
-it. The band's colour is also set as a gradient, which most apps leave alone; if one darkens it anyway, the white badge
-still reads as intended. If pictures are blocked, the shop's name shows in white.
+Now: a navy band (`#2d3473`) holding the logo. Its colour is also set as a gradient, which most apps leave alone. If
+pictures are blocked, the shop's name shows in white.
 
-Tried and dropped: a white plate drawn by the page code. A browser's forced dark mode darkened it, framing the white
-logo file in black.
+**Owner decision (2026-12-05, after a real sample):** keep the existing logo file (`ibd-logo-main.png`) for now. It
+sits on the band as a tight white box. The owner will make a logo drawn for a navy background and upload it to
+Cloudinary; emails then use it by setting `EMAIL_LOGO_URL` on the Space to its address (no code change).
 
-Checked with Chromium's automatic dark mode, an approximation: the old header reproduces the owner's complaint; the new
-one looks the same in light and dark. **Not yet seen in a real mail app**; Gmail, iOS Mail and Outlook each have their
-own rules.
+What that file needs: a PNG with a background of exactly `#2d3473` (or transparent), light lettering, a pencil that
+stands out from the navy (its body is navy today), about 700 px wide so it stays sharp at 232 px.
+
+Tried and dropped: a white plate drawn by the page code (a browser's forced dark mode darkened it), and a picture of
+the logo on a rounded white plate (built, then removed at the owner's choice; never deployed).
 
 ### 10.2 No receipt upload for orders the shop took
 

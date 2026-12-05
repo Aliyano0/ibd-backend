@@ -108,8 +108,8 @@ the storefront. The amount-mismatch alert, report, alert and digest were trigger
 
 | # | Case | Status |
 |---|---|---|
-| 57 | Header: navy band and the logo picture; no sideways scroll at 320, 375 and 700 px; with Chromium's automatic dark mode the old header shows a white box on black, the new one looks as in light mode | ✅ (simulation) |
-| 58 | Header in real Gmail (Android and iOS) and iOS Mail, dark mode | owner |
+| 57 | Header: navy band holding the existing logo; no sideways scroll at 375 px, light and Chromium's automatic dark mode | ✅ (simulation) |
+| 58 | One real sample with this header sent to the shop inbox; the owner chose to keep this logo for now. Other mail apps in dark mode | ✅ sent and accepted by the owner; others not checked |
 | 59 | Local rejected bank transfers: tracking says upload allowed for the website order and not for the shop-taken one; the source is not in the answer | ✅ |
 | 60 | Upload call: accepted for the website order, refused (400) for the shop-taken one, whose status stays rejected | ✅ |
 | 61 | Tracking page at 375, 768 and 1280 px: shop-taken order has no upload button, a WhatsApp link naming the order; website order still opens the upload window | ✅ |

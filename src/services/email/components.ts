@@ -289,9 +289,8 @@ const staffFooter = (): SafeHtml =>
  * A whole email: the logo on white, the message on a white card over cream, and the footer.
  */
 /**
- * A navy band behind the logo. Mail apps in dark mode repaint background colours but not pictures, so the white plate
- * the logo needs (spec 043 D1) is part of the picture, and the band's colour is also given as a picture (a gradient),
- * which most of them leave alone.
+ * A navy band behind the logo. Mail apps in dark mode repaint background colours but not pictures: the logo keeps its
+ * own white background, and the band's colour is also given as a picture (a gradient), which most apps leave alone.
  */
 const logoHeader = (): SafeHtml =>
   html`<tr>
