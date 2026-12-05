@@ -100,3 +100,7 @@ Spec: [058-lint-cleanup.md](./058-lint-cleanup.md)
 
 ### Continue as guest (2026-12-05, owner; with storefront 055 §24)
 - New `POST /orders/draft/:token/continue-as-guest` (API and test cases updated). No migration.
+
+## Released (2026-12-05, owner: "merge then deploy")
+- `e76d0bf` pushed, CI green, "Deploy production" run 47545771507: no pending migration, Space running it, health and
+  database 200. Storefront `260be56` followed. Not checked live: the saved checkout paths. Go back to `79a5f13`.
