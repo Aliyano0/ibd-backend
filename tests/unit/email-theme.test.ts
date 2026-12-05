@@ -79,12 +79,20 @@ describe("every sample email", () => {
     for (const sample of samples) {
       const images = sample.html.match(/<img[^>]*>/g) ?? [];
       expect(images).toHaveLength(1);
-      expect(images[0]).toContain('src="https://iqbalbookdepot.com/ibd-logo-main.png"');
+      expect(images[0]).toContain('src="https://iqbalbookdepot.com/ibd-logo-email.png"');
       expect(images[0]).toContain('alt="Iqbal Book Depot"');
       expect(sample.html).toContain("Mon – Sun: 10am – 10pm");
       expect(sample.html).toContain('href="https://wa.me/923332359864"');
       expect(sample.html).toContain("Chat on WhatsApp");
       expect(sample.html).toContain('href="https://shop.example.test/track-order"');
+    }
+  });
+
+  it("puts the logo, whose plate is part of the picture, in a navy band set as colour and as gradient", () => {
+    for (const sample of samples) {
+      const header = sample.html.slice(0, sample.html.indexOf("<img"));
+      expect(header).toContain('bgcolor="#2d3473"');
+      expect(header).toContain("background-image:linear-gradient(#2d3473,#2d3473)");
     }
   });
 

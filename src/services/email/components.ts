@@ -288,6 +288,29 @@ const staffFooter = (): SafeHtml =>
 /**
  * A whole email: the logo on white, the message on a white card over cream, and the footer.
  */
+/**
+ * A navy band behind the logo. Mail apps in dark mode repaint background colours but not pictures, so the white plate
+ * the logo needs (spec 043 D1) is part of the picture, and the band's colour is also given as a picture (a gradient),
+ * which most of them leave alone.
+ */
+const logoHeader = (): SafeHtml =>
+  html`<tr>
+    <td
+      align="center"
+      bgcolor="${COLOR.navy}"
+      style="background-color:${COLOR.navy};background-image:linear-gradient(${COLOR.navy},${COLOR.navy});padding:18px 16px;"
+    >
+      <a href="${safeUrl(siteUrl())}">
+        <img
+          src="${logoUrl()}"
+          width="232"
+          alt="${STORE.name}"
+          style="display:block;width:232px;max-width:100%;height:auto;border:0;font-family:${FONT.heading};font-size:18px;color:${COLOR.white};"
+        />
+      </a>
+    </td>
+  </tr>`;
+
 export function layout(options: {
   title: string;
   /** The line a mail app shows next to the subject */
@@ -321,22 +344,7 @@ export function layout(options: {
           <td align="center">
             <!--[if mso]><table role="presentation" width="600" align="center"><tr><td><![endif]-->
             <table ${TABLE} width="100%" style="max-width:600px;text-align:left;">
-              <tr>
-                <td
-                  align="center"
-                  bgcolor="${COLOR.white}"
-                  style="background-color:${COLOR.white};padding:20px 16px;border-bottom:1px solid ${COLOR.border};"
-                >
-                  <a href="${safeUrl(siteUrl())}">
-                    <img
-                      src="${logoUrl()}"
-                      width="200"
-                      alt="${STORE.name}"
-                      style="display:block;width:200px;max-width:100%;height:auto;border:0;font-family:${FONT.heading};font-size:18px;color:${COLOR.navy};"
-                    />
-                  </a>
-                </td>
-              </tr>
+              ${logoHeader()}
               <tr>
                 <td style="padding:20px 12px;">
                   <table
