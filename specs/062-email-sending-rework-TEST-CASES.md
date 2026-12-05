@@ -67,6 +67,24 @@ through the notification service, as online payment is switched off.
 | 37 | Gmail, iPhone and Outlook inboxes for the new customer emails | owner, phase 6 |
 | 38 | Online payment retry on a real card order | when XPay goes live |
 
+## Phase 4: staff and ops emails (2026-12-05)
+
+Same method as phase 3: real actions on a local copy with Brevo trapped; links followed on a local production build of
+the storefront. The amount-mismatch alert, report, alert and digest were triggered through their services and jobs
+(online payment and monitoring are switched off).
+
+| # | Case | Status |
+|---|---|---|
+| 39 | 11 internal emails produced: website cash order, receipt to check, verified transfer, three manual orders, bulk-order form, amount mismatch, reconciliation report, system alert, digest | ✅ |
+| 40 | Order notices: rows equal the order in the database and add up; "collect" only on cash; gift message present; long reference never shown | ✅ |
+| 41 | Customer-typed and provider text appears as text; no reply address; short internal footer | ✅ |
+| 42 | An order link opens that order, also when older than the 100 the list loads; signed out it asks for login first; customers are refused, moderators allowed | ✅ |
+| 43 | The old `/admin/orders/<id>` address redirects; `/admin/orders/new` does not; a path-like value is ignored; an unknown one finds nothing | ✅ |
+| 44 | Payment verification and dashboard links open and fit 375 px | ✅ |
+| 45 | All 11 fit 320, 375 and 700 px (the reconciliation report was too wide on a phone at first: long metric names; fixed) | ✅ |
+| 46 | Unit: `email-staff.test.ts`, the Karachi date in `xpay-reconcile-report.test.ts` | ✅ |
+| 47 | Real inboxes for the internal emails; the signed receipt picture from real Cloudinary | owner, phase 6 |
+
 ## Still to run
 
 | # | Case | Status |

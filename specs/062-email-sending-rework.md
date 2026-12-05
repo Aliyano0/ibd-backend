@@ -164,6 +164,29 @@ Wording changes for the owner to review (meaning kept unless listed above):
 - Approved and delivered: the delivery address includes the phone number.
 - Review invite: more than ten products now end with "and N more".
 
+**As built (phase 4, 2026-12-05).** The shop's own emails use the same layout with a short footer ("internal email",
+a link to the admin dashboard) instead of the address and social links: templates `staff-order.ts` (website and manual
+orders), `staff-payment-receipt.ts`, `staff-amount-mismatch.ts`, `staff-inquiry.ts` and `staff-report.ts` (the system
+alert, and the layout of the payment reconciliation report and the monitoring digest). Subjects are unchanged except
+where noted. `email.service.ts` no longer contains any email markup.
+
+Faults found in the old emails, all fixed here:
+
+| Email | Fault | Now |
+|---|---|---|
+| New website order | A **cash on delivery order was marked "✓ CONFIRMED"** (the check compared against "Cash on Delivery", a value never sent), and every order, paid or not, said "TOTAL TO COLLECT" | Cash: "collect Rs. X" and "Total to collect"; verified transfer and online payment say so and ask for nothing |
+| New order, manual order, amount mismatch | The "View & Manage Order" link opened a page that does not exist (404) | Opens the order in the admin list (`/admin/orders?order=`; storefront spec 059, which also redirects the old address) |
+| New order | The discount was not shown | Discount row |
+| New order after a bank transfer is verified | No delivery charge (the data was built separately, without it) | Built by the same function as every other order notice |
+| Manual order | No gift message for whoever packs; the staff member shown as a database id; no discount | Gift wrap and message per item, staff name, discount with its reason |
+| Reconciliation report, system alert | Provider error text and alert details were placed in the page unescaped | Everything is escaped |
+| Reconciliation report | Sent at 03:00 Karachi but dated by the server (UTC): the day before | Karachi date and time |
+| Payment receipt | Customer name unescaped | Escaped |
+
+Wording and layout changes: payment methods read as words ("Cash on delivery"); the "Stock Check Required" box and
+"This email was sent to" line are gone (stock is the first next step); the manual order's date now includes the time;
+the receipt picture is also given as a link; the inquiry has a "Reply on WhatsApp" button.
+
 ### 4.4 Previewing
 
 `npm run email:preview` renders every template with sample data into `email-previews/` (ignored by git) with an index

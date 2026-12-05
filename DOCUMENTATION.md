@@ -2279,3 +2279,5 @@ For issues, questions, or contributions, please refer to the project repository.
   renders and sends it with a plain-text version. Order dates are printed in Karachi time. The saved-checkout email is
   priced by `savedCheckoutEmail` (`draft-order.service.ts`), the same pricing the resume link shows. Pages the emails
   link to must stay where they are: the storefront checks this in `tests/unit/email-links.test.ts`.
+- Internal emails (phase 4): `templates/staff-*.ts`, short footer, no reply address. Order notices link to
+  `/admin/orders?order=<id>`. No email markup remains in `email.service.ts`, `ops-alert.service.ts` or the report jobs.
