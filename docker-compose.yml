@@ -22,6 +22,8 @@ services:
       EMAIL_FROM: ${EMAIL_FROM}
       # "-" and not ":-": set it empty to send customer emails without a reply address
       EMAIL_REPLY_TO: ${EMAIL_REPLY_TO-info@iqbalbookdepot.com}
+      # Empty means the storefront's logo (specs/062-email-logo-guide.md)
+      EMAIL_LOGO_URL: ${EMAIL_LOGO_URL:-}
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME}
       CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY}
       CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET}

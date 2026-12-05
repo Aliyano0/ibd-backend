@@ -2286,6 +2286,6 @@ For issues, questions, or contributions, please refer to the project repository.
   and `BREVO_TEMPLATE_*` are read by nothing since this spec: delete them from a deployment only **after** it has run
   this code for a day (the release before it still needs `EMAIL_SERVICE=brevo`). Steps: spec 062 §5.1.
 - Header: a navy band with the storefront's `ibd-logo-main.png`; `EMAIL_LOGO_URL` replaces it (for the planned
-  navy-background logo).
+  navy-background logo). Requirements and steps: `specs/062-email-logo-guide.md`.
 - Shop-taken orders have no receipt upload: `POST /orders/track` returns `receiptUploadAllowed`, and
   `POST /orders/:orderId/receipt` refuses a manual order with `400` (spec 062 §10).

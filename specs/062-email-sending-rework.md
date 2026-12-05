@@ -393,6 +393,8 @@ Cloudinary; emails then use it by setting `EMAIL_LOGO_URL` on the Space to its a
 What that file needs: a PNG with a background of exactly `#2d3473` (or transparent), light lettering, a pencil that
 stands out from the navy (its body is navy today), about 700 px wide so it stays sharp at 232 px.
 
+How to make that file and switch to it: `062-email-logo-guide.md`.
+
 Tried and dropped: a white plate drawn by the page code (a browser's forced dark mode darkened it), and a picture of
 the logo on a rounded white plate (built, then removed at the owner's choice; never deployed).
 
