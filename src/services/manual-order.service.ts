@@ -268,45 +268,19 @@ export const createManualOrder = async (
   // Post-commit emails (best-effort, never block order creation).
   try {
     // Dedicated manual admin notice, always sent, says "manual" + channel (decision 6).
+    const staff = await prisma.user.findUnique({
+      where: { id: staffUserId },
+      select: { fullName: true },
+    });
     await sendManualOrderAdminNotification({
-      orderId: order.id,
-      orderNumber: order.orderNumber,
-      displayNumber: order.displayNumber ?? null,
-      orderDate: order.createdAt.toLocaleDateString("en-US", {
-        // The shop's own clock, whatever the server runs on (production is on UTC)
-        timeZone: "Asia/Karachi",
-        year: "numeric",
-        month: "long",
-        day: "numeric",
+      ...buildOrderReceiptData(order, {
+        customerEmail: order.guestEmail ?? "",
+        customerName: data.fullName,
       }),
-      customerName: data.fullName,
-      customerEmail: order.guestEmail ?? "",
-      userId: order.userId ?? "",
-      items: collapseKitLines(order.items).map((item) => ({
-        name: item.productName,
-        sku: item.sku,
-        quantity: item.quantity,
-        unitPrice: Number(item.unitPrice),
-        totalPrice: Number(item.totalPrice),
-        variantName: item.variantName,
-      })),
-      subtotal: Number(order.subtotal),
-      shippingCost: Number(order.shippingCost),
-      giftWrapTotal: Number(order.giftWrapTotal),
-      total: Number(order.total),
-      paymentMethod: order.paymentMethod,
       paymentReceived,
-      shippingAddress: {
-        fullName: data.fullName,
-        phoneNumber: data.phoneNumber,
-        addressLine1: data.addressLine1,
-        city: data.city,
-        postalCode: data.postalCode ?? "",
-        country: "Pakistan",
-      },
-      source: "MANUAL",
       channel: order.channel ?? null,
-      staffId: staffUserId,
+      staffName: staff?.fullName || staffUserId,
+      discountReason: order.discountReason,
     });
 
     // Customer email only when present (decision 6: no email when no address).

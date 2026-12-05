@@ -21,7 +21,7 @@ export const heading = (text: string): SafeHtml =>
 /** A small capital title over a part of an email, like the site's order screen */
 export const sectionTitle = (text: string): SafeHtml =>
   html`<h2
-    style="margin:24px 0 8px;font-family:${FONT.body};font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:${COLOR.muted};"
+    style="margin:24px 0 8px;font-family:${FONT.body};font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:${COLOR.muted};word-break:break-word;"
   >
     ${text}
   </h2>`;
@@ -274,6 +274,17 @@ const footer = (note: HtmlValue): SafeHtml => {
   </tr>`;
 };
 
+/** The shop's own emails need no address or social links: one band that says what this is and opens the admin area */
+const staffFooter = (): SafeHtml =>
+  html`<tr>
+    <td
+      bgcolor="${COLOR["navy-deep"]}"
+      style="background-color:${COLOR["navy-deep"]};padding:18px 24px;font-family:${FONT.body};font-size:13px;line-height:1.6;color:${COLOR.onDeep};"
+    >
+      ${STORE.name} · internal email<br />${link(siteUrl("/admin/dashboard"), "Open the admin dashboard", COLOR.onDeep)}
+    </td>
+  </tr>`;
+
 /**
  * A whole email: the logo on white, the message on a white card over cream, and the footer.
  */
@@ -284,6 +295,8 @@ export function layout(options: {
   body: HtmlValue;
   /** Small print in the footer, such as how to stop reminder emails */
   footerNote?: HtmlValue;
+  /** Emails to the shop's own people get a short footer */
+  audience?: "staff";
 }): string {
   const page = html`<html lang="en">
     <head>
@@ -338,7 +351,7 @@ export function layout(options: {
                   </table>
                 </td>
               </tr>
-              ${footer(options.footerNote)}
+              ${options.audience === "staff" ? staffFooter() : footer(options.footerNote)}
             </table>
             <!--[if mso]></td></tr></table><![endif]-->
           </td>

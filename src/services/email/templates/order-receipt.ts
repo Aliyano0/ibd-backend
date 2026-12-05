@@ -65,14 +65,14 @@ export interface OrderReceiptData {
   };
 }
 
-const PAYMENT_METHODS: Record<string, string> = {
+export const PAYMENT_METHODS: Record<string, string> = {
   COD: "Cash on delivery",
   BANK_TRANSFER: "Bank transfer",
   XPAY_ONLINE: "Online payment",
 };
 
 /** The chosen option (its name, plus any attribute the name does not already say) and the SKU */
-const detail = (item: OrderReceiptData["items"][number]): string => {
+export const itemDetail = (item: OrderReceiptData["items"][number]): string => {
   const named = (item.variantName ?? "").toLowerCase();
   const attributes = Object.entries(item.variantAttributes ?? {})
     .filter(([, value]) => !named.includes(value.toLowerCase()))
@@ -99,7 +99,7 @@ export const orderReceiptEmail = (order: OrderReceiptData): RenderedEmail => {
         ["Email", order.customerEmail],
       ])}
       ${sectionTitle("Your items")}
-      ${orderItemsTable(order.items.map((item) => ({ ...item, detail: detail(item) })))}
+      ${orderItemsTable(order.items.map((item) => ({ ...item, detail: itemDetail(item) })))}
       ${orderTotals(order)} ${sectionTitle("Delivery address")}
       ${paragraph(
         addressBlock([

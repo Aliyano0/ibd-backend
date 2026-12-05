@@ -86,7 +86,7 @@ describe("sendAdminInquiryNotification", () => {
     expect(html).toContain("&lt;script&gt;");
     expect(html).toContain("O&#39;Hara &amp; Sons");
     expect(html).toContain("second line"); // newlines are kept as <br>, not dropped
-    expect(html).toContain("<br>");
+    expect(html).toContain("<br />");
   });
 
   it("cannot be used to inject a mail header through the name", async () => {

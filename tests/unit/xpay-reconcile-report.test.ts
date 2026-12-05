@@ -11,6 +11,7 @@
  *     as "needs review" every single day would train everyone to ignore the report.
  */
 
+import { jest } from "@jest/globals";
 import {
   buildReconcileReport,
   type ReconcileReportInput,
@@ -27,6 +28,24 @@ const emptyInput = (): ReconcileReportInput => ({
 
 describe("buildReconcileReport (spec 041 §12.7 / D5)", () => {
   describe("a clean day", () => {
+    it("dates the report by the shop's calendar, in the subject and the body alike", () => {
+      jest.useFakeTimers().setSystemTime(new Date("2026-12-05T22:00:00Z"));
+      try {
+        const report = buildReconcileReport({
+          strandedIntents: [],
+          amountMismatches: [],
+          paidAfterCancel: [],
+          orderTotalChanged: [],
+          deadLettered: [],
+          acceptedUnapplied: [],
+        });
+        expect(report.subject).toContain("(2026-12-06)");
+        expect(report.html).toContain("6 December 2026 at 3:00 am");
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it("reports no findings and says so plainly", () => {
       const report = buildReconcileReport(emptyInput());
 

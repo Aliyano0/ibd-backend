@@ -33,6 +33,10 @@
  */
 
 import { sendOpsAlertEmail } from "@services/email.service.js";
+import {
+  reportEmailHtml,
+  type ReportEmailSection,
+} from "@services/email/templates/staff-report.js";
 import { describeError } from "@utils/describe-error.js";
 import logger from "@utils/logger.js";
 
@@ -417,19 +421,11 @@ export const buildOpsDigest = (
 
 // ── Rendering ────────────────────────────────────────────────────────────────────────────
 
-const STATUS_STYLE: Record<DigestSection["status"], { color: string; text: string }> = {
-  clean: { color: "#15803d", text: "clean" },
-  findings: { color: "#b91c1c", text: "needs a look" },
-  unreachable: { color: "#6b7280", text: "no data" },
+const STATUS: Record<DigestSection["status"], Pick<ReportEmailSection, "state" | "tone">> = {
+  clean: { state: "clean", tone: "ok" },
+  findings: { state: "needs a look", tone: "attention" },
+  unreachable: { state: "no data", tone: "unknown" },
 };
-
-/**
- * Escapes the dynamic strings. Section titles and counts are internal, but the unreachable
- * reason is a message from the network stack and the alert names come from Prometheus —
- * neither should be able to inject markup into an email.
- */
-const escapeHtml = (value: string): string =>
-  value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /**
  * Where the stack's UIs answer, for the links in the email.
@@ -458,53 +454,27 @@ const digestLinks = (): {
 
 const renderDigestHtml = (sections: DigestSection[]): string => {
   const links = digestLinks();
-  const blocks = sections
-    .map((section) => {
-      const badge = STATUS_STYLE[section.status];
-      const rows = section.rows
-        .map(
-          (row) => `
-            <tr>
-              <td style="padding:3px 12px 3px 0;font-size:13px;color:#333;white-space:nowrap;">${escapeHtml(
-                row.label,
-              )}</td>
-              <td style="padding:3px 0;font-size:13px;color:#555;">${escapeHtml(row.detail ?? "")}</td>
-            </tr>`,
-        )
-        .join("");
+  const waiting = sections.filter((entry) => entry.status !== "clean").map((entry) => entry.title);
 
-      return `
-      <div style="margin:0 0 18px;">
-        <h3 style="margin:0 0 4px;font-size:15px;color:#111;">
-          ${escapeHtml(section.title)}
-          <span style="font-size:11px;font-weight:normal;color:${badge.color};border:1px solid ${badge.color};border-radius:10px;padding:1px 7px;margin-left:6px;">${badge.text}</span>
-        </h3>
-        <p style="margin:0 0 6px;font-size:13px;color:#555;">${escapeHtml(section.summary)}</p>
-        ${rows ? `<table style="border-collapse:collapse;">${rows}</table>` : ""}
-      </div>`;
-    })
-    .join("");
-
-  return `
-  <!DOCTYPE html>
-  <html lang="en">
-  <head><meta charset="UTF-8"><title>IBD ops digest</title></head>
-  <body style="margin:0;padding:16px;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif;color:#333;">
-    <div style="max-width:680px;margin:0 auto;background:#fff;border-radius:8px;padding:24px 20px;">
-      <h2 style="margin:0 0 2px;font-size:19px;">Daily monitoring digest</h2>
-      <p style="margin:0 0 18px;font-size:12px;color:#888;">
-        spec 041 §13 · one snapshot a day, sent at 03:00 Asia/Karachi. Alerts that matter
-        *now* are emailed separately by Alertmanager the moment they fire.
-      </p>
-      ${blocks}
-      <p style="font-size:12px;color:#999;line-height:1.6;">
-        <a href="${links.dashboard}">Dashboard</a> ·
-        <a href="${links.prometheus}">Prometheus alerts</a> ·
-        <a href="${links.alertmanager}">Alertmanager (silences)</a>
-      </p>
-    </div>
-  </body>
-  </html>`;
+  return reportEmailHtml({
+    title: "IBD ops digest",
+    heading: "Daily monitoring digest",
+    intro:
+      "One snapshot a day, sent at 03:00 Karachi time (spec 041 §13). Alerts that matter now are emailed " +
+      "separately by Alertmanager the moment they fire.",
+    attention: waiting.length ? `Needs a look: ${waiting.join(" · ")}` : undefined,
+    sections: sections.map((entry) => ({
+      title: entry.title,
+      summary: entry.summary,
+      rows: entry.rows,
+      ...STATUS[entry.status],
+    })),
+    links: [
+      { href: links.dashboard, label: "Dashboard" },
+      { href: links.prometheus, label: "Prometheus alerts" },
+      { href: links.alertmanager, label: "Alertmanager (silences)" },
+    ],
+  });
 };
 
 // ── The job ──────────────────────────────────────────────────────────────────────────────
