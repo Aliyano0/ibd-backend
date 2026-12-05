@@ -1719,6 +1719,12 @@ and the limit are unchanged. Details in `specs/058-lint-cleanup-API.md`.
 `GET /api/v1/orders/draft/:token` now returns `draftOrder.email`, so a checkout reopened from the emailed link can be
 ordered without typing the email again. Details in `specs/058-lint-cleanup-API.md`.
 
+A save (`POST /api/v1/orders/draft`) that sends the draft's current `resumeToken` keeps that link working; any other
+save issues a new one. The resume answer also carries `draftOrder.accountCheckout`, true for a checkout saved on an
+account, which the storefront only opens signed in (spec 058).
+`POST /api/v1/orders/draft/:token/continue-as-guest` turns an account's saved checkout into a guest checkout under
+its email, for a link holder who cannot sign in.
+
 ### Fixes found during the lint cleanup (spec 058, 2026-12-03)
 
 `specs/058-lint-cleanup-API.md`

@@ -221,8 +221,8 @@ more now: the deploy refuses a commit whose CI failed.
 | Test | Cause | State |
 |---|---|---|
 | `gift-wrap.db` "charges the fee once per line" (and the other two total checks) | Spend-and-save deals are store-wide, and `basket-quote`, `basket-integrations` and `basket-deals-api` create them while gift-wrap runs, so its order sometimes got another suite's saving | **Fixed:** the totals are compared with the spend-deal saving added back, and any saving must name its spend deal |
-| `token-revocation.db` "revokes old access tokens…" | Hits Jest's 5 s limit when the machine is busy (load average 5 to 6 on 8 cores); passes alone | Open: give it a longer timeout, or run DB suites with fewer workers |
-| `order-cancel-restock.db` "two cancel actions at the same moment restore stock once" | Under heavy load both cancels were refused (none succeeded); passes alone | Open: check whether a serialization conflict is retried; a real admin double-click under load would get two errors |
+| `token-revocation.db` "revokes old access tokens…" | Hits Jest's 5 s limit when the machine is busy (load average 5 to 6 on 8 cores); passes alone | **Fixed 2026-12-05:** 60 s limit for the suite (spec 058) |
+| `order-cancel-restock.db` "two cancel actions at the same moment restore stock once" | Under heavy load both cancels were refused (none succeeded); passes alone | **Fixed 2026-12-05:** a test fault. It looked up "the newest order", and a backwards clock step picked an older, cancelled one (spec 058) |
 
 ## 10. Repeated-code audit
 

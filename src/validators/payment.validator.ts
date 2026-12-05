@@ -120,6 +120,8 @@ export const createDraftOrderSchema = z
     total: z.number().nonnegative(),
     promoCode: z.string().max(50).optional(),
     shippingMethodId: z.string().optional(),
+    // The resume link the shopper opened this checkout with. A save keeps it working (spec 058).
+    resumeToken: z.string().max(128).optional(),
     _honeypot: z.string().optional(),
   })
   .superRefine((data, ctx) => {

@@ -54,3 +54,35 @@ holds the storefront-only rows.
 | 14 | A guest's and an account's saved checkout are found, in any letter case; a new link is issued | `tests/unit/draft-resume-link.test.ts` (live database; the account case fails without the change) |
 | 15 | Another address finds nothing and changes nothing | same file |
 | 16 | The mail arrives for an account holder and the link restores the checkout | browser, storefront 055 case 95 |
+
+## Saved checkout links (2026-12-05), `tests/integration/draft-resume-token.db.test.ts`
+
+| Case | Result |
+|---|---|
+| A save with the link's token keeps it, and the link shows the new content | ✅ |
+| A save without it ends the old link | ✅ |
+| A made-up token, or another checkout's, does not keep a victim's link | ✅ |
+| An account's draft keeps its link too and is marked `accountCheckout: true` | ✅ |
+| A guest's draft is marked `accountCheckout: false` | ✅ |
+
+## Test faults (2026-12-05)
+
+| Case | Result |
+|---|---|
+| Before: both suites under 32 busy processes on 8 cores | ❌ 4 and 2 `token-revocation.db` tests over 5 s |
+| Before: `order-cancel-restock.db` with each new order stamped earlier than the last | ❌ 3 tests: both cancels refused, wrong stock |
+| After: the same clock step | ✅ 9 of 9 |
+| After: the same load, three runs | ✅ 18 of 18 each |
+
+Full run on a fresh local database: 127 suites, 2277 tests. Format, lint (0), typecheck and build pass.
+
+## Continue as guest (2026-12-05)
+
+| Case | Result |
+|---|---|
+| Moves an account's checkout to its email as a guest's, same link, replacing an older guest checkout; a save with the link keeps it | ✅ |
+| Asking twice succeeds | ✅ |
+| Unknown link 404, expired 410, nothing changed | ✅ |
+| `route-access.test.ts` lists the new route as public | ✅ |
+
+Full run on a fresh local database: 127 suites, 2281 tests. Format, lint (0), typecheck and build pass.

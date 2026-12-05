@@ -102,6 +102,7 @@ const ACCESS = new Map<string, Level>([
     "POST /orders/track",
     "GET /orders/draft/:token",
     "POST /orders/draft/send-link",
+    "POST /orders/draft/:token/continue-as-guest",
     "GET /orders/:orderId/receipt/thumbnail",
     "GET /payment/bank-details",
     "GET /payments/xpay/config",

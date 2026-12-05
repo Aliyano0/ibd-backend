@@ -53,6 +53,22 @@ Payment code needs its tests to pass unchanged; add a test first where a touched
 ## Finish
 Count 0, limit 0. Then **propose** (do not apply without the owner) turning these rules into errors.
 
+## Open faults fixed (2026-12-05, branch `fix/open-faults`, with storefront 055)
+
+- **Saved checkout link:** `POST /orders/draft` accepts `resumeToken`. When it is the draft's current token the save
+  keeps it, so the shopper's link survives a reload; otherwise a new token is issued as before. Only someone who holds
+  the link can ask for that: a save under another person's email without it still ends their old link.
+- **Account checkouts:** `GET /orders/draft/:token` adds `draftOrder.accountCheckout`, so the storefront can ask a
+  signed-out shopper to sign in.
+- **Test faults (spec 060 §9):** `token-revocation.db` now allows 60 s. `order-cancel-restock.db` uses the id of the
+  order it placed instead of "the newest order": with this machine's clock stepping backwards that picked an older,
+  already cancelled order, which explains both the refused cancels and the wrong stock. Test code only.
+- **Continue as guest (owner, same day):** new `POST /orders/draft/:token/continue-as-guest` turns an account's saved
+  checkout into a guest checkout under the account's email, for someone holding the link who cannot sign in. Any other
+  guest checkout under that email is replaced. Anyone the email is forwarded to can do this, as they can already read
+  the checkout.
+- No migration, no new setting, no change to production behaviour from the test fixes.
+
 ## Decisions and findings (2026-12-03, owner)
 - Branch `chore/lint-cleanup` cut from `main` (all earlier specs merged locally). Recount: **288 warnings, 0 errors**.
 - `upload.service.ts` AI functions (caption, quality, moderation, tags) only return null: **remove them**, their comments

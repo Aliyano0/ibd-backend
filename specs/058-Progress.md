@@ -79,3 +79,24 @@ Spec: [058-lint-cleanup.md](./058-lint-cleanup.md)
   mail. It now matches the account's email too. No migration, no new setting.
 - Storefront fault B2 (phone numbers the profile API refuses) is fixed in the storefront; `updateProfileSchema` is
   unchanged.
+
+### Open faults fixed (2026-12-05, branch `fix/open-faults` from main, with storefront 055)
+- Saved checkout link kept on save; `accountCheckout` on resume; two flaky tests fixed. Spec, API and test cases
+  updated. Merged into local `main`; not pushed or deployed.
+- **Dev database (`ep-autumn-smoke`), checked read-only, nothing written.** `20261201011924_…created_by_staff_relation`
+  is recorded failed (the accidental run of 2026-12-05) and 10 migrations are not applied. Its cause is older: on
+  2026-11-30 dev ran an earlier draft of `20261130192118_…manual_order_fields` without `order_items.list_unit_price`
+  (the recorded checksum differs from the file). The failed run changed nothing else. Marking it rolled back alone
+  fails again. Rehearsed on a local copy of dev's table structure, this worked and left only one extra index that dev
+  already has (`idx_products_description_gin`):
+  1. `ALTER TABLE "order_items" ADD COLUMN "list_unit_price" DECIMAL(65,30);`
+  2. `prisma migrate resolve --rolled-back 20261201011924_manual_order_created_by_staff_relation`
+  3. `prisma migrate deploy`
+
+  **Applied 2026-12-05 on the owner's word**, after a backup and a second rehearsal on a local restore of it (with the
+  data): the three steps, then the recorded checksum of `…manual_order_fields` set to the file's. Dev now: 24 of 24
+  applied, "schema is up to date", row counts unchanged (new tables empty), schema equal to a fresh database except the
+  extra index dev already had. Two older checksums differ from the files by line endings only; left.
+
+### Continue as guest (2026-12-05, owner; with storefront 055 §24)
+- New `POST /orders/draft/:token/continue-as-guest` (API and test cases updated). No migration.
