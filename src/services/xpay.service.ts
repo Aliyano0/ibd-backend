@@ -2101,7 +2101,7 @@ export const applySucceededIntent = async (
   // is where the customer receipt and the admin notification belong.
   //
   // Detached on purpose: §10 requires the sends to happen **after** the webhook 2xx,
-  // and an SMTP outage must never become an XPay retry storm — or fail a payment
+  // and a mail outage must never become an XPay retry storm — or fail a payment
   // that has already been applied.
   runDetached("xpay.order-paid-emails", () => sendPaidOrderEmails(order.id));
 

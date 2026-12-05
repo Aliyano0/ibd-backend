@@ -3,7 +3,7 @@
  *
  * Spec 041 §10 is explicit: notification sends happen **after** the webhook 2xx,
  * never inside the request path. XPay retries a webhook that does not answer
- * promptly, so awaiting an SMTP conversation (seconds, and against a provider that
+ * promptly, so awaiting a mail provider (seconds, and against a provider that
  * can be down) before replying would turn an email outage into a payment-outage
  * retry storm — and a throw from a mail template must never fail a *payment*.
  *
