@@ -104,6 +104,17 @@ the storefront. The amount-mismatch alert, report, alert and digest were trigger
 | 55 | The owner's review in the inbox (Gmail web and phone, and other mail apps if used) | owner |
 | 56 | After the deploy: one real order, a day of `email_logs` and webhook lines, then the settings in spec §5.1 deleted | owner, after deploy |
 
+## Changes after the owner's review (2026-12-05)
+
+| # | Case | Status |
+|---|---|---|
+| 57 | Header: navy band and the logo picture; no sideways scroll at 320, 375 and 700 px; with Chromium's automatic dark mode the old header shows a white box on black, the new one looks as in light mode | ✅ (simulation) |
+| 58 | Header in real Gmail (Android and iOS) and iOS Mail, dark mode | owner |
+| 59 | Local rejected bank transfers: tracking says upload allowed for the website order and not for the shop-taken one; the source is not in the answer | ✅ |
+| 60 | Upload call: accepted for the website order, refused (400) for the shop-taken one, whose status stays rejected | ✅ |
+| 61 | Tracking page at 375, 768 and 1280 px: shop-taken order has no upload button, a WhatsApp link naming the order; website order still opens the upload window | ✅ |
+| 62 | Unit: `receipt-reupload.test.ts`, `order-tracking.test.ts`, the header in `email-theme.test.ts` | ✅ |
+
 ## Still to run
 
 | # | Case | Status |
