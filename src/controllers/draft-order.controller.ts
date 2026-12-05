@@ -4,6 +4,7 @@ import logger from "@utils/logger.js";
 import { getStringParam } from "@utils/request.js";
 import type { CreateDraftOrderData, SendDraftLinkData } from "@validators/payment.validator.js";
 import {
+  continueDraftAsGuest,
   createOrUpdateDraft,
   resumeDraft,
   sendDraftResumeLink,
@@ -72,6 +73,19 @@ export const sendDraftLink = async (
   }
 };
 
+/** Expired drafts return 410 Gone so the frontend can offer a fresh checkout. True when it answered. */
+const answeredExpired = (error: unknown, res: Response): boolean => {
+  if (error instanceof Error && "expired" in error && (error as { expired: boolean }).expired) {
+    res.status(410).json({
+      success: false,
+      message: "This checkout link has expired. Links are valid for 72 hours.",
+      data: { expired: true },
+    });
+    return true;
+  }
+  return false;
+};
+
 /**
  * Resume a draft order by token — returns prefill data plus a server-side
  * re-validated snapshot (current prices/stock/promo/shipping) and a change report.
@@ -86,15 +100,25 @@ export const getDraftOrder = async (
     const result = await resumeDraft(token);
     sendSuccess(res, result);
   } catch (error) {
-    // Expired drafts return 410 Gone so the frontend can offer a fresh checkout
-    if (error instanceof Error && "expired" in error && (error as { expired: boolean }).expired) {
-      res.status(410).json({
-        success: false,
-        message: "This checkout link has expired. Links are valid for 72 hours.",
-        data: { expired: true },
-      });
-      return;
-    }
+    if (answeredExpired(error, res)) return;
+    next(error);
+  }
+};
+
+/**
+ * "Continue as guest" on a checkout saved on an account (spec 058). Public: the secret link token is the proof, the
+ * same one that reads the checkout.
+ */
+export const continueAsGuest = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    await continueDraftAsGuest(getStringParam(req.params.token, "resume token"));
+    sendSuccess(res, null, "Continuing as guest");
+  } catch (error) {
+    if (answeredExpired(error, res)) return;
     next(error);
   }
 };

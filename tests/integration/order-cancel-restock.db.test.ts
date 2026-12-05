@@ -45,9 +45,12 @@ describeDb("Cancelling an order restores its stock once", () => {
   const full = [50, 50, 50];
   const taken = [48, 50, 47];
 
-  /** A real guest order: 2 of the sized product's option and 3 of the plain product */
+  /**
+   * A real guest order: 2 of the sized product's option and 3 of the plain product. The id is the one the order was
+   * given: looking up "the newest order" picks an older, already cancelled one when the machine's clock steps back.
+   */
   const placeOrder = async () => {
-    await createOrder({
+    const placed = await createOrder({
       shippingAddress: address,
       paymentMethod: "COD",
       sameAsShipping: true,
@@ -60,12 +63,7 @@ describeDb("Cancelling an order restores its stock once", () => {
         { productId: ids.plain, quantity: 3 },
       ],
     } as CreateOrderData);
-    return (
-      await prisma.order.findFirstOrThrow({
-        where: { guestEmail: email },
-        orderBy: { createdAt: "desc" },
-      })
-    ).id;
+    return placed.id;
   };
 
   const setStatus = (id: string, status: UpdateOrderStatusData["status"], notes?: string) =>

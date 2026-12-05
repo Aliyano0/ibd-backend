@@ -26,6 +26,9 @@ import {
 import { updatePassword } from "@services/user.service.js";
 import { updateUserRole, updateUserStatus } from "@services/admin.service.js";
 
+// Several password hashes per case: Jest's default 5 s is too short on a busy machine (spec 060 §9).
+jest.setTimeout(60_000);
+
 const SUITE = "token-revocation.db";
 announceSkippedDbSuite(SUITE);
 

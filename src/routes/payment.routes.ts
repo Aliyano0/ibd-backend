@@ -49,6 +49,13 @@ router.post(
 
 router.get("/orders/draft/:token", draftReadLimiter, draftOrderController.getDraftOrder);
 
+// "Continue as guest" on an account's saved checkout (spec 058). The link token is the proof; no cookie is involved.
+router.post(
+  "/orders/draft/:token/continue-as-guest",
+  draftReadLimiter,
+  draftOrderController.continueAsGuest,
+);
+
 // Guest-initiated "email me my saved checkout" link (Spec 040 §7).
 // Public + honeypot-guarded; answers generically whether or not a draft exists.
 router.post(

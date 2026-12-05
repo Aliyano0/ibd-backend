@@ -30,3 +30,27 @@ this answer, which already carried the name, phone and address.
 letter case), not only a guest's. The newest unexpired one of the two is sent, to the address that was asked about.
 The request, the generic answer, the honeypot and the limit (3 an hour) are unchanged, so the answer still does not
 tell whether the address is known. As before, asking issues a new link and the older one stops working.
+
+## Saved checkout: keeping the opened link, and account checkouts (2026-12-05)
+
+`POST /api/v1/orders/draft` takes an optional `resumeToken` (string, at most 128 characters).
+
+| Sent | Result |
+|---|---|
+| The current token of the caller's unexpired draft | Same token returned; the older link keeps working; expiry moves 72 h on |
+| Nothing, or any other value | A new token, as before; the older link answers 404 |
+
+`GET /api/v1/orders/draft/:token` adds `data.draftOrder.accountCheckout` (boolean): true when the checkout is saved on
+an account. Both changes are additive. An older backend ignores `resumeToken`; an older storefront ignores the field.
+
+## Continue as guest (2026-12-05)
+
+`POST /api/v1/orders/draft/:token/continue-as-guest`, no body. Public: the link token is the proof (no cookie, so no
+CSRF token). Limited with the saved-checkout reads (30 per 15 minutes per IP).
+
+| Link | Answer |
+|---|---|
+| An account's unexpired checkout | 200 `Continuing as guest`; it is now a guest checkout under the account's email, same token |
+| Already a guest's | 200, nothing changed |
+| Unknown | 404 |
+| Expired | 410, `data.expired: true` |

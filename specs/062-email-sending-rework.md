@@ -314,6 +314,9 @@ Cart and checkout always use the server's price. An order placed *before* the pr
 once. The order then calls `revalidateTag("catalog", "max")`; in Next's local tag record a tag holds one expiry time,
 so this moves it far into the future and an older cached page counts as only stale.
 
+**Fixed 2026-12-05** on branch `fix/open-faults` with the second fix below (storefront `055-lint-cleanup-TEST-CASES.md`
+§18); not deployed, and Vercel still not tested.
+
 **Tested** (local production builds, 2026-12-04): reproduced 3 of 3 on a throwaway app and 3 of 3 on the real
 storefront and backend with a local database. **Not tested on Vercel**, which has its own cache.
 

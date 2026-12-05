@@ -50,6 +50,10 @@ const savedKits = (value: unknown): KitRequest[] => {
  * Create or update a draft order — one active draft per identity.
  * A new submission replaces the caller's existing non-expired draft
  * (prevents duplicates and bounds recovery-email volume).
+ *
+ * A save gets a new resume token, which ends older links. The one exception is a save that sends the draft's current
+ * token back: the shopper is in the checkout that link opened, so the link (in their address bar and their email)
+ * keeps working (spec 058). Only someone who already holds the link can ask for that.
  */
 export const createOrUpdateDraft = async (
   data: CreateDraftOrderData,
@@ -84,8 +88,7 @@ export const createOrUpdateDraft = async (
     if (!kit.kit) throw new BadRequestError("A kit in this checkout is no longer available");
   }
 
-  const resumeToken = generateResumeToken();
-  const resumeTokenHash = hashToken(resumeToken);
+  const newToken = generateResumeToken();
   const expiresAt = new Date(Date.now() + EXPIRY_HOURS * 60 * 60 * 1000);
 
   const billingAddress =
@@ -107,7 +110,6 @@ export const createOrUpdateDraft = async (
     total: data.total,
     promoCodeId: data.promoCode ?? null, // stored as code string; re-resolved on resume
     shippingMethodId: data.shippingMethodId ?? null,
-    resumeTokenHash,
     // A save starts a fresh abandonment window, so the "already emailed" flag is
     // cleared — but `lastAbandonedEmailAt` is NOT reset (see the update below).
     // Clearing it let a customer who returned, edited their cart and left again
@@ -121,33 +123,38 @@ export const createOrUpdateDraft = async (
   // Upsert per identity: identity isn't a unique column, so select-then-write
   // inside a transaction (replaces the caller's existing non-expired draft)
   const result = await prisma.$transaction(async (tx) => {
-    let existing: { id: string; lastAbandonedEmailAt: Date | null } | null = null;
+    const identity = userId ? { userId } : { guestEmail: resolvedEmail };
+    const existing = await tx.draftOrder.findFirst({
+      where: { ...identity, expiresAt: { gt: new Date() } },
+      select: { id: true, lastAbandonedEmailAt: true, resumeTokenHash: true },
+    });
 
-    if (userId) {
-      existing = await tx.draftOrder.findFirst({
-        where: { userId, expiresAt: { gt: new Date() } },
-        select: { id: true, lastAbandonedEmailAt: true },
-      });
-    } else if (resolvedEmail) {
-      existing = await tx.draftOrder.findFirst({
-        where: { guestEmail: resolvedEmail, expiresAt: { gt: new Date() } },
-        select: { id: true, lastAbandonedEmailAt: true },
-      });
-    }
+    const keptToken =
+      data.resumeToken && existing?.resumeTokenHash === hashToken(data.resumeToken)
+        ? data.resumeToken
+        : null;
+    const resumeToken = keptToken ?? newToken;
+    const resumeTokenHash = hashToken(resumeToken);
 
     if (existing) {
-      return tx.draftOrder.update({
+      const updated = await tx.draftOrder.update({
         where: { id: existing.id },
-        data: { ...draftData, lastAbandonedEmailAt: existing.lastAbandonedEmailAt },
+        data: {
+          ...draftData,
+          resumeTokenHash,
+          lastAbandonedEmailAt: existing.lastAbandonedEmailAt,
+        },
         select: { id: true, expiresAt: true },
       });
+      return { ...updated, resumeToken };
     }
 
-    return tx.draftOrder.create({
+    const created = await tx.draftOrder.create({
       // A brand-new draft has no prior reminder, so the column keeps its null default.
-      data: draftData,
+      data: { ...draftData, resumeTokenHash },
       select: { id: true, expiresAt: true },
     });
+    return { ...created, resumeToken };
   });
 
   logger.info("[DraftOrder] Draft saved", {
@@ -158,7 +165,7 @@ export const createOrUpdateDraft = async (
 
   return {
     draftOrderId: result.id,
-    resumeToken, // raw token returned exactly once — only the hash is stored
+    resumeToken: result.resumeToken, // the raw token is never stored, only its hash
     expiresAt: result.expiresAt,
   };
 };
@@ -400,17 +407,10 @@ export const savedCheckoutEmail = async (draft: DraftOrder) => {
   };
 };
 
-/**
- * Resume a draft order by raw token.
- * Server-side re-validation is the core security property: products, variants,
- * stock, promo, and shipping are re-checked with CURRENT values — the draft's
- * stored totals are advisory only and never trusted.
- */
-export const resumeDraft = async (token: string) => {
-  const resumeTokenHash = hashToken(token);
-
+/** The unexpired draft a resume link points at: 404 for an unknown token, 410 for an expired one. */
+const findDraftByToken = async (token: string): Promise<DraftOrder> => {
   const draft = await prisma.draftOrder.findUnique({
-    where: { resumeTokenHash },
+    where: { resumeTokenHash: hashToken(token) },
   });
 
   if (!draft) {
@@ -423,6 +423,18 @@ export const resumeDraft = async (token: string) => {
     err.expired = true;
     throw err;
   }
+
+  return draft;
+};
+
+/**
+ * Resume a draft order by raw token.
+ * Server-side re-validation is the core security property: products, variants,
+ * stock, promo, and shipping are re-checked with CURRENT values — the draft's
+ * stored totals are advisory only and never trusted.
+ */
+export const resumeDraft = async (token: string) => {
+  const draft = await findDraftByToken(token);
 
   const {
     revalidatedItems,
@@ -447,6 +459,8 @@ export const resumeDraft = async (token: string) => {
     draftOrder: {
       id: draft.id,
       email: account?.email ?? draft.guestEmail ?? null,
+      /** Saved on an account: the storefront asks a signed-out shopper to sign in first (spec 058) */
+      accountCheckout: draft.userId !== null,
       shippingAddress: draft.shippingAddress,
       billingAddress: draft.billingAddress,
       items: draft.items,
@@ -471,6 +485,40 @@ export const resumeDraft = async (token: string) => {
     },
     changes,
   };
+};
+
+/**
+ * "Continue as guest" for a checkout saved on an account (spec 058), for someone holding its link who cannot sign in.
+ * The checkout becomes a guest checkout under the account's email: the same link keeps working, a guest order placed
+ * with that email clears it like any guest checkout, and the account no longer shows it. Any other guest checkout
+ * under that email is replaced, as a new save would. A checkout that is already a guest's is left as it is.
+ */
+export const continueDraftAsGuest = async (token: string): Promise<void> => {
+  const draft = await findDraftByToken(token);
+  if (!draft.userId) return;
+
+  const account = await prisma.user.findUnique({
+    where: { id: draft.userId },
+    select: { email: true },
+  });
+  if (!account) {
+    throw new NotFoundError("Draft order not found");
+  }
+
+  await prisma.$transaction([
+    prisma.draftOrder.deleteMany({
+      where: {
+        guestEmail: { equals: account.email, mode: "insensitive" },
+        id: { not: draft.id },
+      },
+    }),
+    prisma.draftOrder.updateMany({
+      where: { id: draft.id, userId: draft.userId },
+      data: { userId: null, guestEmail: account.email },
+    }),
+  ]);
+
+  logger.info("[DraftOrder] Account checkout continued as guest", { draftOrderId: draft.id });
 };
 
 /** Change report entries returned on resume */
