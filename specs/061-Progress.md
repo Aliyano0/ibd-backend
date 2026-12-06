@@ -18,7 +18,7 @@ Spec: [061-shared-code-refactor.md](./061-shared-code-refactor.md) · Storefront
 | + D4 | Report periods start at 00:00 Karachi time | ✅ done | 2026-12-06 | `utils/karachi-time.ts`; also the pending-payments "today" filter; numbers change, release note needed; full suite under `TZ=UTC` |
 | + D1, D5, D2 | Stats, order list and users list take their query as real dates and booleans | ✅ done | 2026-12-06 | One commit each; shared `report-date.ts`; the stats endpoint is kept (PRD lists it) |
 | + D6, D8, D9 | Two unused functions deleted; payment lists use the pagination helper; wider test margin | ✅ done | 2026-12-06 | One commit each |
-| D7 | `inStock` flag against the stock count | ⏳ open | | Owner decides, spec §9 |
+| D7 | `inStock` flag against the stock count | ⏳ open follow-up | 2026-12-07 | Built, tested and withdrawn by the owner after a second opinion; nothing on any branch. Findings and the recommended redo (database triggers, switch split from the derived value) in spec §11 |
 
 State 2026-12-06: **all backend steps (B1–B7) done**, committed on `refactor/shared-code`, not pushed, not released.
-Spec §9 items D1–D6, D8, D9 done the same day (own commits). Left: D7 (owner decision), then the storefront steps (spec 058).
+Spec §9 items D1–D6, D8, D9 done the same day (own commits). Left: the storefront steps (spec 058). D7 is an open follow-up (spec §11).

@@ -1,6 +1,6 @@
 # 061 — Shared code instead of repeated code (backend)
 
-**Status:** backend steps B1–B7 built 2026-12-06 (planned 2026-12-03), not released; decisions in §6, B1b findings in §10, D1–D9 outcomes in §9 (D7 open), state in [061-Progress.md](./061-Progress.md). Storefront half: `ibd-frontend/specs/058-shared-code-refactor.md`.
+**Status:** backend steps B1–B7 built 2026-12-06 (planned 2026-12-03), not released; decisions in §6, B1b findings in §10, D1–D9 outcomes in §9 (D7 an open follow-up, §11), state in [061-Progress.md](./061-Progress.md). Storefront half: `ibd-frontend/specs/058-shared-code-refactor.md`.
 The email templates, the largest repetition, have their own plan: [062-email-sending-rework.md](./062-email-sending-rework.md).
 
 ## 1. Why
@@ -109,7 +109,7 @@ The owner said "do all, one by one". Each fix is its own commit on `refactor/sha
 | D4 | Report periods without dates started at the **server's** midnight (UTC in production: a Karachi day began at 05:00) | Read in `admin.service.ts` | **Fixed.** `utils/karachi-time.ts` (`startOfKarachiDay/Month/Year`, `reportPeriodStart`) replaces three copies of the same switch in the dashboard stats, sales report and customer report, and the "today" filter of the pending bank-transfer list in `payment.service.ts`. `weekly` stays the last 7 × 24 hours. **The numbers of the daily, monthly and yearly periods change** (orders between 00:00 and 05:00 Karachi time now count in their own day): mention it in the release note. The full suite was run under `TZ=UTC`, the production zone; the machine itself is on Karachi time, where the old code was correct |
 | D5 | `GET /admin/orders?endDate=2025-01-31` stopped at 00:00 UTC, so the end day was left out | Read, no admin page sends it | **Fixed.** `orderQuerySchema` uses the same `reportDate` rule: a plain day is a whole Karachi day. Dates with a time are unchanged. The signed-in customer's own order list shares this schema; its screen sends no dates |
 | D6 | `getTopSellerIdsOptimized` and `clearProductCache` in `product-listing.service.ts` had no caller | Search of `src`, `tests`, `scripts` and the storefront: only `OPTIMIZATION_GUIDE.md` named `clearProductCache` | **Deleted** (37 lines) with the `TOP_SELLERS` TTL only they used. `OPTIMIZATION_GUIDE.md` now names `invalidateProductCache`, the function the services really call. `cacheKeys.topSellers` stays: `invalidateProductCache` still clears that key |
-| D7 | The `inStock` flag and the stock count can disagree. On the local product `hot-glue-gun` (flag off, 92 in stock) the page shows an "Out of Stock" badge next to "In Stock", the buttons look only at the count, and a manual order accepted it | Browser, 375 px. The order and cart services do not read the flag; a restored saved checkout does (`draft-order.service.ts`). A web order of such a product was not tried. Local data; production not looked at | **Open, owner decides.** Does anyone use the flag as a manual "out of stock" switch without zeroing the count? If no: the count rules and the badge is derived from it (storefront spec 058 §7). If yes: the flag rules, and the cart and every order path must check it |
+| D7 | The `inStock` flag and the stock count can disagree. On the local product `hot-glue-gun` (flag off, 92 in stock) the page shows an "Out of Stock" badge next to "In Stock", the buttons look only at the count, and a manual order accepted it | Browser, 375 px. The order and cart services do not read the flag; a restored saved checkout does (`draft-order.service.ts`). A web order of such a product was not tried. Local data; production not looked at | **Open follow-up (deferred 2026-12-07).** A fix was built, tested and withdrawn by the owner after a second opinion; the code is not on any branch. What was learned and the recommended way to do it later are in §11. Production is unchanged: the flag and the count can still disagree |
 | D8 | Admin payment lists sent `pagination` as `page, limit, total`, other lists as `total, page, limit` | `payment.service.ts` | **Done.** Both lists use `generatePaginationMeta`; only the key order changes |
 | D9 | `db-stall-timeouts` "answers 503 within its bound" failed in full runs (5,743 ms against 4,500; failed again the same day) | Passed alone | **Fixed.** The upper bound is now the bound + 5 s (the test's point is "long before the 20 s query limit"), time is read with `performance.now()` (this machine's clock steps, spec notes), and the test's own limit is 15 s |
 
@@ -128,3 +128,39 @@ fallen behind the web checkout, so replacing would have lost data:
 | (no shared piece) | guest, cart and manual loops each built the same line by hand | `checkedLine` builds it; each keeps its own checks and messages, which differ on purpose (staff may sell hidden products; a cart drops a wrap choice that is no longer allowed, a guest request for it is refused) |
 
 `web-order-pins.db.test.ts` (30 cases, 29 snapshots) was recorded on the code before any of these moves.
+
+## 11. D7 (the in-stock flag against the stock count): open follow-up, 2026-12-07
+
+**Status:** not done. Nothing about D7 is on `refactor/shared-code` or `main`; the flag and the count behave as before. The owner asked for the attempt below to be removed and D7 kept here for later.
+
+**What the owner wanted (2026-12-07).** One rule: the `inStock` flag is the only truth for "in stock". Flag off means out of stock everywhere, the cart and checkout included. When the stock count reaches 0 the flag turns off by itself.
+
+**What was built and removed.** A helper that keeps the flag in step with the stock (off at 0, back on when stock returns from 0), called after every stock write; a one-time SQL migration for products already at 0; then a flag check in the cart, guest and cart orders, staff manual orders, quotes, kits, the saved-checkout restore, the "in stock only" filter, the stock-check answer and the out-of-stock metric. It passed the full suite (137 suites, 2,429 tests). A second opinion (an Opus sub-agent reading the code) found the enforcement by code hooks too weak, so the owner reverted all of it: the step-1 commit was removed and step 2 discarded. The migration record was deleted from the two local databases (`ibd_local`, `ibd_test`); its data change was nil on `ibd_local`.
+
+**Facts found, to reuse**
+
+- A product with options has no stock of its own that counts: its real stock is the **sum of its active options**. The product-level `stockQuantity` of such products is not kept in step (local `osaka-tape`: 498 on the product, 93 + 98 + 75 in its options). Options have no flag.
+- Stock is written in these places: order stock decrement (`order-shared.ts`, `decrementOrderStock`); restock on cancel and the abandoned-order sweep (`order-stock.service.ts`); admin product create and update; option create, update and delete; the bulk option routes (`bulk-operations.controller.ts`); the inventory log (`addInventoryLog`). No raw SQL, script or seed writes stock.
+- `updateProductSchema.inStock` is `z.boolean().default(true)`: an update that does not mention the flag switches a hidden product **on**. It must become optional before any rule relies on the flag.
+- The cart read (`CART_INCLUDE`) does not select `inStock`; the kit reads (`kit.service.ts`, `kit-basket.service.ts`) do not either.
+- Tests that reset stock with a direct database write (`kits-orders.db`, `brand-products`, `product-stock-check`) would also have to reset the flag.
+- The admin product form always sends both `inStock` and `stockQuantity`, from the values it loaded.
+
+**Faults the second opinion found in the hook approach (all real, avoid in any redo)**
+
+1. A race on products with options: two orders take the last unit of different options at once, each sums the other option as still in stock, and the flag stays on at 0. The product row must be locked before the sum.
+2. The checks ran outside the transaction of the stock write (admin edits, options, bulk, inventory log): a crash between them leaves the flag wrong.
+3. A stale admin form (opened before the product sold out) saves the old count back, and the "back on from 0" rule then switches the product on: the shop sells units that do not exist.
+4. `addInventoryLog` writes its log row before the negative-stock check, can lose updates, and on products with options edits the product-level count that no longer counts.
+5. Switching on a product whose options total 0 is silently undone.
+6. Hooks never cover a direct database edit, which the owner makes.
+
+**Recommended way, when this is taken up**
+
+- **Postgres triggers, not code hooks.** A migration carries the `CREATE FUNCTION` / `CREATE TRIGGER`; `prisma migrate deploy` applies it in CI, production and the droplet. Triggers on `product_variants` (insert, delete, update of `stockQuantity` and `isActive`) and on `products` keep a stored `availableStock` and the availability value up to date, lock the product row first, and cover direct edits and future code. Tests must use migrations, not `db:push`, which skips triggers.
+- **Split the two ideas.** `inStock` stays only as the staff's "sell this product" switch; the trigger maintains `isAvailable = inStock AND availableStock > 0`, with the partial index on it. The storefront reads the derived value (the API field name can stay `inStock`). Nothing then switches a product on by itself, which removes fault 3 and the auto-on guess. The admin form shows the switch and "Buyable stock: N". For customers the result is the owner's rule: out of stock whenever the switch is off or the stock is 0.
+- A **reconcile check** (one query: stored value against computed, run hourly or at startup, with a metric and an admin "fix mismatches" action) as a safety net. It must never switch anything on.
+- The admin form sends the stock only when it was edited, or the backend refuses a save whose expected stock is out of date.
+- Rejected: Prisma client `$extends` hooks (miss nested writes and `updateMany` details) and a rule computed only at read time (a join or sum for every list of option products).
+- **Ask the owner first:** should staff manual orders be blocked for a switched-off product? They may sell hidden (inactive) products today.
+- Before any release: a read-only look at production for products that are switched off but still have stock, because they would stop being sellable.
