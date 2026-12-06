@@ -25,29 +25,31 @@ import {
   ORDER_CREATE_INCLUDE,
   ORDER_OPTION_ADVICE,
   calculateOrderTotals,
+  checkedLine,
   createOrderDisplayNumber,
   decrementOrderStock,
   insertOrder,
   linkIdempotencyClaim,
   parseAddress,
+  prepareCatalogueItems,
   resolveShippingCost,
   shapeCreatedOrder,
+  type CheckedLine,
+  type PreparedOrderItem,
 } from "@services/order-shared.js";
 import { buildOrderReceiptData } from "./order-email.service.js";
 import logger from "@utils/logger.js";
 import { normalizeDisplayNumber } from "@utils/order-number.js";
-import { cleanGiftMessage, WRAP_TODO_ORDER_STATUSES, wrapTodoItemWhere } from "@utils/gift-wrap.js";
+import { WRAP_TODO_ORDER_STATUSES, wrapTodoItemWhere } from "@utils/gift-wrap.js";
 import {
-  assertGiftWrapAllowed,
   emailGiftWrap,
-  feeForLine,
   getGiftWrapContext,
   isWrapStillAllowed,
 } from "@services/gift-wrap.service.js";
 import { cloudinary } from "@config/cloudinary.js";
 import { verifyReceiptToken } from "./receipt-token.service.js";
 import { markXPayWork } from "@utils/xpay-work.js";
-import { loadDealContext, priceBasket, toPricableProduct } from "@services/basket.service.js";
+import { loadDealContext, priceBasket } from "@services/basket.service.js";
 import {
   assertKitsOrderable,
   buildKitOrderLines,
@@ -56,7 +58,6 @@ import {
   resolveKits,
   type KitRequest,
 } from "@services/kit-basket.service.js";
-import type { BasketLine } from "@services/basket-pricing.js";
 import {
   sendOrderPendingVerificationEmail,
   sendAdminPaymentReceiptEmail,
@@ -168,28 +169,7 @@ export const createOrder = async (
     }
   }
 
-  const orderItems: Array<{
-    productId: string;
-    variantId: string | null;
-    quantity: number;
-    unitPrice: number;
-    totalPrice: number;
-    regularUnitPrice: number;
-    dealType: string | null;
-    dealName: string | null;
-    productName: string;
-    sku: string;
-    variantName: string | null;
-    variantAttributes: Record<string, string> | null;
-    giftWrap: boolean;
-    giftWrapFee: number;
-    giftMessage: string | null;
-    // Kit parts only (spec 057 §6)
-    kitId?: string;
-    kitName?: string;
-    kitGroupId?: string;
-    kitQuantity?: number;
-  }> = [];
+  const orderItems: PreparedOrderItem[] = [];
   let subtotal = 0;
   // Automatic discounts from sales and quantity deals (spec 057 §5.1, §5.2)
   let autoDiscountAmount = 0;
@@ -198,104 +178,16 @@ export const createOrder = async (
   const wrapCtx = await getGiftWrapContext();
   let cartId: string | null = null;
 
-  // Each line is checked in its loop below, then every line is priced together after the loops: a quantity deal
-  // counts units across lines (spec 057 §5.2), so no line's price is known until all of them are.
-  type LineBase = Omit<
-    (typeof orderItems)[number],
-    "unitPrice" | "totalPrice" | "regularUnitPrice" | "dealType" | "dealName"
-  >;
-  const pending: Array<{ line: BasketLine; item: LineBase }> = [];
+  // Each line is checked first, then every line is priced together: a quantity deal counts units across lines
+  // (spec 057 §5.2), so no line's price is known until all of them are.
+  const pending: CheckedLine[] = [];
   // Kits asked for: from the request for a guest, from the cart for a customer (spec 057 §6)
   let kitRequests: KitRequest[];
 
   if (isGuest) {
     // Guest flow: validate items from request body
     kitRequests = data.kits ?? [];
-    for (const item of data.items ?? []) {
-      const product = await prisma.product.findUnique({
-        where: { id: item.productId },
-        // `brandId` is hidden by the client's global omit; a brand sale needs it to price the line.
-        omit: { brandId: false },
-        include: {
-          variants: true,
-          categories: { select: { categoryId: true } },
-        },
-      });
-
-      if (!product || !product.isActive) {
-        throw new BadRequestError("Product not available");
-      }
-
-      // Check variant if specified
-      let variant = null;
-      let variantName = null;
-      let variantAttributes: Record<string, string> | null = null;
-
-      if (item.variantId) {
-        variant = await prisma.productVariant.findUnique({
-          where: { id: item.variantId },
-        });
-
-        // The variant must be this product's own: its price is what gets charged (spec 051 §7.6).
-        if (!variant || variant.productId !== product.id || !variant.isActive) {
-          throw new BadRequestError(`Variant for ${product.name} is not available`);
-        }
-
-        if (variant.stockQuantity < item.quantity) {
-          throw new BadRequestError(
-            `Insufficient stock for "${product.name} - ${variant.name}". Only ${variant.stockQuantity} available`,
-          );
-        }
-
-        variantName = variant.name;
-        // Parse attributes string (stored as JSON string in DB)
-        try {
-          variantAttributes =
-            typeof variant.attributes === "string"
-              ? (JSON.parse(variant.attributes) as Record<string, string>)
-              : variant.attributes;
-        } catch {
-          variantAttributes = null;
-        }
-      } else {
-        if (product.variants.some((option) => option.isActive)) {
-          throw variantRequiredError(product, ORDER_OPTION_ADVICE);
-        }
-        if (product.stockQuantity < item.quantity) {
-          throw new BadRequestError(
-            `Insufficient stock for "${product.name}". Only ${product.stockQuantity} available`,
-          );
-        }
-      }
-
-      const regularPrice = Number(variant ? variant.price : product.price);
-
-      // A guest explicitly asked for wrap on this line: refuse clearly if it is not allowed
-      const wrapped = item.giftWrap === true;
-      if (wrapped) assertGiftWrapAllowed(wrapCtx, product);
-
-      pending.push({
-        line: {
-          key: String(pending.length),
-          product: toPricableProduct(product),
-          variantId: item.variantId || null,
-          regularUnitPrice: regularPrice,
-          quantity: item.quantity,
-        },
-        item: {
-          productId: item.productId,
-          variantId: item.variantId || null,
-          quantity: item.quantity,
-          productName: product.name,
-          sku: variant ? variant.sku : product.sku,
-          variantName,
-          variantAttributes,
-          giftWrap: wrapped,
-          giftWrapFee: feeForLine(wrapCtx, wrapped),
-          giftMessage: wrapped ? cleanGiftMessage(item.giftMessage) : null,
-        },
-      });
-    }
+    pending.push(...(await prepareCatalogueItems(data.items ?? [], wrapCtx)));
   } else {
     // Authenticated flow: get items from user's cart
     const cart = await prisma.cart.findUnique({
@@ -337,8 +229,6 @@ export const createOrder = async (
 
       // Get variant if variantId exists
       let variant = null;
-      let variantName = null;
-      let variantAttributes: Record<string, string> | null = null;
 
       if (item.variantId) {
         variant = await prisma.productVariant.findUnique({
@@ -360,17 +250,6 @@ export const createOrder = async (
             `Insufficient stock for "${item.product.name} - ${variant.name}". Only ${variant.stockQuantity} available`,
           );
         }
-
-        variantName = variant.name;
-        // Parse attributes string (stored as JSON string in DB)
-        try {
-          variantAttributes =
-            typeof variant.attributes === "string"
-              ? (JSON.parse(variant.attributes) as Record<string, string>)
-              : variant.attributes;
-        } catch {
-          variantAttributes = null;
-        }
       } else {
         // A cart saved before the product got options, or before this rule.
         if (item.product.variants.length > 0) {
@@ -383,33 +262,21 @@ export const createOrder = async (
         }
       }
 
-      // Use current price (price at time of order); the live deals are applied once every line is known
-      const regularPrice = Number(variant ? variant.price : item.product.price);
-
-      // A choice stored in the cart only counts while the feature is on and the product allows it
-      const wrapped = isWrapStillAllowed(wrapCtx, item.product, item.giftWrap);
-
-      pending.push({
-        line: {
+      // Current prices (price at time of order). A wrap choice stored in the cart only counts while the feature is
+      // on and the product allows it.
+      pending.push(
+        checkedLine({
           key: String(pending.length),
-          product: toPricableProduct(item.product),
-          variantId: item.variantId,
-          regularUnitPrice: regularPrice,
-          quantity: item.quantity,
-        },
-        item: {
+          product: item.product,
+          variant,
           productId: item.productId,
           variantId: item.variantId,
           quantity: item.quantity,
-          productName: item.product.name,
-          sku: variant ? variant.sku : item.product.sku,
-          variantName,
-          variantAttributes,
-          giftWrap: wrapped,
-          giftWrapFee: feeForLine(wrapCtx, wrapped),
-          giftMessage: wrapped ? cleanGiftMessage(item.giftMessage) : null,
-        },
-      });
+          wrapped: isWrapStillAllowed(wrapCtx, item.product, item.giftWrap),
+          giftMessage: item.giftMessage,
+          wrapCtx,
+        }),
+      );
     }
   }
 

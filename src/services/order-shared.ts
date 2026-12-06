@@ -15,10 +15,9 @@ import type { BasketLine, SpendDealResult } from "@services/basket-pricing.js";
 import type { OrderSource, OrderChannel } from "@prisma/client";
 
 /**
- * Spec 054 §4.1 — order steps shared by the web checkout and the staff manual
- * order screen. Phase 1 only moves code: the web path must behave exactly as it
- * did before, so these helpers keep the same validation order, prices, errors
- * and log messages as the original loops in `order.service.ts`.
+ * Spec 054 §4.1 and spec 061 B1: the order steps the web checkout (`order.service.ts`) and the staff manual order
+ * screen (`manual-order.service.ts`) share. A change here changes both; `web-order-pins.db.test.ts` holds what the
+ * web checkout stores and refuses.
  */
 
 export const ORDER_OPTION_ADVICE =
@@ -94,7 +93,7 @@ export type PreparedOrderItem = {
   giftWrapFee: number;
   giftMessage: string | null;
   listUnitPrice?: number | null;
-  /** Spec 057: the price before any deal and the deal that set this line's price (manual orders only today) */
+  /** Spec 057: the price before any deal and the deal that set this line's price */
   regularUnitPrice?: number | null;
   dealType?: string | null;
   dealName?: string | null;
@@ -107,22 +106,82 @@ export type PreparedOrderItem = {
 
 type GiftWrapContext = Awaited<ReturnType<typeof getGiftWrapContext>>;
 
+/** What is known of a line once it has been checked, before the basket is priced */
+export type UnpricedOrderItem = Omit<
+  PreparedOrderItem,
+  "unitPrice" | "totalPrice" | "listUnitPrice" | "regularUnitPrice" | "dealType" | "dealName"
+>;
+
 /**
- * Catalogue line checks, prices and gift wrap for items supplied in the request
- * (the guest web checkout today; manual orders in phase 2). Prices always start
- * from the catalogue — an explicit staff override is applied by the caller.
+ * A checked line: what the pricing engine needs and what the order will store. Every line is priced together after
+ * all are checked, because a quantity deal counts units across lines (spec 057 §5.2).
+ */
+export type CheckedLine = { line: BasketLine; item: UnpricedOrderItem };
+
+/** Option attributes are stored as a JSON string; a value that cannot be read is left out, not an error. */
+const parseVariantAttributes = (attributes: unknown): Record<string, string> | null => {
+  try {
+    return typeof attributes === "string"
+      ? (JSON.parse(attributes) as Record<string, string>)
+      : (attributes as Record<string, string> | null);
+  } catch {
+    return null;
+  }
+};
+
+/** Both halves of a line whose product, option, stock and wrap the caller has already checked. */
+export const checkedLine = (args: {
+  key: string;
+  product: Parameters<typeof toPricableProduct>[0] & { name: string; sku: string };
+  /** The chosen option's row, when there is one: its price, SKU and name are the line's */
+  variant: { name: string; sku: string; price: unknown; attributes: unknown } | null;
+  productId: string;
+  variantId: string | null;
+  quantity: number;
+  wrapped: boolean;
+  giftMessage: string | null | undefined;
+  wrapCtx: GiftWrapContext;
+}): CheckedLine => {
+  const { product, variant, productId, variantId, quantity, wrapped, wrapCtx } = args;
+  return {
+    line: {
+      key: args.key,
+      product: toPricableProduct(product),
+      variantId,
+      regularUnitPrice: Number(variant ? variant.price : product.price),
+      quantity,
+    },
+    item: {
+      productId,
+      variantId,
+      quantity,
+      productName: product.name,
+      sku: variant ? variant.sku : product.sku,
+      variantName: variant ? variant.name : null,
+      variantAttributes: variant ? parseVariantAttributes(variant.attributes) : null,
+      giftWrap: wrapped,
+      giftWrapFee: feeForLine(wrapCtx, wrapped),
+      giftMessage: wrapped ? cleanGiftMessage(args.giftMessage) : null,
+    },
+  };
+};
+
+/**
+ * Check the lines a guest sends with the checkout. Prices start from the catalogue; the caller prices the basket.
+ * Signed-in customers' lines come from their cart and manual orders follow staff rules: both check their own.
  */
 export const prepareCatalogueItems = async (
   items: OrderItemInput[],
   wrapCtx: GiftWrapContext,
-): Promise<{ orderItems: PreparedOrderItem[]; subtotal: number; giftWrapTotal: number }> => {
-  const orderItems: PreparedOrderItem[] = [];
-  let subtotal = 0;
+): Promise<CheckedLine[]> => {
+  const checked: CheckedLine[] = [];
 
   for (const item of items) {
     const product = await prisma.product.findUnique({
       where: { id: item.productId },
-      include: { variants: true },
+      // `brandId` is hidden by the client's global omit; a brand sale needs it to price the line.
+      omit: { brandId: false },
+      include: { variants: true, categories: { select: { categoryId: true } } },
     });
 
     if (!product || !product.isActive) {
@@ -131,8 +190,6 @@ export const prepareCatalogueItems = async (
 
     // Check variant if specified
     let variant = null;
-    let variantName = null;
-    let variantAttributes: Record<string, string> | null = null;
 
     if (item.variantId) {
       variant = await prisma.productVariant.findUnique({
@@ -149,17 +206,6 @@ export const prepareCatalogueItems = async (
           `Insufficient stock for "${product.name} - ${variant.name}". Only ${variant.stockQuantity} available`,
         );
       }
-
-      variantName = variant.name;
-      // Parse attributes string (stored as JSON string in DB)
-      try {
-        variantAttributes =
-          typeof variant.attributes === "string"
-            ? (JSON.parse(variant.attributes) as Record<string, string>)
-            : variant.attributes;
-      } catch {
-        variantAttributes = null;
-      }
     } else {
       if (product.variants.some((option) => option.isActive)) {
         throw variantRequiredError(product, ORDER_OPTION_ADVICE);
@@ -171,36 +217,26 @@ export const prepareCatalogueItems = async (
       }
     }
 
-    const price = variant ? variant.price : product.price;
-    const unitPrice = Number(price);
-    const totalPrice = unitPrice * item.quantity;
-    subtotal += totalPrice;
-
     // A guest explicitly asked for wrap on this line: refuse clearly if it is not allowed
     const wrapped = item.giftWrap === true;
     if (wrapped) assertGiftWrapAllowed(wrapCtx, product);
 
-    orderItems.push({
-      productId: item.productId,
-      variantId: item.variantId || null,
-      quantity: item.quantity,
-      unitPrice,
-      totalPrice,
-      productName: product.name,
-      sku: variant ? variant.sku : product.sku,
-      variantName,
-      variantAttributes,
-      giftWrap: wrapped,
-      giftWrapFee: feeForLine(wrapCtx, wrapped),
-      giftMessage: wrapped ? cleanGiftMessage(item.giftMessage) : null,
-    });
+    checked.push(
+      checkedLine({
+        key: String(checked.length),
+        product,
+        variant,
+        productId: item.productId,
+        variantId: item.variantId || null,
+        quantity: item.quantity,
+        wrapped,
+        giftMessage: item.giftMessage,
+        wrapCtx,
+      }),
+    );
   }
 
-  return {
-    orderItems,
-    subtotal,
-    giftWrapTotal: orderItems.reduce((sum, item) => sum + item.giftWrapFee, 0),
-  };
+  return checked;
 };
 
 /** Resolve and price a delivery method (`null` = none, as allowed by the web today). */
@@ -476,12 +512,7 @@ export const prepareManualOrderItems = async (
 }> => {
   // Every line is checked in this loop; the lines staff did not price by hand are priced together after it,
   // because a quantity deal counts units across lines (spec 057 §5.2, §9).
-  type Checked = {
-    base: Omit<PreparedOrderItem, "unitPrice" | "totalPrice" | "listUnitPrice">;
-    cataloguePrice: number;
-    override: number | undefined;
-    line: BasketLine;
-  };
+  type Checked = CheckedLine & { override: number | undefined };
   const checked: Checked[] = [];
 
   for (const item of items) {
@@ -499,9 +530,6 @@ export const prepareManualOrderItems = async (
     }
 
     let variant = null;
-    let variantName = null;
-    let variantAttributes: Record<string, string> | null = null;
-    let cataloguePrice: number;
 
     if (item.variantId) {
       variant = await prisma.productVariant.findUnique({
@@ -518,17 +546,6 @@ export const prepareManualOrderItems = async (
           `Insufficient stock for "${product.name} - ${variant.name}". Only ${variant.stockQuantity} available`,
         );
       }
-
-      variantName = variant.name;
-      try {
-        variantAttributes =
-          typeof variant.attributes === "string"
-            ? (JSON.parse(variant.attributes) as Record<string, string>)
-            : variant.attributes;
-      } catch {
-        variantAttributes = null;
-      }
-      cataloguePrice = Number(variant.price);
     } else {
       // Staff can see every variant, so any variant means a choice is required (inactive included).
       if (product.variants.length > 0) {
@@ -539,7 +556,6 @@ export const prepareManualOrderItems = async (
           `Insufficient stock for "${product.name}". Only ${product.stockQuantity} available`,
         );
       }
-      cataloguePrice = Number(product.price);
     }
 
     // Admin may override unitPrice via checkbox; moderators cannot (decision 3)
@@ -556,27 +572,18 @@ export const prepareManualOrderItems = async (
     if (wrapped) assertGiftWrapAllowed(wrapCtx, product);
 
     checked.push({
-      base: {
+      ...checkedLine({
+        key: String(checked.length),
+        product,
+        variant,
         productId: item.productId,
         variantId: item.variantId || null,
         quantity: item.quantity,
-        productName: product.name,
-        sku: variant ? variant.sku : product.sku,
-        variantName,
-        variantAttributes,
-        giftWrap: wrapped,
-        giftWrapFee: feeForLine(wrapCtx, wrapped),
-        giftMessage: wrapped ? cleanGiftMessage(item.giftMessage) : null,
-      },
-      cataloguePrice,
+        wrapped,
+        giftMessage: item.giftMessage,
+        wrapCtx,
+      }),
       override: item.unitPrice,
-      line: {
-        key: String(checked.length),
-        product: toPricableProduct(product),
-        variantId: item.variantId || null,
-        regularUnitPrice: cataloguePrice,
-        quantity: item.quantity,
-      },
     });
   }
 
@@ -593,7 +600,7 @@ export const prepareManualOrderItems = async (
   for (const entry of checked) {
     const priced = pricedByKey.get(entry.line.key);
     // What the system would charge: the deal price, or the catalogue price when no deal applies.
-    const prefilled = priced ? priced.unitPrice : entry.cataloguePrice;
+    const prefilled = priced ? priced.unitPrice : entry.line.regularUnitPrice;
     const finalUnitPrice = entry.override ?? prefilled;
     // `listUnitPrice` is what the screen showed before staff changed it (staff-only).
     const listUnitPrice =
@@ -601,10 +608,10 @@ export const prepareManualOrderItems = async (
         ? prefilled
         : null;
 
-    const totalPrice = finalUnitPrice * entry.base.quantity;
+    const totalPrice = finalUnitPrice * entry.item.quantity;
     subtotal += totalPrice;
     orderItems.push({
-      ...entry.base,
+      ...entry.item,
       unitPrice: finalUnitPrice,
       totalPrice,
       listUnitPrice,
