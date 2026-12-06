@@ -24,13 +24,17 @@ import { variantRequiredError } from "./variant-selection.js";
 import {
   ORDER_CREATE_INCLUDE,
   ORDER_OPTION_ADVICE,
+  calculateOrderTotals,
+  createOrderDisplayNumber,
+  decrementOrderStock,
+  linkIdempotencyClaim,
   parseAddress,
   resolveShippingCost,
   shapeCreatedOrder,
 } from "@services/order-shared.js";
 import { buildOrderReceiptData } from "./order-email.service.js";
 import logger from "@utils/logger.js";
-import { generateUniqueDisplayNumber, normalizeDisplayNumber } from "@utils/order-number.js";
+import { normalizeDisplayNumber } from "@utils/order-number.js";
 import { cleanGiftMessage, WRAP_TODO_ORDER_STATUSES, wrapTodoItemWhere } from "@utils/gift-wrap.js";
 import {
   assertGiftWrapAllowed,
@@ -492,9 +496,13 @@ export const createOrder = async (
 
   // Calculate final total. Gift wrap is its own amount: it is part of what the customer pays, but the promo discount
   // and the free-delivery threshold above were worked out on goods only (owner decision, spec 047).
-  const tax = 0;
   const giftWrapTotal = orderItems.reduce((sum, item) => sum + item.giftWrapFee, 0);
-  const calculatedTotal = subtotal + shippingCost + tax - discountAmount + giftWrapTotal;
+  const { tax, calculatedTotal } = calculateOrderTotals({
+    subtotal,
+    giftWrapTotal,
+    shippingCost,
+    discountAmount,
+  });
 
   // Verify expected total if provided (price mismatch detection)
   if (data.expectedTotal !== undefined) {
@@ -548,16 +556,8 @@ export const createOrder = async (
       logger.info(`New user account created during checkout: ${newUser.id}`);
     }
 
-    // Short customer-facing number "IBD-QK418" (spec 046). Drawn here, before the insert, because a unique-violation
-    // inside a Postgres transaction would abort it; the unique index still guarantees no two orders share a code.
-    const { code: displayNumber, attempts: displayNumberAttempts } =
-      await generateUniqueDisplayNumber(tx);
-    if (displayNumberAttempts > 5) {
-      // Needing many draws means the code space is filling up — time to lengthen the code (spec 046 §3).
-      logger.warn("[OrderNumber] Many collisions drawing an order number", {
-        attempts: displayNumberAttempts,
-      });
-    }
+    // Short customer-facing number "IBD-QK418" (spec 046), drawn before the insert
+    const displayNumber = await createOrderDisplayNumber(tx);
 
     // Create order - COD orders are auto-confirmed, others pending
     const newOrder = await tx.order.create({
@@ -614,59 +614,11 @@ export const createOrder = async (
     // fails, the rollback removes both the order and this link, so a claim never
     // points at an order that was not saved.
     if (options.idempotencyClaimId) {
-      await tx.idempotencyKey.update({
-        where: { id: options.idempotencyClaimId },
-        data: { orderId: newOrder.id },
-      });
+      await linkIdempotencyClaim(tx, options.idempotencyClaimId, newOrder.id);
     }
 
     // Reduce stock for each item atomically (prevents race conditions)
-    for (const item of orderItems) {
-      if (item.variantId) {
-        // Atomic decrement with stock check
-        const result = await tx.productVariant.updateMany({
-          where: {
-            id: item.variantId,
-            stockQuantity: {
-              gte: item.quantity, // Only update if stock is sufficient
-            },
-          },
-          data: {
-            stockQuantity: {
-              decrement: item.quantity,
-            },
-          },
-        });
-
-        // If no rows were updated, stock is insufficient
-        if (result.count === 0) {
-          throw new BadRequestError(
-            `Insufficient stock for "${item.productName}". Another order was placed simultaneously. Please try again.`,
-          );
-        }
-      } else {
-        // Atomic decrement for products without variants
-        const result = await tx.product.updateMany({
-          where: {
-            id: item.productId,
-            stockQuantity: {
-              gte: item.quantity,
-            },
-          },
-          data: {
-            stockQuantity: {
-              decrement: item.quantity,
-            },
-          },
-        });
-
-        if (result.count === 0) {
-          throw new BadRequestError(
-            `Insufficient stock for "${item.productName}". Another order was placed simultaneously. Please try again.`,
-          );
-        }
-      }
-    }
+    await decrementOrderStock(tx, orderItems);
 
     // Clear cart for authenticated users
     if (!isGuest && cartId) {
