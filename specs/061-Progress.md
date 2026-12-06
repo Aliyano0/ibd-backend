@@ -13,6 +13,7 @@ Spec: [061-shared-code-refactor.md](./061-shared-code-refactor.md) · Storefront
 | 6. B6 | Named selects, pagination helper | ✅ done | 2026-12-06 | `CART_INCLUDE`, `FIRST_IMAGE`, three admin blocks; `generatePaginationMeta` used by six services (payment lists keep their own key order); `campaign.service` already named its blocks; gate green |
 | 7. B7 | One `SaleTargets` type | ✅ done | 2026-12-06 | 8 written-out copies (the plan counted 9) are one type in `pricing.service.ts`; types only; gate green |
 | 8. B1b | Web checkout steps use the shared functions | ⬜ | | Last; full checkout and race tests after each commit |
+| + Fix | Sales and customer reports take dates (spec §8) | ✅ done | 2026-12-06 | Asked for by the owner; its own commit; 10 new cases; gate green. Open items to discuss: spec §9 |
 
 State 2026-12-06: B1a–B7 built, committed on `refactor/shared-code` (not pushed), browser check done (test cases §9).
 **Left: B1b** (web checkout steps use the shared functions).

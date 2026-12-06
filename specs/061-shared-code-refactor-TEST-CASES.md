@@ -117,3 +117,19 @@ Sentry blocked. Test orders and drafts removed and stock restored afterwards.
 Seen, not part of this spec: the local product `hot-glue-gun` has `inStock` false with stock 92, and its page shows both
 "Out of stock" and "In Stock". One image request answered 504 from the local image optimiser on the first run.
 Not checked: a real Google sign-in (needs production).
+
+## 10. Report dates (spec §8)
+
+File: `tests/integration/admin-reports.db.test.ts` (10 cases, real admin route on `ibd_test`, orders dated 1999). Run on
+the old code first: 9 failed.
+
+| # | Case | Expected | Result 2026-12-06 |
+|---|---|---|---|
+| R-1 | Sales, `1999-06-01` to `1999-06-02`; orders at the first and last hour of those Karachi days and just outside | 200; only the two inside | ✅ |
+| R-2 | The same day as start and end | that day's orders | ✅ |
+| R-3 | Start and end with a time | taken as written | ✅ |
+| R-4 | Customer report for the two days | 2 orders in period, Rs. 200, 4 orders in all | ✅ |
+| R-5 | No dates, both reports | 200, `period` monthly | ✅ |
+| R-6 | `1999-02-30`, `1999-13-01`, `yesterday`, empty | 422 "Invalid date" on `startDate` | ✅ |
+| R-7 | Built API on `ibd_local`: both reports with `startDate=2025-01-01`; one day `2026-12-03`; `2025-02-30`; inventory | 200, 200 (27 orders), 200, 422, 200 | ✅ |
+| R-8 | Gate G1–G5, against answers recorded the same hour from a separate build of `main` | green | ✅ 131 suites, 2,341 tests; 172 answers identical |

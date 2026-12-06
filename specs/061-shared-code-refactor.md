@@ -78,6 +78,35 @@ server's own log to show the requests. With that fixed:
 
 The tests, typecheck, lint and build of every earlier gate were not affected.
 
-**Found while recording (not changed):** `GET /admin/reports` with `type=sales` or `type=customers` and a `startDate`
-such as `2025-01-01` answers 400 on `main`: the text reaches Prisma unconverted. No storefront page calls these two
-reports.
+**Found while recording:** the sales and customer reports refused a plain start date. Fixed, §8.
+
+## 8. Added 2026-12-06: the sales and customer reports take dates (owner)
+
+**Fault (on `main`).** `GET /admin/reports?type=sales|customers` with `startDate=2025-01-01` answered 400 "Invalid data
+provided". `validate()` checks a query but leaves it as text, so Prisma received the text instead of a date. A full date
+and time worked. No storefront page calls these two reports.
+
+**Fix.** The controller parses the query with `reportsQuerySchema` (as the order, payment and review controllers do).
+In that schema:
+
+- a plain day means that **whole Karachi day**, the days the dashboard counts in (spec 048): `startDate` is 00:00 and
+  `endDate` 23:59:59.999, UTC+5. Converting the text alone would have dropped every order of the end day;
+- a date with a time is taken as written;
+- an impossible day (`2025-02-30`, which JavaScript would turn into 2 March) answers 422 "Invalid date".
+
+A report asked for without `period` now answers `"period": "monthly"`, the schema's default; before, the field was
+missing. This is not part of the refactor and can be released or cherry-picked on its own (its own commit).
+
+## 9. To discuss (noticed during this spec, not changed)
+
+| # | What | Evidence | Suggestion |
+|---|---|---|---|
+| D1 | `GET /admin/dashboard/stats` with `startDate` answers 400, the same cause as §8 | Local API, 2026-12-06. The storefront has an action for it that no page calls; the dashboard uses `/overview` | Same fix with the same date rule, or remove the endpoint and the action |
+| D2 | `GET /admin/users?isActive=true` or `false` answers 400, the same cause | Local API. The admin users screen filters by role only, so no one sees it today | Parse the query in the controller. Note: `z.coerce.boolean()` reads `"false"` as true, so the schema needs `z.enum(["true","false"])` |
+| D3 | **Two sign-ins to one account within the same second: the second answers 409** "A record with this field already exists" | Reproduced on the `main` build, 2026-12-06. The refresh token holds only the user and a time in whole seconds, so both are identical and `sessions.refresh_token_hash` is unique | Add a random `jti` to the refresh token (`config/jwt.ts`); one line, with a test. Security code, so the owner decides |
+| D4 | Report periods without dates (`daily`, `monthly`) start at the **server's** midnight, which is UTC in production: a Karachi day starts at 05:00 | Read in `admin.service.ts` (sales, customers and dashboard stats) | Use `startOfKarachiDay` |
+| D5 | `GET /admin/orders?endDate=2025-01-31` stops at 00:00 UTC, so the end day is left out | Read in `orderQuerySchema` and `getAllOrders`, not run; no admin page sends it | Share the report date rule of §8 |
+| D6 | `getTopSellerIdsOptimized` and `clearProductCache` in `product-listing.service.ts` have no caller | Search of `src`, `tests`, `scripts`. The B2 approval covered only the two old listing functions | Delete |
+| D7 | The `inStock` flag and the stock count can disagree. On the local product `hot-glue-gun` (flag off, 92 in stock) the page shows an "Out of Stock" badge next to "In Stock", the buttons look only at the count, and a manual order accepted it | Browser, 375 px. The order and cart services do not read the flag; a restored saved checkout does (`draft-order.service.ts`). A web order of such a product was not tried. Local data; production not looked at | Decide which one rules, then make page, buttons and ordering agree (storefront spec 058 §7) |
+| D8 | Admin payment lists send `pagination` as `page, limit, total`, other lists as `total, page, limit`, so B6 left them on their own code | `payment.service.ts` | Use the shared helper; only the key order changes |
+| D9 | `db-stall-timeouts` "answers 503 within its bound" failed once in a full run (5,743 ms against 4,500) | Passed alone and in the next runs | Raise the margin if it happens again |
