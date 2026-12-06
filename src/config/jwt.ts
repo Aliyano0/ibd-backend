@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import jwt, { type SignOptions } from "jsonwebtoken";
 import type { AuthUser } from "@/src/types/express.js";
 import type { UserRole } from "@/src/types/common.types.js";
@@ -49,8 +50,12 @@ export const generateRefreshToken = (user: AuthUser): string => {
     tv: user.tokenVersion ?? 0,
   };
 
+  // Spec 061 §9 D3: a random id, so two sign-ins in the same second give two different tokens. Without it the
+  // token held only the user and a time in whole seconds, and the second session's unique hash answered 409.
+  // Older tokens have no `jti` and still verify: nothing reads it back.
   return jwt.sign(payload, JWT_REFRESH_SECRET, {
     expiresIn: process.env.JWT_REFRESH_TOKEN_EXPIRY || TOKEN_EXPIRY.REFRESH_TOKEN,
+    jwtid: randomUUID(),
   } as SignOptions);
 };
 

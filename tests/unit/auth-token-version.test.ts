@@ -67,3 +67,24 @@ describe("spec 053 §3 — token version in JWTs", () => {
     expect(verifyRefreshToken(oldToken).tokenVersion).toBe(0);
   });
 });
+
+/** Spec 061 §9 D3: two sign-ins in one second used to make the same refresh token. */
+describe("spec 061 D3 — refresh tokens are unique", () => {
+  it("gives two different tokens for the same user in the same second", () => {
+    const first = generateRefreshToken(user(1));
+    const second = generateRefreshToken(user(1));
+    expect(first).not.toBe(second);
+    expect(decode(first).jti).toEqual(expect.any(String));
+    expect(decode(first).jti).not.toBe(decode(second).jti);
+  });
+
+  it("still verifies a refresh token made before the id existed", () => {
+    const oldToken = jwt.sign(
+      { userId: user().id, email: user().email, role: user().role },
+      process.env.JWT_REFRESH_SECRET as string,
+      { expiresIn: "7d" },
+    );
+    expect(decode(oldToken).jti).toBeUndefined();
+    expect(verifyRefreshToken(oldToken).id).toBe(user().id);
+  });
+});

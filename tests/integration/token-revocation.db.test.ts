@@ -83,6 +83,20 @@ describeDb(SUITE, () => {
     await DatabaseClient.disconnect();
   });
 
+  it("lets one account sign in twice in the same second (spec 061 D3)", async () => {
+    const user = await makeUser("twice");
+    // Two sign-ins at once used to make the same refresh token, and the unique hash answered 409.
+    const [first, second] = await Promise.all([
+      login({ email: email("twice"), password }),
+      login({ email: email("twice"), password }),
+    ]);
+
+    expect(first.refreshToken).not.toBe(second.refreshToken);
+    expect(await prisma.session.count({ where: { userId: user.id } })).toBe(2);
+    expect((await refreshAccessToken(first.refreshToken)).accessToken).toBeTruthy();
+    expect((await refreshAccessToken(second.refreshToken)).accessToken).toBeTruthy();
+  });
+
   it("stores only a SHA-256 hash for a new session, and the raw token still refreshes", async () => {
     const user = await makeUser("login");
     const before = Date.now();
