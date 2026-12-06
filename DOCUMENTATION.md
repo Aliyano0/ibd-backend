@@ -2295,3 +2295,12 @@ For issues, questions, or contributions, please refer to the project repository.
   navy-background logo). Requirements and steps: `specs/062-email-logo-guide.md`.
 - Shop-taken orders have no receipt upload: `POST /orders/track` returns `receiptUploadAllowed`, and
   `POST /orders/:orderId/receipt` refuses a manual order with `400` (spec 062 §10).
+
+## Shared code (spec 061, not released)
+
+Moves only, except one rule: `POST /orders/draft` now requires a Pakistani phone number on the shipping and billing
+address and stores it as `+92…`, as orders do. Another value answers `422` `Invalid Pakistani phone number`.
+
+- Checkout fields: `validators/shared/order-fields.ts`. Session start: `startSession` in `auth.service.ts`.
+- Product list and product page: `services/product-listing.service.ts` (was `product.service.optimized.ts`).
+- List answers: `generatePaginationMeta` (`utils/pagination.ts`). Sale targets: the `SaleTargets` type.

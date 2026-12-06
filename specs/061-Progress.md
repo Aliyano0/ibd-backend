@@ -6,10 +6,13 @@ Spec: [061-shared-code-refactor.md](./061-shared-code-refactor.md) · Storefront
 |---|---|---|---|---|
 | 0. Plan | Audit, steps B1–B7, checks | ✅ done | 2026-12-03 | Owner decisions 2026-12-06 in spec §6 |
 | 1. B1a | Exact order copies → `order-shared.ts` | ✅ done | 2026-12-06 | Five copies deleted (compared as identical by syntax tree); gate green |
-| 2. B2 | Product listing in one place; unused functions removed | ✅ done | 2026-12-06 | `getProducts`, `getProductBySlug` and their helpers deleted (285 lines); live file renamed `product-listing.service.ts`; gate green. Browser check pending, with B1 |
+| 2. B2 | Product listing in one place; unused functions removed | ✅ done | 2026-12-06 | `getProducts`, `getProductBySlug` and their helpers deleted (285 lines); live file renamed `product-listing.service.ts`; gate green. Browser check done 2026-12-06 |
 | 3. B4 | Shared order field schemas | ✅ done | 2026-12-06 | `validators/shared/order-fields.ts`; drafts now use the Pakistani phone rule (spec §6); 23 new cases; gate green |
 | 4. B5 | Shipping-method update schema from create | ✅ done | 2026-12-06 | `createSchema.partial()` plus the two clearable fields; 22 cases pinned first; gate green |
 | 5. B3 | One `startSession` for password and Google sign-in | ✅ done | 2026-12-06 | In `auth.service.ts`; takes the user only (sessions store no request details, so no `meta`); gate green |
 | 6. B6 | Named selects, pagination helper | ✅ done | 2026-12-06 | `CART_INCLUDE`, `FIRST_IMAGE`, three admin blocks; `generatePaginationMeta` used by six services (payment lists keep their own key order); `campaign.service` already named its blocks; gate green |
 | 7. B7 | One `SaleTargets` type | ✅ done | 2026-12-06 | 8 written-out copies (the plan counted 9) are one type in `pricing.service.ts`; types only; gate green |
 | 8. B1b | Web checkout steps use the shared functions | ⬜ | | Last; full checkout and race tests after each commit |
+
+State 2026-12-06: B1a–B7 built, committed on `refactor/shared-code` (not pushed), browser check done (test cases §9).
+**Left: B1b** (web checkout steps use the shared functions).

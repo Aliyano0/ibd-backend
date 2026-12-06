@@ -99,3 +99,21 @@ File: `tests/unit/pagination.test.ts` (4 cases).
 
 The first full run failed one timing case, `db-stall-timeouts` "answers 503 within its bound" (5,743 ms against 4,500
 under the load of the whole suite). It passed 8/8 alone and in the next full run.
+
+## 9. Browser and live local checks after B1a–B7 (2026-12-06)
+
+Local API built from the branch on `ibd_local`, storefront `next dev` (unchanged code), headless Chromium at 375 px,
+Sentry blocked. Test orders and drafts removed and stock restored afterwards.
+
+| # | Case | Result |
+|---|---|---|
+| E-1 | Product list and a product page | ✅ render, no sideways scroll |
+| E-2 | Guest cash-on-delivery order typed with `0300 1234567` | ✅ placed (Rs. 1,900); stored `+923001234567` |
+| E-3 | The checkout draft saved at the payment step | ✅ `POST /orders/draft` 201; both addresses stored `+923001234567` |
+| E-4 | Draft sent straight to the API with a UK number and with `call me`; then `0300 7654321` | ✅ 422, 422, 201 (`+923007654321`) |
+| E-5 | Admin signs in and creates a WhatsApp manual order | ✅ created (Rs. 1,200), `source` MANUAL |
+| E-6 | Customer password login, then refresh | ✅ 200, 200; session holds only a 64-character hash, 7 days |
+
+Seen, not part of this spec: the local product `hot-glue-gun` has `inStock` false with stock 92, and its page shows both
+"Out of stock" and "In Stock". One image request answered 504 from the local image optimiser on the first run.
+Not checked: a real Google sign-in (needs production).
