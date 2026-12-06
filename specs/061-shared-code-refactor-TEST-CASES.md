@@ -34,3 +34,19 @@ Baseline on `main` before the work (2026-12-06): 127 suites, 2,281 tests, all pa
 First gate run failed one test, `manual-order-payment.db` "customers never see staff-only manual-order fields"
 (idempotency claim not found). Cause: `manual-order.db.test.ts` cleaned up with `scope startsWith "staff:"`, deleting the
 claims of the suite running beside it. Test-only fix, committed separately; the next full run passed.
+
+## 4. B4 — shared order fields
+
+File: `tests/unit/order-fields.validator.test.ts` (23 cases), written and run **before** the move: 15 passed on the old
+code, and exactly the 8 draft phone cases failed.
+
+| # | Case (web order and checkout draft) | Expected | Result 2026-12-06 |
+|---|---|---|---|
+| B4-1 | `0300 123-4567` on shipping and billing | stored `+923001234567`; country `Pakistan` | ✅ (draft: new) |
+| B4-2 | `+92 300 1234567`, `923001234567`, `3001234567` | `+923001234567` | ✅ (draft: new) |
+| B4-3 | empty, `12345`, `call me`, a UK number | `Invalid Pakistani phone number` on that address | ✅ (draft: new) |
+| B4-4 | Empty address fields | one message per field, unchanged | ✅ |
+| B4-5 | Empty product id, quantity 0, bad guest email | unchanged messages | ✅ |
+| B4-6 | Unknown fields in an address or line | dropped | ✅ |
+| B4-7 | Manual order phone | same rule | ✅ |
+| B4-8 | Gate G1–G5 | green | ✅ 128 suites, 2,304 tests; 152 answers identical |

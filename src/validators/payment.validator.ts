@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { giftMessageSchema } from "@utils/gift-wrap.js";
+import {
+  checkoutAddressSchema,
+  checkoutItemSchema,
+  guestEmailSchema,
+} from "./shared/order-fields.js";
 import { kitRequestSchema } from "./quote.validator.js";
 
 // ═══════════════════════════════════════════════════════════════
@@ -74,42 +78,11 @@ export const verificationHistoryQuerySchema = z.object({
  */
 export const createDraftOrderSchema = z
   .object({
-    guestEmail: z.string().email("Valid email is required").optional(),
-    shippingAddress: z.object({
-      fullName: z.string().min(1, "Full name is required"),
-      phoneNumber: z.string().min(1, "Phone number is required"),
-      addressLine1: z.string().min(1, "Address line 1 is required"),
-      addressLine2: z.string().optional(),
-      city: z.string().min(1, "City is required"),
-      state: z.string().min(1, "State is required"),
-      postalCode: z.string().min(1, "Postal code is required"),
-      country: z.string().default("Pakistan"),
-    }),
-    billingAddress: z
-      .object({
-        fullName: z.string().min(1, "Full name is required"),
-        phoneNumber: z.string().min(1, "Phone number is required"),
-        addressLine1: z.string().min(1, "Address line 1 is required"),
-        addressLine2: z.string().optional(),
-        city: z.string().min(1, "City is required"),
-        state: z.string().min(1, "State is required"),
-        postalCode: z.string().min(1, "Postal code is required"),
-        country: z.string().default("Pakistan"),
-      })
-      .optional(),
+    guestEmail: guestEmailSchema,
+    shippingAddress: checkoutAddressSchema,
+    billingAddress: checkoutAddressSchema.optional(),
     sameAsShipping: z.boolean().optional().default(false),
-    items: z
-      .array(
-        z.object({
-          productId: z.string().min(1, "Product ID is required"),
-          variantId: z.string().optional(),
-          quantity: z.number().int().positive("Quantity must be positive"),
-          // Gift wrap choice (spec 047) — re-checked against the current switch and fee on resume
-          giftWrap: z.boolean().optional(),
-          giftMessage: giftMessageSchema,
-        }),
-      )
-      .default([]),
+    items: z.array(checkoutItemSchema).default([]),
     // Kits in the checkout (spec 057 §6); at least one item or kit is needed
     kits: z.array(kitRequestSchema).max(20).optional(),
     paymentMethod: z.enum(["COD", "BANK_TRANSFER"]),

@@ -1,36 +1,11 @@
 import { z } from "zod";
 import { kitRequestSchema } from "./quote.validator.js";
-import { giftMessageSchema } from "@utils/gift-wrap.js";
-
-// ═══════════════════════════════════════════════════════════════
-// Phone Number Normalization
-// ═══════════════════════════════════════════════════════════════
-
-/**
- * Normalize Pakistani phone number to E.164 format
- * Examples:
- *   03001234567 -> +923001234567
- *   +923001234567 -> +923001234567
- *   923001234567 -> +923001234567
- */
-const normalizePhone = (phone: string): string => {
-  // Remove all non-digit characters
-  const digits = phone.replace(/\D/g, "");
-
-  // Handle Pakistani numbers
-  if (digits.startsWith("92")) {
-    // Already has country code
-    return `+${digits}`;
-  } else if (digits.startsWith("0")) {
-    // Remove leading 0, add country code
-    return `+92${digits.substring(1)}`;
-  } else if (digits.length === 10) {
-    // Assume Pakistani number without country code or leading 0
-    return `+92${digits}`;
-  }
-
-  return `+${digits}`;
-};
+import {
+  checkoutAddressSchema,
+  checkoutItemSchema,
+  guestEmailSchema,
+  pakistaniPhoneSchema,
+} from "./shared/order-fields.js";
 
 // Order Validators
 
@@ -38,34 +13,8 @@ const DELIVERY_REQUIRED = "Please select a delivery method";
 
 export const createOrderSchema = z
   .object({
-    shippingAddress: z.object({
-      fullName: z.string().min(1, "Full name is required"),
-      phoneNumber: z
-        .string()
-        .transform(normalizePhone)
-        .refine((val) => /^\+92[0-9]{10}$/.test(val), "Invalid Pakistani phone number"),
-      addressLine1: z.string().min(1, "Address line 1 is required"),
-      addressLine2: z.string().optional(),
-      city: z.string().min(1, "City is required"),
-      state: z.string().min(1, "State is required"),
-      postalCode: z.string().min(1, "Postal code is required"),
-      country: z.string().default("Pakistan"),
-    }),
-    billingAddress: z
-      .object({
-        fullName: z.string().min(1, "Full name is required"),
-        phoneNumber: z
-          .string()
-          .transform(normalizePhone)
-          .refine((val) => /^\+92[0-9]{10}$/.test(val), "Invalid Pakistani phone number"),
-        addressLine1: z.string().min(1, "Address line 1 is required"),
-        addressLine2: z.string().optional(),
-        city: z.string().min(1, "City is required"),
-        state: z.string().min(1, "State is required"),
-        postalCode: z.string().min(1, "Postal code is required"),
-        country: z.string().default("Pakistan"),
-      })
-      .optional(),
+    shippingAddress: checkoutAddressSchema,
+    billingAddress: checkoutAddressSchema.optional(),
     paymentMethod: z.enum(["COD", "BANK_TRANSFER", "XPAY_ONLINE"], {
       message: "Payment method must be COD, BANK_TRANSFER or XPAY_ONLINE",
     }),
@@ -76,27 +25,12 @@ export const createOrderSchema = z
     sameAsShipping: z.boolean().optional().default(false),
 
     // Guest checkout fields
-    guestEmail: z.string().email("Valid email is required").optional(),
-    guestPhone: z
-      .string()
-      .transform(normalizePhone)
-      .refine((val) => /^\+92[0-9]{10}$/.test(val), "Invalid Pakistani phone number")
-      .optional(),
+    guestEmail: guestEmailSchema,
+    guestPhone: pakistaniPhoneSchema.optional(),
     guestFullName: z.string().min(1, "Full name is required").optional(),
 
     // Cart items for guest orders (no DB cart)
-    items: z
-      .array(
-        z.object({
-          productId: z.string().min(1, "Product ID is required"),
-          variantId: z.string().optional(),
-          quantity: z.number().int().positive("Quantity must be positive"),
-          // Optional gift wrap for this line (spec 047) — the fee is applied by the server
-          giftWrap: z.boolean().optional(),
-          giftMessage: giftMessageSchema,
-        }),
-      )
-      .optional(),
+    items: z.array(checkoutItemSchema).optional(),
 
     // Kits in the cart (spec 057 §6): optional, so the old storefront works. A guest sends them here; a signed-in
     // customer's kits come from the cart, as their items do.
@@ -268,19 +202,6 @@ export const MANUAL_CHANNELS = ["WHATSAPP", "MESSENGER", "PHONE", "IN_STORE", "O
 
 export type ManualOrderChannel = (typeof MANUAL_CHANNELS)[number];
 
-/**
- * Normalize phone but keep it as a zod refinement so it can be reused in
- * other schemas. The web schema already has this logic inline; we export
- * the function so both callers use the exact same normalization.
- */
-export const normalizePhoneSchema = (phone: string): string => {
-  const digits = phone.replace(/\D/g, "");
-  if (digits.startsWith("92")) return `+${digits}`;
-  if (digits.startsWith("0")) return `+92${digits.substring(1)}`;
-  if (digits.length === 10) return `+92${digits}`;
-  return `+${digits}`;
-};
-
 export const createManualOrderSchema = z
   .object({
     channel: z.enum(MANUAL_CHANNELS, {
@@ -289,10 +210,7 @@ export const createManualOrderSchema = z
 
     // Customer — email is optional; emails only sent when present
     fullName: z.string().min(1, "Full name is required"),
-    phoneNumber: z
-      .string()
-      .transform(normalizePhoneSchema)
-      .refine((val) => /^\+92[0-9]{10}$/.test(val), "Invalid Pakistani phone number"),
+    phoneNumber: pakistaniPhoneSchema,
     email: z.string().email("Invalid email").optional(),
 
     // Address — postal code optional (spec 054 §4.3)
