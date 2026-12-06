@@ -62,7 +62,22 @@ templates (spec 062) can run in parallel: they touch different files.
 
 ## 7. The contract check (2026-12-06)
 
-The 39 recorded answers of spec 059 were not committed. Before B1a, 152 answers were recorded from the built API on the
-local database (product lists with every filter and sort, all 43 product pages, categories, brands, campaigns, sales,
-kits, shipping, and admin orders, sales, users and campaigns), with request references and timestamps removed. Two
-baseline runs were identical. Every step is compared with them.
+The 39 recorded answers of spec 059 were not committed. Before B1a, answers were recorded from the API built from
+`main` on the local database: product lists with every filter and sort, all 43 product pages, categories, brands,
+campaigns, sales, kits, shipping, and admin orders, sales, users and campaigns (151 answers). Before B6 a second set of
+21 was added: cart, dashboard, low stock, reports, reviews, promo codes, category pages, own and all orders and the
+payment queues. Request references and moving timestamps are removed.
+
+**Correction.** The comparisons run after B1a, B2, B4, B5, B3 and B7 did not test those steps. The helper recorded the
+wrong process id, so the first server stayed alive, kept the port and answered every later recording with the code of
+`main`. The helper now refuses a busy port, checks that the process it started holds it, and the gate requires the
+server's own log to show the requests. With that fixed:
+
+- the code after B7 (so B1a, B2, B4, B5, B3 and B7 together) gave the 151 answers of `main` unchanged;
+- B6 passed with all 172 answers unchanged.
+
+The tests, typecheck, lint and build of every earlier gate were not affected.
+
+**Found while recording (not changed):** `GET /admin/reports` with `type=sales` or `type=customers` and a `startDate`
+such as `2025-01-01` answers 400 on `main`: the text reaches Prisma unconverted. No storefront page calls these two
+reports.

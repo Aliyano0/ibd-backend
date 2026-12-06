@@ -1,3 +1,4 @@
+import { generatePaginationMeta } from "@utils/pagination.js";
 import { prisma } from "@config/database.js";
 import type { Prisma } from "@prisma/client";
 import type {
@@ -10,6 +11,33 @@ import type {
 } from "@validators/admin.validator.js";
 import { NotFoundError, ForbiddenError } from "@utils/errors.js";
 import { revokeUserTokens } from "@services/token-revocation.service.js";
+
+// Query blocks used by more than one answer below
+const ORDER_CUSTOMER = {
+  select: {
+    id: true,
+    fullName: true,
+    email: true,
+  },
+} satisfies Prisma.UserDefaultArgs;
+
+/** A user row as the role and status changes answer it */
+const UPDATED_USER_SELECT = {
+  id: true,
+  email: true,
+  fullName: true,
+  role: true,
+  isActive: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.UserSelect;
+
+const USER_ACTIVITY_COUNT = {
+  select: {
+    orders: true,
+    reviews: true,
+  },
+} satisfies Prisma.UserCountOutputTypeDefaultArgs;
 
 /**
  * Get dashboard statistics
@@ -144,13 +172,7 @@ export const getDashboardStats = async (query: DashboardStatsQuery) => {
       createdAt: "desc",
     },
     include: {
-      user: {
-        select: {
-          id: true,
-          fullName: true,
-          email: true,
-        },
-      },
+      user: ORDER_CUSTOMER,
       items: {
         include: {
           product: {
@@ -328,12 +350,7 @@ export const getLowStockProducts = async (query: LowStockQuery) => {
 
   return {
     products,
-    pagination: {
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-    },
+    pagination: generatePaginationMeta(page, limit, total),
   };
 };
 
@@ -383,12 +400,7 @@ export const getUsers = async (query: UserListQuery) => {
         emailVerified: true,
         createdAt: true,
         updatedAt: true,
-        _count: {
-          select: {
-            orders: true,
-            reviews: true,
-          },
-        },
+        _count: USER_ACTIVITY_COUNT,
       },
     }),
     prisma.user.count({ where }),
@@ -396,12 +408,7 @@ export const getUsers = async (query: UserListQuery) => {
 
   return {
     users,
-    pagination: {
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-    },
+    pagination: generatePaginationMeta(page, limit, total),
   };
 };
 
@@ -435,15 +442,7 @@ export const updateUserRole = async (userId: string, data: UpdateUserRoleData) =
     data: {
       role: data.role,
     },
-    select: {
-      id: true,
-      email: true,
-      fullName: true,
-      role: true,
-      isActive: true,
-      createdAt: true,
-      updatedAt: true,
-    },
+    select: UPDATED_USER_SELECT,
   });
 
   // Spec 053 §3: an old access token carries the old role. End all logins so a
@@ -486,15 +485,7 @@ export const updateUserStatus = async (userId: string, data: UpdateUserStatusDat
     data: {
       isActive: data.isActive,
     },
-    select: {
-      id: true,
-      email: true,
-      fullName: true,
-      role: true,
-      isActive: true,
-      createdAt: true,
-      updatedAt: true,
-    },
+    select: UPDATED_USER_SELECT,
   });
 
   // Spec 053 §3: deactivation must end logins immediately. Reactivation already
@@ -544,13 +535,7 @@ export const generateSalesReport = async (query: ReportsQuery) => {
       },
     },
     include: {
-      user: {
-        select: {
-          id: true,
-          fullName: true,
-          email: true,
-        },
-      },
+      user: ORDER_CUSTOMER,
       items: {
         include: {
           product: {
@@ -727,12 +712,7 @@ export const generateCustomerReport = async (query: ReportsQuery) => {
           },
         },
       },
-      _count: {
-        select: {
-          orders: true,
-          reviews: true,
-        },
-      },
+      _count: USER_ACTIVITY_COUNT,
     },
     orderBy: {
       createdAt: "desc",

@@ -22,6 +22,42 @@ import {
 } from "@services/kit-basket.service.js";
 import type { BasketLine } from "@services/basket-pricing.js";
 
+/** The picture a cart line shows */
+const FIRST_IMAGE = {
+  take: 1,
+  orderBy: { displayOrder: "asc" },
+} satisfies Prisma.ProductImageFindManyArgs;
+
+/** A cart with what its lines need to be shown and priced: read and create answer the same shape */
+const CART_INCLUDE = {
+  items: {
+    include: {
+      product: {
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          price: true,
+          stockQuantity: true,
+          isActive: true,
+          giftWrapAvailable: true,
+          images: FIRST_IMAGE,
+          categories: {
+            take: 1,
+            select: {
+              category: {
+                select: {
+                  name: true,
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.CartInclude;
+
 // ============================================
 // CART SERVICES
 // ============================================
@@ -32,73 +68,13 @@ import type { BasketLine } from "@services/basket-pricing.js";
 export const getOrCreateCart = async (userId: string) => {
   let cart = await prisma.cart.findUnique({
     where: { userId },
-    include: {
-      items: {
-        include: {
-          product: {
-            select: {
-              id: true,
-              name: true,
-              slug: true,
-              price: true,
-              stockQuantity: true,
-              isActive: true,
-              giftWrapAvailable: true,
-              images: {
-                take: 1,
-                orderBy: { displayOrder: "asc" },
-              },
-              categories: {
-                take: 1,
-                select: {
-                  category: {
-                    select: {
-                      name: true,
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-    },
+    include: CART_INCLUDE,
   });
 
   if (!cart) {
     cart = await prisma.cart.create({
       data: { userId },
-      include: {
-        items: {
-          include: {
-            product: {
-              select: {
-                id: true,
-                name: true,
-                slug: true,
-                price: true,
-                stockQuantity: true,
-                isActive: true,
-                giftWrapAvailable: true,
-                images: {
-                  take: 1,
-                  orderBy: { displayOrder: "asc" },
-                },
-                categories: {
-                  take: 1,
-                  select: {
-                    category: {
-                      select: {
-                        name: true,
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
+      include: CART_INCLUDE,
     });
   }
 
@@ -132,10 +108,7 @@ export const getCart = async (userId: string) => {
             attributes: true,
             stockQuantity: true,
             isActive: true,
-            images: {
-              take: 1,
-              orderBy: { displayOrder: "asc" },
-            },
+            images: FIRST_IMAGE,
           },
         });
 

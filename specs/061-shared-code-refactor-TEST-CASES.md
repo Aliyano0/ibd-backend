@@ -11,16 +11,19 @@ Spec: [061-shared-code-refactor.md](./061-shared-code-refactor.md) · Local only
 | G2 | `npm run format:check`, `npm run lint:ci` | clean, no warnings |
 | G3 | `npm test` with the local database | all suites pass, none skipped |
 | G4 | `npm run build` (from an empty `dist`) | succeeds |
-| G5 | 152 API answers against the baseline (spec §7) | identical |
+| G5 | Recorded API answers against `main` (spec §7), from a server the gate started itself | identical |
 
 Baseline on `main` before the work (2026-12-06): 127 suites, 2,281 tests, all passed.
+
+**G5 for B1a, B2, B4, B5, B3 and B7:** the per-step comparisons were invalid (an old server answered them, spec §7).
+Rerun correctly on the code after B7: the 151 answers of `main` unchanged ✅.
 
 ## 2. B1a — exact order copies
 
 | # | Case | Expected | Result 2026-12-06 |
 |---|---|---|---|
 | B1a-1 | `ORDER_OPTION_ADVICE`, `parseAddress`, `ORDER_CREATE_USER_SELECT`, `ORDER_CREATE_INCLUDE`, `shapeCreatedOrder` compared by syntax tree (comments ignored) before deleting | identical in both files | ✅ identical |
-| B1a-2 | Gate G1–G5 | green | ✅ 127 suites, 2,281 tests; 152 answers identical |
+| B1a-2 | Gate G1–G5 | green | ✅ 127 suites, 2,281 tests; API answers: see the correction in spec §7 |
 
 ## 3. B2 — product listing in one place
 
@@ -29,7 +32,7 @@ Baseline on `main` before the work (2026-12-06): 127 suites, 2,281 tests, all pa
 | B2-1 | Search of `src`, `tests`, `scripts`, `prisma` for `getProducts` and `getProductBySlug` of `product.service.ts`; every importer of that file listed | no caller (the routes use the controller's names, which call the optimized functions) | ✅ none |
 | B2-2 | Helpers left unused afterwards (`attachSaleInfoToProduct(s)` and their types, three imports) found by `tsc` and ESLint | removed until both are clean | ✅ |
 | B2-3 | Category expansion for the product list | only in `product-filters.ts` | ✅ (the two category pages keep their own single-category lookup) |
-| B2-4 | Gate G1–G5 | green | ✅ 127 suites, 2,281 tests; 152 answers identical |
+| B2-4 | Gate G1–G5 | green | ✅ 127 suites, 2,281 tests; API answers: see the correction in spec §7 |
 
 First gate run failed one test, `manual-order-payment.db` "customers never see staff-only manual-order fields"
 (idempotency claim not found). Cause: `manual-order.db.test.ts` cleaned up with `scope startsWith "staff:"`, deleting the
@@ -49,7 +52,7 @@ code, and exactly the 8 draft phone cases failed.
 | B4-5 | Empty product id, quantity 0, bad guest email | unchanged messages | ✅ |
 | B4-6 | Unknown fields in an address or line | dropped | ✅ |
 | B4-7 | Manual order phone | same rule | ✅ |
-| B4-8 | Gate G1–G5 | green | ✅ 128 suites, 2,304 tests; 152 answers identical |
+| B4-8 | Gate G1–G5 | green | ✅ 128 suites, 2,304 tests; API answers: see the correction in spec §7 |
 
 ## 5. B5 — shipping-method update schema
 
@@ -61,7 +64,7 @@ File: `tests/unit/shipping-method.validator.test.ts` (22 cases), all passing on 
 | B5-2 | A bad value in every field | the same nine messages in the same order | ✅ |
 | B5-3 | `null` | allowed for the free-shipping fields in both; for description and display order only in an update | ✅ |
 | B5-4 | `{}` | accepted by update (adds nothing); create names its four required fields | ✅ |
-| B5-5 | Gate G1–G5 | green | ✅ 129 suites, 2,326 tests; 152 answers identical |
+| B5-5 | Gate G1–G5 | green | ✅ 129 suites, 2,326 tests; API answers: see the correction in spec §7 |
 
 ## 6. B3 — one session start
 
@@ -73,7 +76,7 @@ Pins added to `google-auth-library.test.ts` and `token-revocation.db.test.ts` an
 | B3-2 | Access token | carries id, email, role, token version | ✅ |
 | B3-3 | Answer | password login returns id, email, name, role; Google returns the user without the password | ✅ |
 | B3-4 | Refresh, logout, legacy sessions, revocation | unchanged (`token-revocation.db`) | ✅ |
-| B3-5 | Gate G1–G5 | green | ✅ 129 suites, 2,327 tests; 152 answers identical |
+| B3-5 | Gate G1–G5 | green | ✅ 129 suites, 2,327 tests; API answers: see the correction in spec §7 |
 
 A real Google sign-in needs production (spec 060 §6); it stays a release check.
 
@@ -82,4 +85,17 @@ A real Google sign-in needs production (spec 060 §6); it stays a release check.
 | # | Case | Expected | Result 2026-12-06 |
 |---|---|---|---|
 | B7-1 | Search for the written-out shape | only the type itself (1 in `pricing.service.ts` and 7 in `sale.service.ts` before; the plan said 9) | ✅ |
-| B7-2 | Gate G1–G5 | green | ✅ 129 suites, 2,327 tests; 152 answers identical |
+| B7-2 | Gate G1–G5 | green | ✅ 129 suites, 2,327 tests; API answers: see the correction in spec §7 |
+
+## 8. B6 — named blocks and one pagination answer
+
+File: `tests/unit/pagination.test.ts` (4 cases).
+
+| # | Case | Expected | Result 2026-12-06 |
+|---|---|---|---|
+| B6-1 | `generatePaginationMeta` (unused until now) | keys `total, page, limit, totalPages`, the order the lists always sent | ✅ |
+| B6-2 | Cart read and cart create | one `CART_INCLUDE`; replaced by syntax tree match | ✅ |
+| B6-3 | Gate G1–G5 | green | ✅ 130 suites, 2,331 tests; 172 answers identical |
+
+The first full run failed one timing case, `db-stall-timeouts` "answers 503 within its bound" (5,743 ms against 4,500
+under the load of the whole suite). It passed 8/8 alone and in the next full run.

@@ -12,9 +12,9 @@ export interface PaginationResult {
 }
 
 export interface PaginationMeta {
+  total: number;
   page: number;
   limit: number;
-  total: number;
   totalPages: number;
 }
 
@@ -43,12 +43,6 @@ export const generatePaginationMeta = (
   limit: number,
   total: number,
 ): PaginationMeta => {
-  const totalPages = Math.ceil(total / limit);
-
-  return {
-    page,
-    limit,
-    total,
-    totalPages,
-  };
+  // The list answers have always sent the keys in this order
+  return { total, page, limit, totalPages: Math.ceil(total / limit) };
 };

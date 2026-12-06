@@ -1,3 +1,4 @@
+import { generatePaginationMeta } from "@utils/pagination.js";
 import { prisma } from "@config/database.js";
 import { BadRequestError, ConflictError, NotFoundError } from "@utils/errors.js";
 import { invalidateProductCache, invalidateCategoryCache } from "@utils/cache.js";
@@ -269,12 +270,7 @@ export const getCategories = async (query: CategoryQuery, includeInactive = fals
 
   return {
     categories,
-    pagination: {
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-    },
+    pagination: generatePaginationMeta(page, limit, total),
   };
 };
 
@@ -1564,12 +1560,7 @@ export const getProductsByCategory = async (
   return {
     products: productsWithBadges,
     category,
-    pagination: {
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-    },
+    pagination: generatePaginationMeta(page, limit, total),
   };
 };
 
@@ -1661,11 +1652,6 @@ export const getProductsByCategorySlug = async (
   return {
     products: productsWithBadges,
     category,
-    pagination: {
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-    },
+    pagination: generatePaginationMeta(page, limit, total),
   };
 };

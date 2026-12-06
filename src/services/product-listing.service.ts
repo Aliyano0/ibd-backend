@@ -6,6 +6,7 @@
  * 2. In-memory caching with TTL
  */
 
+import { generatePaginationMeta } from "@utils/pagination.js";
 import { prisma } from "@config/database.js";
 import { cache, cacheKeys, invalidateProductCache } from "@utils/cache.js";
 import type { Prisma } from "@prisma/client";
@@ -237,12 +238,7 @@ export const getProductsOptimized = async (
     products: products.map((product) =>
       withVariantOptions(staffList ? presentStaffBrand(product) : presentPublicBrand(product)),
     ),
-    pagination: {
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-    },
+    pagination: generatePaginationMeta(page, limit, total),
   };
 
   // Cache the answer and the pricing inputs; sale pricing is added fresh on every read.

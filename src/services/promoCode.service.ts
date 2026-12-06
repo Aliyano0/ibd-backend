@@ -1,3 +1,4 @@
+import { generatePaginationMeta } from "@utils/pagination.js";
 import { prisma } from "@config/database.js";
 import type { Prisma } from "@prisma/client";
 import { BadRequestError, NotFoundError } from "@utils/errors.js";
@@ -188,12 +189,7 @@ export const getPromoCodes = async (filters?: {
 
   return {
     promoCodes,
-    pagination: {
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-    },
+    pagination: generatePaginationMeta(page, limit, total),
   };
 };
 

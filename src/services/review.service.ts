@@ -1,3 +1,4 @@
+import { generatePaginationMeta } from "@utils/pagination.js";
 import { prisma } from "@config/database.js";
 import { invalidateProductCache } from "@utils/cache.js";
 import { BadRequestError, NotFoundError, ForbiddenError } from "@utils/errors.js";
@@ -152,12 +153,7 @@ export const getProductReviews = async (productId: string, query: ReviewQueryDat
   return {
     reviews: rows.map(publicReview),
     ratings: [1, 2, 3, 4, 5].map((stars) => ({ rating: stars, count: counts.get(stars) ?? 0 })),
-    pagination: {
-      total,
-      page: pageNum,
-      limit: limitNum,
-      totalPages: Math.ceil(total / limitNum),
-    },
+    pagination: generatePaginationMeta(pageNum, limitNum, total),
   };
 };
 
@@ -184,12 +180,7 @@ export const listReviewsForModeration = async (query: AdminReviewQueryData) => {
 
   return {
     reviews: rows.map((row) => ({ ...publicReview(row), product: row.product })),
-    pagination: {
-      total,
-      page: pageNum,
-      limit: limitNum,
-      totalPages: Math.ceil(total / limitNum),
-    },
+    pagination: generatePaginationMeta(pageNum, limitNum, total),
   };
 };
 
@@ -224,12 +215,7 @@ export const getUserReviews = async (userId: string, query: ReviewQueryData) => 
       ...publicReview(review),
       product: review.product,
     })),
-    pagination: {
-      total,
-      page: pageNum,
-      limit: limitNum,
-      totalPages: Math.ceil(total / limitNum),
-    },
+    pagination: generatePaginationMeta(pageNum, limitNum, total),
   };
 };
 

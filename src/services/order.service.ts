@@ -1,3 +1,4 @@
+import { generatePaginationMeta } from "@utils/pagination.js";
 import { prisma } from "@config/database.js";
 import { restockOrderItems } from "@services/order-stock.service.js";
 import { BadRequestError, NotFoundError, ForbiddenError, ConflictError } from "@utils/errors.js";
@@ -964,12 +965,7 @@ export const getUserOrders = async (userId: string, query: OrderQueryData) => {
 
   return {
     orders: ordersWithParsedAddresses,
-    pagination: {
-      total,
-      page: pageNum,
-      limit: limitNum,
-      totalPages: Math.ceil(total / limitNum),
-    },
+    pagination: generatePaginationMeta(pageNum, limitNum, total),
   };
 };
 
@@ -1076,12 +1072,7 @@ export const getAllOrders = async (query: OrderQueryData) => {
 
   return {
     orders: ordersWithParsedAddresses,
-    pagination: {
-      total,
-      page: pageNum,
-      limit: limitNum,
-      totalPages: Math.ceil(total / limitNum),
-    },
+    pagination: generatePaginationMeta(pageNum, limitNum, total),
   };
 };
 
