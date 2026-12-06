@@ -10,7 +10,11 @@ import type {
   UpdateUserStatusData,
   LowStockQuery,
 } from "@validators/admin.validator.js";
-import { dashboardStatsQuerySchema, reportsQuerySchema } from "@validators/admin.validator.js";
+import {
+  dashboardStatsQuerySchema,
+  reportsQuerySchema,
+  userListQuerySchema,
+} from "@validators/admin.validator.js";
 
 /**
  * Dashboard overview — needs-attention counts, today, trend, recent orders (admin + moderator, spec 048)
@@ -68,7 +72,8 @@ export const getLowStockProducts = async (
  */
 export const getUsers = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
-    const query = req.query as unknown as UserListQuery;
+    // Parsed here too: `validate()` leaves the query as text, and `isActive` must reach Prisma as a boolean
+    const query: UserListQuery = userListQuerySchema.parse(req.query);
     const result = await adminService.getUsers(query);
     sendSuccess(res, result);
   } catch (error) {

@@ -32,7 +32,11 @@ export const userListQuerySchema = z.object({
   limit: z.coerce.number().int().positive().max(100).optional().default(20),
   search: z.string().optional(),
   role: z.enum(["USER", "ADMIN", "MODERATOR"]).optional(),
-  isActive: z.coerce.boolean().optional(),
+  // Not `z.coerce.boolean()`: it reads the text "false" as true (spec 061 D2)
+  isActive: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
   sortBy: z.string().optional().default("createdAt"),
   sortOrder: z.enum(["asc", "desc"]).optional().default("desc"),
 });
