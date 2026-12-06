@@ -62,3 +62,17 @@ File: `tests/unit/shipping-method.validator.test.ts` (22 cases), all passing on 
 | B5-3 | `null` | allowed for the free-shipping fields in both; for description and display order only in an update | ✅ |
 | B5-4 | `{}` | accepted by update (adds nothing); create names its four required fields | ✅ |
 | B5-5 | Gate G1–G5 | green | ✅ 129 suites, 2,326 tests; 152 answers identical |
+
+## 6. B3 — one session start
+
+Pins added to `google-auth-library.test.ts` and `token-revocation.db.test.ts` and run **before** the move (13/13).
+
+| # | Case, for password and Google sign-in | Expected | Result 2026-12-06 |
+|---|---|---|---|
+| B3-1 | New session row | no raw refresh token; its SHA-256 hash; expires in 7 days | ✅ |
+| B3-2 | Access token | carries id, email, role, token version | ✅ |
+| B3-3 | Answer | password login returns id, email, name, role; Google returns the user without the password | ✅ |
+| B3-4 | Refresh, logout, legacy sessions, revocation | unchanged (`token-revocation.db`) | ✅ |
+| B3-5 | Gate G1–G5 | green | ✅ 129 suites, 2,327 tests; 152 answers identical |
+
+A real Google sign-in needs production (spec 060 §6); it stays a release check.

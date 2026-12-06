@@ -9,6 +9,7 @@ import { prisma } from "@config/database.js";
 import { generateTokenPair } from "@config/jwt.js";
 import { BadRequestError, UnauthorizedError, ConflictError, NotFoundError } from "@utils/errors.js";
 import type { AuthUser } from "@/src/types/express.js";
+import type { User } from "@prisma/client";
 import {
   sendVerificationEmail,
   sendPasswordResetEmail,
@@ -23,6 +24,7 @@ import { hashToken } from "@utils/token-hash.js";
 import { revokeUserTokens } from "@services/token-revocation.service.js";
 
 const BCRYPT_ROUNDS = 12;
+const SESSION_LIFETIME = 7 * 24 * 60 * 60 * 1000; // 7 days
 const VERIFICATION_TOKEN_EXPIRY = 24 * 60 * 60 * 1000; // 24 hours
 const PASSWORD_RESET_TOKEN_EXPIRY = 60 * 60 * 1000; // 1 hour
 // Spec 053 §4 / owner decision 2: the IP + email limiter is the first stop, so a
@@ -378,6 +380,31 @@ export const resendVerificationEmail = async (email: string) => {
 };
 
 /**
+ * Start a signed-in session: every sign-in, by password or by Google, comes through here (spec 061 B3).
+ * Spec 053 §3: the raw refresh token goes only to the client; the session stores its hash.
+ */
+export const startSession = async (
+  user: Pick<User, "id" | "email" | "role" | "tokenVersion">,
+): Promise<{ accessToken: string; refreshToken: string }> => {
+  const authUser: AuthUser = {
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    tokenVersion: user.tokenVersion,
+  };
+  const tokens = generateTokenPair(authUser);
+  await prisma.session.create({
+    data: {
+      userId: user.id,
+      refreshToken: null,
+      refreshTokenHash: hashToken(tokens.refreshToken),
+      expiresAt: new Date(Date.now() + SESSION_LIFETIME),
+    },
+  });
+  return tokens;
+};
+
+/**
  * Login user
  */
 export const login = async (data: LoginData) => {
@@ -455,26 +482,7 @@ export const login = async (data: LoginData) => {
     },
   });
 
-  // Generate tokens
-  const authUser: AuthUser = {
-    id: user.id,
-    email: user.email,
-    role: user.role,
-    tokenVersion: user.tokenVersion,
-  };
-
-  const { accessToken, refreshToken } = generateTokenPair(authUser);
-
-  // Spec 053 §3: the raw refresh token goes only to the client; the session stores its hash.
-  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
-  await prisma.session.create({
-    data: {
-      userId: user.id,
-      refreshToken: null,
-      refreshTokenHash: hashToken(refreshToken),
-      expiresAt,
-    },
-  });
+  const { accessToken, refreshToken } = await startSession(user);
 
   return {
     user: {

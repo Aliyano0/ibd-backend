@@ -9,7 +9,7 @@ Spec: [061-shared-code-refactor.md](./061-shared-code-refactor.md) · Storefront
 | 2. B2 | Product listing in one place; unused functions removed | ✅ done | 2026-12-06 | `getProducts`, `getProductBySlug` and their helpers deleted (285 lines); live file renamed `product-listing.service.ts`; gate green. Browser check pending, with B1 |
 | 3. B4 | Shared order field schemas | ✅ done | 2026-12-06 | `validators/shared/order-fields.ts`; drafts now use the Pakistani phone rule (spec §6); 23 new cases; gate green |
 | 4. B5 | Shipping-method update schema from create | ✅ done | 2026-12-06 | `createSchema.partial()` plus the two clearable fields; 22 cases pinned first; gate green |
-| 5. B3 | One `startSession` for password and Google sign-in | ⬜ | | |
+| 5. B3 | One `startSession` for password and Google sign-in | ✅ done | 2026-12-06 | In `auth.service.ts`; takes the user only (sessions store no request details, so no `meta`); gate green |
 | 6. B6 | Named selects, pagination helper | ⬜ | | |
 | 7. B7 | One `SaleTargets` type | ⬜ | | |
 | 8. B1b | Web checkout steps use the shared functions | ⬜ | | Last; full checkout and race tests after each commit |

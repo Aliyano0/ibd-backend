@@ -1,12 +1,10 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { OAuth2Client } from "google-auth-library";
 import { prisma } from "@config/database.js";
-import { generateTokenPair } from "@config/jwt.js";
 import { InternalServerError, BadRequestError, ForbiddenError } from "@utils/errors.js";
 import type { User, Prisma } from "@prisma/client";
-import type { AuthUser } from "@/src/types/express.js";
+import { startSession } from "@services/auth.service.js";
 import type { GoogleAuthOptions } from "../types/common.js";
-import { hashToken } from "@utils/token-hash.js";
 
 /**
  * Spec 060: Google sign-in uses `google-auth-library` directly. The `googleapis` package (204 MB, type
@@ -176,26 +174,7 @@ export const handleGoogleCallback = async (
     throw new ForbiddenError("Your account has been deactivated. Please contact support.");
   }
 
-  // Generate JWT tokens
-  const authUser: AuthUser = {
-    id: user.id,
-    email: user.email,
-    role: user.role,
-    tokenVersion: user.tokenVersion,
-  };
-
-  const { accessToken, refreshToken } = generateTokenPair(authUser);
-
-  // Store refresh token in database
-  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
-  await prisma.session.create({
-    data: {
-      userId: user.id,
-      refreshToken: null,
-      refreshTokenHash: hashToken(refreshToken),
-      expiresAt,
-    },
-  });
+  const { accessToken, refreshToken } = await startSession(user);
 
   // Remove password from response
   const { password: _, ...userWithoutPassword } = user;

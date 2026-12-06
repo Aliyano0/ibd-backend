@@ -37,6 +37,7 @@ jest.unstable_mockModule("google-auth-library", () => ({
 }));
 
 const created: unknown[] = [];
+const sessions: Array<Record<string, unknown>> = [];
 jest.unstable_mockModule("@config/database.js", () => ({
   prisma: {
     user: {
@@ -56,7 +57,12 @@ jest.unstable_mockModule("@config/database.js", () => ({
         };
       },
     },
-    session: { create: async () => ({}) },
+    session: {
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        sessions.push(data);
+        return data;
+      },
+    },
   },
   default: {},
 }));
@@ -66,9 +72,12 @@ process.env.GOOGLE_CLIENT_SECRET = "client-secret";
 process.env.GOOGLE_CALLBACK_URL = "http://localhost:5000/api/v1/auth/google/callback";
 
 const svc = await import("../../src/services/google-auth.service.js");
+const { hashToken } = await import("../../src/utils/token-hash.js");
+const { verifyAccessToken } = await import("../../src/config/jwt.js");
 
 beforeEach(() => {
   created.length = 0;
+  sessions.length = 0;
 });
 
 describe("Google sign-in on google-auth-library (spec 060)", () => {
@@ -101,6 +110,29 @@ describe("Google sign-in on google-auth-library (spec 060)", () => {
     });
     expect(result.returnTo).toBe("/user/orders");
     expect(typeof result.accessToken).toBe("string");
+  });
+
+  // Spec 061 B3: the same session rules as a password sign-in (spec 053 §3)
+  it("starts a 7-day session that holds only the hash of the refresh token", async () => {
+    const before = Date.now();
+    const result = await svc.handleGoogleCallback("the-code", "/");
+    expect(sessions).toHaveLength(1);
+    const { expiresAt, ...stored } = sessions[0]!;
+    expect(stored).toEqual({
+      userId: "u-1",
+      refreshToken: null,
+      refreshTokenHash: hashToken(result.refreshToken),
+    });
+    const week = 7 * 24 * 60 * 60 * 1000;
+    expect((expiresAt as Date).getTime()).toBeGreaterThanOrEqual(before + week);
+    expect((expiresAt as Date).getTime()).toBeLessThanOrEqual(Date.now() + week);
+    expect(verifyAccessToken(result.accessToken)).toMatchObject({
+      id: "u-1",
+      email: "new.user@example.test",
+      role: "USER",
+      tokenVersion: 0,
+    });
+    expect(result.user).not.toHaveProperty("password");
   });
 
   it("refuses a profile without an email", async () => {

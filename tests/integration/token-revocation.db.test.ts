@@ -12,6 +12,7 @@ import DatabaseClient, { prisma } from "@config/database.js";
 import { createTestUser } from "../helpers/auth.js";
 import { ERROR_CODES, USER_ROLES } from "@utils/constants.js";
 import { hashToken } from "@utils/token-hash.js";
+import { verifyAccessToken } from "@config/jwt.js";
 import { clearAuthUserCache } from "@utils/auth-user-cache.js";
 import { authenticate } from "@middleware/auth.middleware.js";
 import {
@@ -84,12 +85,30 @@ describeDb(SUITE, () => {
 
   it("stores only a SHA-256 hash for a new session, and the raw token still refreshes", async () => {
     const user = await makeUser("login");
+    const before = Date.now();
     const result = await login({ email: email("login"), password });
+    const after = Date.now();
     const sessions = await prisma.session.findMany({ where: { userId: user.id } });
 
     expect(sessions).toHaveLength(1);
     expect(sessions[0].refreshToken).toBeNull();
     expect(sessions[0].refreshTokenHash).toBe(hashToken(result.refreshToken));
+    const week = 7 * 24 * 60 * 60 * 1000;
+    expect(sessions[0].expiresAt.getTime()).toBeGreaterThanOrEqual(before + week);
+    expect(sessions[0].expiresAt.getTime()).toBeLessThanOrEqual(after + week);
+    expect(verifyAccessToken(result.accessToken)).toMatchObject({
+      id: user.id,
+      email: email("login"),
+      role: USER_ROLES.USER,
+      tokenVersion: 0,
+    });
+    const row = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(result.user).toEqual({
+      id: row.id,
+      email: row.email,
+      fullName: row.fullName,
+      role: row.role,
+    });
     expect((await refreshAccessToken(result.refreshToken)).accessToken).toBeTruthy();
   });
 
