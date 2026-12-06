@@ -1116,9 +1116,11 @@ Delete address.
 All admin endpoints require authentication with ADMIN role.
 
 #### GET /admin/dashboard/stats
-Get dashboard statistics.
+Get dashboard statistics (admin or moderator).
 
 **Headers:** `Authorization: Bearer <access_token>`
+
+**Query:** `period` = `daily`, `weekly`, `monthly` (default) or `yearly`; optional `startDate` / `endDate` as `YYYY-MM-DD` (a whole Karachi day, UTC+5) or a date with a time. Periods without dates start at 00:00 Karachi time. An impossible date answers 422. See `specs/061-shared-code-refactor-API.md`.
 
 **Response:**
 ```json

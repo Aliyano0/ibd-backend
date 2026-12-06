@@ -25,3 +25,17 @@ as on `POST /orders`. Any other value:
 `?type=sales&startDate=2025-01-01&endDate=2025-01-31` answers `dateRange`
 `{ "from": "2024-12-31T19:00:00.000Z", "to": "2025-01-31T18:59:59.999Z" }`. An impossible or unreadable date answers
 422 `Invalid date`. The inventory report ignores the dates.
+
+## Added 2026-12-06 (spec §9)
+
+- **`GET /admin/dashboard/stats`** (D1): `startDate` and `endDate` take the same values as the reports (a plain day is a
+  whole Karachi day; a date with a time is taken as written; an impossible day answers 422 `Invalid date`).
+  `period` without dates (`daily`, `weekly`, `monthly` default, `yearly`) starts at 00:00 Karachi time (D4).
+- **`GET /admin/reports`** (D4): the same Karachi start for `daily` and `monthly`. `weekly` is still the last 7 × 24 hours.
+- **`GET /admin/orders`** (D5): `startDate` and `endDate` follow the same rule; before, `endDate=2025-01-31` stopped at
+  00:00 UTC and left that day out.
+- **`GET /admin/users`** (D2): `isActive=true` or `isActive=false` filters by status; any other value answers 422.
+- **`GET /admin/orders/pending-verification` and `/admin/orders/verification-history`** (D8): `pagination` is sent as `total, page, limit, totalPages`, like the other lists.
+- **`POST /auth/login`, `POST /auth/google`** (D3): the refresh token has a random `jti`; two sign-ins at once both
+  succeed. The token format is otherwise unchanged and older tokens still work.
+- `GET /admin/orders/pending-verification?timeRange=today` (D4) starts at 00:00 Karachi time.

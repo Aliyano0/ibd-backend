@@ -155,3 +155,28 @@ set the shop-wide gift wrap switch.
 One gate run failed `manual-order-payment.db` "no email … the shop notice is still sent": a notice logged on 1 December
 by an earlier run carried the same random order number. The test now counts only this run's notices (own commit).
 Not checked: bank transfer and XPay in the browser (their order tests cover the service), and production.
+
+## 12. §9 fixes (D1–D6, D8, D9)
+
+Each fix has tests that fail without it (checked by taking the fix out).
+
+| # | Case | Expected | Result 2026-12-06 |
+|---|---|---|---|
+| D3-1 | `tests/unit/auth-token-version`: two refresh tokens for one user in one second; a token without `jti` | different tokens with a `jti`; the old token verifies | ✅ |
+| D3-2 | `token-revocation.db`: two `login()` calls at once for one account | two sessions, two different tokens, both refresh | ✅ (fails with a 409 without the fix) |
+| D3-3 | Built API, `TZ=UTC`, two concurrent `POST /auth/login` | 200 and 200, different refresh tokens | ✅ |
+| D4-1 | `tests/unit/karachi-time`, run under `UTC`, `Asia/Karachi`, `America/New_York`: day, month and year starts, an order at 02:00 Karachi time, 1 April 03:00 Karachi time (still 31 March in UTC), 1 January 01:00 Karachi time; `reportPeriodStart` for every period, `custom` and missing | same answers in every zone | ✅ |
+| D4-2 | Full suite with `TZ=UTC` | green | ✅ 133 suites, 2,392 tests at that step |
+| D1-1 | `admin-reports.db` "dashboard stats": `startDate=1999-06-01&endDate=1999-06-02` | 200; 2 orders; `dateRange` 1999-05-31T19:00:00.000Z to 1999-06-02T18:59:59.999Z | ✅ |
+| D1-2 | Dates with a time; `period=daily` alone; `1999-02-30`, `yesterday` | taken as written; `period` daily; 422 "Invalid date" | ✅ |
+| D5-1 | `admin-reports.db` "admin order list": `startDate=1999-06-01&endDate=1999-06-02`, with a time, `1999-02-30` | the two orders inside (incl. the last Karachi hour); the one order; 422 | ✅ (2 fail without the fix) |
+| D2-1 | `admin-users-query.db`: `isActive=true`, `false`, none | only active; only inactive ("false" is not true); both | ✅ (2 fail without the fix) |
+| D2-2 | `isActive=yes`, `1`, empty | 422 | ✅ |
+| D1/D2/D4/D5 live | Built API on `ibd_local`, `TZ=UTC`: stats with `2025-01-01..2025-12-31` (range 2024-12-31T19:00Z to 2025-12-31T18:59:59.999Z), `2025-02-30`, users `isActive=true/false/maybe`, orders with plain days, report `period=daily` | 200, 422, 200, 200, 422, 200, 200 | ✅ |
+| D6 | Typecheck and lint after deleting the two functions and the unused import | clean; no test used them | ✅ |
+| D8 | Suite with the payment lists on the shared helper | green (only key order changes) | ✅ |
+| D9 | `db-stall-timeouts` alone and in 5 full runs | green | ✅ |
+| Gate | Typecheck, lint (0 warnings), prettier, build, full suite after every commit | green | ✅ last run 134 suites, 2,398 tests, 29 snapshots |
+
+One commit (D2) was made while the full suite showed the `db-stall-timeouts` failure of D9: the failure is a timing
+margin, unrelated to D2, and D9 fixed it in the next commit. D7 is not tested: nothing was changed.
