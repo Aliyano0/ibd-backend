@@ -116,4 +116,38 @@ describeDb(SUITE, () => {
     expect(res.status).toBe(422);
     expect(res.body.error.details).toEqual([{ field: "startDate", message: "Invalid date" }]);
   });
+
+  // Spec 061 §9 D1: the dashboard stats had the same fault as the reports (a plain day answered 400).
+  describe("dashboard stats", () => {
+    const stats = (query: string) =>
+      request(app).get(`/admin/dashboard/stats?${query}`).set("Authorization", admin.bearer);
+
+    it("counts the orders of the Karachi days asked for", async () => {
+      const res = await stats("startDate=1999-06-01&endDate=1999-06-02");
+      expect(res.status).toBe(200);
+      expect(res.body.data.orders.total).toBe(2);
+      expect(res.body.data.dateRange).toEqual({
+        from: "1999-05-31T19:00:00.000Z",
+        to: "1999-06-02T18:59:59.999Z",
+      });
+    });
+
+    it("takes a date with a time as written", async () => {
+      const res = await stats("startDate=1999-05-31T18:00:00Z&endDate=1999-05-31T19:00:00Z");
+      expect(res.status).toBe(200);
+      expect(res.body.data.orders.total).toBe(1);
+    });
+
+    it("still answers by period when no date is given", async () => {
+      const res = await stats("period=daily");
+      expect(res.status).toBe(200);
+      expect(res.body.data.period).toBe("daily");
+    });
+
+    it.each(["1999-02-30", "yesterday"])("refuses the date %j", async (date) => {
+      const res = await stats(`startDate=${date}`);
+      expect(res.status).toBe(422);
+      expect(res.body.error.details).toEqual([{ field: "startDate", message: "Invalid date" }]);
+    });
+  });
 });

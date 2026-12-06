@@ -10,7 +10,7 @@ import type {
   UpdateUserStatusData,
   LowStockQuery,
 } from "@validators/admin.validator.js";
-import { reportsQuerySchema } from "@validators/admin.validator.js";
+import { dashboardStatsQuerySchema, reportsQuerySchema } from "@validators/admin.validator.js";
 
 /**
  * Dashboard overview — needs-attention counts, today, trend, recent orders (admin + moderator, spec 048)
@@ -37,7 +37,8 @@ export const getDashboardStats = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const query = req.query as unknown as DashboardStatsQuery;
+    // Parsed here too: `validate()` leaves the query as text, and the stats need real dates (spec 061 D1)
+    const query: DashboardStatsQuery = dashboardStatsQuerySchema.parse(req.query);
     const stats = await adminService.getDashboardStats(query);
     sendSuccess(res, stats);
   } catch (error) {
