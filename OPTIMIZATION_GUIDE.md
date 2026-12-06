@@ -61,7 +61,6 @@ Replace the slow methods with optimized versions in `src/controllers/product.con
 import {
   getProductsOptimized,
   getProductBySlugOptimized,
-  clearProductCache,
 } from '@services/product-listing.service.js';
 
 // Update getProducts controller
@@ -108,7 +107,7 @@ Update all product mutation operations to clear cache:
 ### In product.service.ts
 
 ```typescript
-import { clearProductCache, invalidateCategoryCache } from '@utils/cache.js';
+import { invalidateProductCache, invalidateCategoryCache } from '@utils/cache.js';
 
 // After creating a product
 export const createProduct = async (data: CreateProductData) => {
@@ -117,7 +116,7 @@ export const createProduct = async (data: CreateProductData) => {
   const product = await prisma.product.create({ /* ... */ });
   
   // Clear cache
-  clearProductCache();
+  invalidateProductCache();
   
   return product;
 };
@@ -129,7 +128,7 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
   const product = await prisma.product.update({ /* ... */ });
   
   // Clear cache for this specific product and listings
-  clearProductCache(id);
+  invalidateProductCache(id);
   
   return product;
 };
@@ -144,7 +143,7 @@ export const deleteProduct = async (id: string) => {
   });
   
   // Clear cache
-  clearProductCache(id);
+  invalidateProductCache(id);
   
   return { message: 'Product deleted successfully' };
 };
@@ -367,11 +366,11 @@ const result = await getProductsOptimized(req.query, res);
 
 ### Issue: Cache Not Clearing After Updates
 
-**Cause:** Forgot to call `clearProductCache()` after mutation
+**Cause:** Forgot to call `invalidateProductCache()` after mutation
 
 **Fix:** Add to all create/update/delete operations:
 ```typescript
-clearProductCache(productId);
+invalidateProductCache(productId);
 ```
 
 ### Issue: Stale Data Being Served

@@ -8,7 +8,7 @@
 
 import { generatePaginationMeta } from "@utils/pagination.js";
 import { prisma } from "@config/database.js";
-import { cache, cacheKeys, invalidateProductCache } from "@utils/cache.js";
+import { cache, cacheKeys } from "@utils/cache.js";
 import type { Prisma } from "@prisma/client";
 import type { ProductQuery } from "@validators/product.validator.js";
 import { buildProductWhere } from "@services/product-filters.js";
@@ -30,7 +30,6 @@ import {
 const CACHE_TTL = {
   PRODUCT_LIST: 300, // 5 minutes
   PRODUCT_DETAIL: 600, // 10 minutes
-  TOP_SELLERS: 3600, // 1 hour
 };
 
 /**
@@ -386,40 +385,4 @@ export const getProductBySlugOptimized = async (slug: string) => {
   cache.set(cacheKey, entry, CACHE_TTL.PRODUCT_DETAIL);
 
   return withProductSalePricing(entry);
-};
-
-/**
- * Get top seller IDs with caching
- */
-export const getTopSellerIdsOptimized = async (limit: number = 10): Promise<string[]> => {
-  const cacheKey = cacheKeys.topSellers();
-
-  // Check cache
-  const cached = cache.get<string[]>(cacheKey);
-  if (cached) {
-    return cached;
-  }
-
-  // Fetch from database
-  const topProducts = await prisma.product.findMany({
-    where: { isActive: true },
-    orderBy: { totalReviews: "desc" },
-    take: limit,
-    select: { id: true },
-  });
-
-  const ids = topProducts.map((p) => p.id);
-
-  // Cache for 1 hour
-  cache.set(cacheKey, ids, CACHE_TTL.TOP_SELLERS);
-
-  return ids;
-};
-
-/**
- * Clear product cache after updates
- * Call this after create/update/delete operations
- */
-export const clearProductCache = (productId?: string) => {
-  invalidateProductCache(productId);
 };
