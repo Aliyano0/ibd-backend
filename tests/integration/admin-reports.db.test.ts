@@ -14,6 +14,7 @@ import { USER_ROLES } from "@utils/constants.js";
 import { errorHandler } from "@middleware/error.middleware.js";
 import { requestIdMiddleware } from "@middleware/logging.middleware.js";
 import adminRoutes from "@routes/admin.routes.js";
+import orderRoutes from "@routes/order.routes.js";
 
 jest.setTimeout(60_000);
 
@@ -26,6 +27,7 @@ describeDb(SUITE, () => {
   app.use(requestIdMiddleware);
   app.use(express.json());
   app.use("/admin", adminRoutes);
+  app.use(orderRoutes);
   app.use(errorHandler);
 
   let admin: TestUser;
@@ -148,6 +150,28 @@ describeDb(SUITE, () => {
       const res = await stats(`startDate=${date}`);
       expect(res.status).toBe(422);
       expect(res.body.error.details).toEqual([{ field: "startDate", message: "Invalid date" }]);
+    });
+  });
+
+  // Spec 061 §9 D5: the admin order list stopped at 00:00 UTC of the end day, so that day was left out.
+  describe("admin order list", () => {
+    const list = (query: string) =>
+      request(app).get(`/admin/orders?limit=100&${query}`).set("Authorization", admin.bearer);
+
+    it("includes the whole end day in Karachi time", async () => {
+      const res = await list("startDate=1999-06-01&endDate=1999-06-02");
+      expect(res.status).toBe(200);
+      expect(numbers(res.body.data.orders)).toEqual([numberOf("firstHour"), numberOf("lastHour")]);
+    });
+
+    it("takes a date with a time as written", async () => {
+      const res = await list("startDate=1999-05-31T18:00:00Z&endDate=1999-05-31T19:00:00Z");
+      expect(numbers(res.body.data.orders)).toEqual([numberOf("dayBefore")]);
+    });
+
+    it("refuses an impossible day", async () => {
+      const res = await list("endDate=1999-02-30");
+      expect(res.status).toBe(422);
     });
   });
 });

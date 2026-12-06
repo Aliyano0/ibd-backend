@@ -6,6 +6,7 @@ import {
   guestEmailSchema,
   pakistaniPhoneSchema,
 } from "./shared/order-fields.js";
+import { reportDate } from "./shared/report-date.js";
 
 // Order Validators
 
@@ -173,8 +174,9 @@ export const orderQuerySchema = z.object({
   userId: z.string().optional(),
   /** `pending` = a gift-wrapped line still to wrap; `any` = has gift wrap at all, done or not (spec 047) */
   giftWrap: z.enum(["pending", "any"]).optional(),
-  startDate: z.coerce.date().optional(),
-  endDate: z.coerce.date().optional(),
+  /** A plain day means that whole Karachi day, as in the reports (spec 061 D5); a date with a time is taken as written */
+  startDate: reportDate("00:00:00.000"),
+  endDate: reportDate("23:59:59.999"),
   sortBy: z.string().optional().default("createdAt"),
   sortOrder: z.enum(["asc", "desc"]).optional().default("desc"),
 });
