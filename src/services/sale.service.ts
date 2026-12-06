@@ -14,6 +14,7 @@ import {
   validateSaleValue,
   type LiveSale,
   type PricingContext,
+  type SaleTargets,
 } from "@services/pricing.service.js";
 import { afterDealChange } from "@services/deal-change.service.js";
 import { isFeatureEnabled } from "@services/store-settings.service.js";
@@ -25,11 +26,7 @@ export interface PublicSale {
   name: string;
   discountType: "PERCENTAGE" | "FIXED_AMOUNT";
   value: number;
-  targets: {
-    products?: string[] | undefined;
-    categories?: string[] | undefined;
-    brands?: string[] | undefined;
-  };
+  targets: SaleTargets;
   startsAt: Date;
   endsAt: Date | null;
   isActive: boolean;
@@ -41,11 +38,7 @@ export interface AdminSale {
   name: string;
   discountType: "PERCENTAGE" | "FIXED_AMOUNT";
   value: number;
-  targets: {
-    products?: string[] | undefined;
-    categories?: string[] | undefined;
-    brands?: string[] | undefined;
-  };
+  targets: SaleTargets;
   startsAt: Date;
   endsAt: Date | null;
   isActive: boolean;
@@ -97,11 +90,9 @@ const saleSelect = {
 type SaleRow = Prisma.SaleGetPayload<{ select: typeof saleSelect }>;
 
 /** Find all products that a sale would apply to, with their current prices. */
-export const findAffectedProducts = async (targets: {
-  products?: string[] | undefined;
-  categories?: string[] | undefined;
-  brands?: string[] | undefined;
-}): Promise<
+export const findAffectedProducts = async (
+  targets: SaleTargets,
+): Promise<
   Array<{ id: string; name: string; price: number; brandId: string | null; categoryIds: string[] }>
 > => {
   const productIds = new Set<string>(targets.products ?? []);
@@ -140,11 +131,7 @@ export const findAffectedProducts = async (targets: {
 
 /** Whether a sale applies to a product (mirrors pricing.service.saleAppliesToProduct). */
 const saleAppliesToProduct = (
-  saleTargets: {
-    products?: string[] | undefined;
-    categories?: string[] | undefined;
-    brands?: string[] | undefined;
-  },
+  saleTargets: SaleTargets,
   product: { id: string; brandId?: string | null | undefined; categoryIds: string[] },
 ): boolean => {
   if (saleTargets.products?.includes(product.id)) return true;
@@ -233,11 +220,7 @@ export const createSale = async (data: {
   name: string;
   discountType: "PERCENTAGE" | "FIXED_AMOUNT";
   value: number;
-  targets: {
-    products?: string[] | undefined;
-    categories?: string[] | undefined;
-    brands?: string[] | undefined;
-  };
+  targets: SaleTargets;
   startsAt: Date;
   endsAt?: Date | null | undefined;
   isActive?: boolean | undefined;
@@ -293,13 +276,7 @@ export const updateSale = async (
     name?: string | undefined;
     discountType?: "PERCENTAGE" | "FIXED_AMOUNT" | undefined;
     value?: number | undefined;
-    targets?:
-      | {
-          products?: string[] | undefined;
-          categories?: string[] | undefined;
-          brands?: string[] | undefined;
-        }
-      | undefined;
+    targets?: SaleTargets | undefined;
     startsAt?: Date | undefined;
     endsAt?: Date | null | undefined;
     isActive?: boolean | undefined;
@@ -418,11 +395,7 @@ export const previewSale = async (data: {
   name: string;
   discountType: "PERCENTAGE" | "FIXED_AMOUNT";
   value: number;
-  targets: {
-    products?: string[] | undefined;
-    categories?: string[] | undefined;
-    brands?: string[] | undefined;
-  };
+  targets: SaleTargets;
   startsAt: Date;
   endsAt?: Date | null | undefined;
 }): Promise<SalePreview> => {

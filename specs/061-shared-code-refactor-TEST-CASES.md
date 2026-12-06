@@ -76,3 +76,10 @@ Pins added to `google-auth-library.test.ts` and `token-revocation.db.test.ts` an
 | B3-5 | Gate G1–G5 | green | ✅ 129 suites, 2,327 tests; 152 answers identical |
 
 A real Google sign-in needs production (spec 060 §6); it stays a release check.
+
+## 7. B7 — one `SaleTargets` type
+
+| # | Case | Expected | Result 2026-12-06 |
+|---|---|---|---|
+| B7-1 | Search for the written-out shape | only the type itself (1 in `pricing.service.ts` and 7 in `sale.service.ts` before; the plan said 9) | ✅ |
+| B7-2 | Gate G1–G5 | green | ✅ 129 suites, 2,327 tests; 152 answers identical |

@@ -18,17 +18,20 @@ import { isFeatureEnabled } from "@services/store-settings.service.js";
 import { BadRequestError, NotFoundError } from "@utils/errors.js";
 import logger from "@utils/logger.js";
 
+/** What a sale applies to: any of these ids (stored as JSON on the sale row). */
+export type SaleTargets = {
+  products?: string[] | undefined;
+  categories?: string[] | undefined;
+  brands?: string[] | undefined;
+};
+
 /** A sale that has been read from the DB and parsed for pricing. */
 export interface LiveSale {
   id: string;
   name: string;
   discountType: "PERCENTAGE" | "FIXED_AMOUNT";
   value: number;
-  targets: {
-    products?: string[] | undefined;
-    categories?: string[] | undefined;
-    brands?: string[] | undefined;
-  };
+  targets: SaleTargets;
   startsAt: Date;
   endsAt: Date | null;
   campaignId?: string | null;

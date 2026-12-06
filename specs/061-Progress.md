@@ -11,5 +11,5 @@ Spec: [061-shared-code-refactor.md](./061-shared-code-refactor.md) · Storefront
 | 4. B5 | Shipping-method update schema from create | ✅ done | 2026-12-06 | `createSchema.partial()` plus the two clearable fields; 22 cases pinned first; gate green |
 | 5. B3 | One `startSession` for password and Google sign-in | ✅ done | 2026-12-06 | In `auth.service.ts`; takes the user only (sessions store no request details, so no `meta`); gate green |
 | 6. B6 | Named selects, pagination helper | ⬜ | | |
-| 7. B7 | One `SaleTargets` type | ⬜ | | |
+| 7. B7 | One `SaleTargets` type | ✅ done | 2026-12-06 | 8 written-out copies (the plan counted 9) are one type in `pricing.service.ts`; types only; gate green |
 | 8. B1b | Web checkout steps use the shared functions | ⬜ | | Last; full checkout and race tests after each commit |
