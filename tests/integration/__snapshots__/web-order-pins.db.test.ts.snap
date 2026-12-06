@@ -1,0 +1,930 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`web-order-pins.db a total that does not match is refused 1`] = `
+{
+  "code": "INVALID_INPUT",
+  "message": "Price mismatch detected. Please refresh your cart and try again.",
+  "statusCode": 400,
+}
+`;
+
+exports[`web-order-pins.db delivery: an closed method is refused 1`] = `
+{
+  "code": "INVALID_INPUT",
+  "message": "Selected shipping method is no longer available",
+  "statusCode": 400,
+}
+`;
+
+exports[`web-order-pins.db delivery: an unknown method is refused 1`] = `
+{
+  "code": "INVALID_INPUT",
+  "message": "Invalid shipping method",
+  "statusCode": 400,
+}
+`;
+
+exports[`web-order-pins.db guest who asks for an account: the order belongs to the new account: stored 1`] = `
+{
+  "adminNotes": null,
+  "autoDiscountAmount": "0",
+  "autoDiscountName": null,
+  "billingAddress": "{"fullName":"Pin Buyer","phoneNumber":"+923005556667","addressLine1":"9 Pin Lane","city":"Karachi","state":"Sindh","postalCode":"75120","country":"Pakistan"}",
+  "cancelReason": null,
+  "cancelledAt": null,
+  "channel": null,
+  "createdByStaffId": null,
+  "deliveredAt": null,
+  "discountAmount": "0",
+  "discountReason": null,
+  "estimatedDelivery": null,
+  "giftWrapTotal": "0",
+  "guestEmail": null,
+  "guestPhone": null,
+  "id": "<order>",
+  "items": [
+    {
+      "dealName": null,
+      "dealType": null,
+      "giftMessage": null,
+      "giftWrap": false,
+      "giftWrapFee": "0",
+      "id": "<new id>",
+      "kitGroupId": null,
+      "kitId": null,
+      "kitName": null,
+      "kitQuantity": null,
+      "listUnitPrice": null,
+      "orderId": "<order>",
+      "productId": "<plain>",
+      "productName": "Pin plain RUN",
+      "quantity": 1,
+      "regularUnitPrice": "1000",
+      "sku": "RUN-plain",
+      "totalPrice": "1000",
+      "unitPrice": "1000",
+      "variantAttributes": null,
+      "variantId": null,
+      "variantName": null,
+      "wrappedAt": null,
+    },
+  ],
+  "listShippingCost": null,
+  "notes": null,
+  "payment": null,
+  "paymentCollectedAt": null,
+  "paymentMethod": "COD",
+  "paymentStatus": "PENDING",
+  "promoCodeId": null,
+  "shippedEmailSentAt": null,
+  "shippingAddress": "{"fullName":"Pin Buyer","phoneNumber":"+923005556667","addressLine1":"9 Pin Lane","city":"Karachi","state":"Sindh","postalCode":"75120","country":"Pakistan"}",
+  "shippingCost": "200",
+  "shippingMethodId": "<flat>",
+  "source": "WEB",
+  "spendDealName": null,
+  "status": "CONFIRMED",
+  "subtotal": "1000",
+  "taxAmount": "0",
+  "total": "1200",
+  "trackingNumber": null,
+  "userId": "<new account>",
+}
+`;
+
+exports[`web-order-pins.db guest: a mixed order is stored and answered in full: answer 1`] = `
+{
+  "adminNotes": null,
+  "autoDiscountAmount": "200",
+  "autoDiscountName": "Pin brand sale RUN",
+  "billingAddress": {
+    "addressLine1": "9 Pin Lane",
+    "city": "Karachi",
+    "country": "Pakistan",
+    "fullName": "Pin Buyer",
+    "phoneNumber": "+923005556667",
+    "postalCode": "75120",
+    "state": "Sindh",
+  },
+  "cancelReason": null,
+  "cancelledAt": null,
+  "channel": null,
+  "createdByStaff": null,
+  "createdByStaffId": null,
+  "deliveredAt": null,
+  "discountAmount": "540",
+  "discountReason": null,
+  "estimatedDelivery": null,
+  "giftWrapTotal": "75",
+  "guestEmail": "RUN-g1@example.test",
+  "guestPhone": "+923005556667",
+  "id": "<order>",
+  "items": [
+    {
+      "dealName": null,
+      "dealType": null,
+      "giftMessage": null,
+      "giftWrap": false,
+      "giftWrapFee": "0",
+      "id": "<new id>",
+      "kitGroupId": null,
+      "kitId": null,
+      "kitName": null,
+      "kitQuantity": null,
+      "listUnitPrice": null,
+      "orderId": "<order>",
+      "product": {
+        "id": "<sized>",
+        "images": [],
+        "name": "Pin sized RUN",
+        "slug": "RUN-sized",
+      },
+      "productId": "<sized>",
+      "productName": "Pin sized RUN",
+      "quantity": 2,
+      "regularUnitPrice": "1200",
+      "sku": "RUN-large",
+      "totalPrice": "2400",
+      "unitPrice": "1200",
+      "variantAttributes": {
+        "size": "L",
+      },
+      "variantId": "<large>",
+      "variantName": "Pin large",
+      "wrappedAt": null,
+    },
+    {
+      "dealName": null,
+      "dealType": null,
+      "giftMessage": "Happy birthday",
+      "giftWrap": true,
+      "giftWrapFee": "75",
+      "id": "<new id>",
+      "kitGroupId": null,
+      "kitId": null,
+      "kitName": null,
+      "kitQuantity": null,
+      "listUnitPrice": null,
+      "orderId": "<order>",
+      "product": {
+        "id": "<plain>",
+        "images": [],
+        "name": "Pin plain RUN",
+        "slug": "RUN-plain",
+      },
+      "productId": "<plain>",
+      "productName": "Pin plain RUN",
+      "quantity": 3,
+      "regularUnitPrice": "1000",
+      "sku": "RUN-plain",
+      "totalPrice": "3000",
+      "unitPrice": "1000",
+      "variantAttributes": null,
+      "variantId": null,
+      "variantName": null,
+      "wrappedAt": null,
+    },
+    {
+      "dealName": "Pin brand sale RUN",
+      "dealType": "SALE",
+      "giftMessage": null,
+      "giftWrap": false,
+      "giftWrapFee": "0",
+      "id": "<new id>",
+      "kitGroupId": null,
+      "kitId": null,
+      "kitName": null,
+      "kitQuantity": null,
+      "listUnitPrice": null,
+      "orderId": "<order>",
+      "product": {
+        "id": "<branded>",
+        "images": [],
+        "name": "Pin branded RUN",
+        "slug": "RUN-branded",
+      },
+      "productId": "<branded>",
+      "productName": "Pin branded RUN",
+      "quantity": 2,
+      "regularUnitPrice": "500",
+      "sku": "RUN-branded",
+      "totalPrice": "800",
+      "unitPrice": "400",
+      "variantAttributes": null,
+      "variantId": null,
+      "variantName": null,
+      "wrappedAt": null,
+    },
+  ],
+  "listShippingCost": null,
+  "notes": "Ring twice",
+  "paymentCollectedAt": null,
+  "paymentMethod": "COD",
+  "paymentStatus": "PENDING",
+  "promoCode": {
+    "code": "<CODE>",
+    "discountType": "PERCENTAGE",
+    "discountValue": "10",
+    "id": "<promo>",
+    "isActive": true,
+    "maxDiscount": null,
+    "minOrderValue": null,
+    "perUserLimit": null,
+    "usageCount": 0,
+    "usageLimit": null,
+  },
+  "promoCodeId": "<promo>",
+  "shippedEmailSentAt": null,
+  "shippingAddress": {
+    "addressLine1": "9 Pin Lane",
+    "city": "Karachi",
+    "country": "Pakistan",
+    "fullName": "Pin Buyer",
+    "phoneNumber": "+923005556667",
+    "postalCode": "75120",
+    "state": "Sindh",
+  },
+  "shippingCost": "150",
+  "shippingMethod": {
+    "baseCost": "200",
+    "code": "RUN-conditional",
+    "conditionalCost": "150",
+    "description": null,
+    "displayOrder": 0,
+    "duration": "2 days",
+    "freeShippingThreshold": "100000",
+    "id": "<conditional>",
+    "isActive": true,
+    "name": "Pin conditional RUN",
+  },
+  "shippingMethodId": "<conditional>",
+  "source": "WEB",
+  "spendDealName": null,
+  "status": "CONFIRMED",
+  "subtotal": "6200",
+  "taxAmount": "0",
+  "total": "5885",
+  "trackingNumber": null,
+  "user": null,
+  "userId": null,
+}
+`;
+
+exports[`web-order-pins.db guest: a mixed order is stored and answered in full: stock 1`] = `
+{
+  "<branded>": 48,
+  "<five-option>": 5,
+  "<five>": 5,
+  "<hidden>": 50,
+  "<large>": 18,
+  "<last2>": 2,
+  "<other>": 50,
+  "<others-option>": 20,
+  "<plain>": 47,
+  "<retired>": 20,
+  "<scarce>": 3,
+  "<sized>": 50,
+  "<unwrappable>": 50,
+}
+`;
+
+exports[`web-order-pins.db guest: a mixed order is stored and answered in full: stored 1`] = `
+{
+  "adminNotes": null,
+  "autoDiscountAmount": "200",
+  "autoDiscountName": "Pin brand sale RUN",
+  "billingAddress": "{"fullName":"Pin Buyer","phoneNumber":"+923005556667","addressLine1":"9 Pin Lane","city":"Karachi","state":"Sindh","postalCode":"75120","country":"Pakistan"}",
+  "cancelReason": null,
+  "cancelledAt": null,
+  "channel": null,
+  "createdByStaffId": null,
+  "deliveredAt": null,
+  "discountAmount": "540",
+  "discountReason": null,
+  "estimatedDelivery": null,
+  "giftWrapTotal": "75",
+  "guestEmail": "RUN-g1@example.test",
+  "guestPhone": "+923005556667",
+  "id": "<order>",
+  "items": [
+    {
+      "dealName": "Pin brand sale RUN",
+      "dealType": "SALE",
+      "giftMessage": null,
+      "giftWrap": false,
+      "giftWrapFee": "0",
+      "id": "<new id>",
+      "kitGroupId": null,
+      "kitId": null,
+      "kitName": null,
+      "kitQuantity": null,
+      "listUnitPrice": null,
+      "orderId": "<order>",
+      "productId": "<branded>",
+      "productName": "Pin branded RUN",
+      "quantity": 2,
+      "regularUnitPrice": "500",
+      "sku": "RUN-branded",
+      "totalPrice": "800",
+      "unitPrice": "400",
+      "variantAttributes": null,
+      "variantId": null,
+      "variantName": null,
+      "wrappedAt": null,
+    },
+    {
+      "dealName": null,
+      "dealType": null,
+      "giftMessage": "Happy birthday",
+      "giftWrap": true,
+      "giftWrapFee": "75",
+      "id": "<new id>",
+      "kitGroupId": null,
+      "kitId": null,
+      "kitName": null,
+      "kitQuantity": null,
+      "listUnitPrice": null,
+      "orderId": "<order>",
+      "productId": "<plain>",
+      "productName": "Pin plain RUN",
+      "quantity": 3,
+      "regularUnitPrice": "1000",
+      "sku": "RUN-plain",
+      "totalPrice": "3000",
+      "unitPrice": "1000",
+      "variantAttributes": null,
+      "variantId": null,
+      "variantName": null,
+      "wrappedAt": null,
+    },
+    {
+      "dealName": null,
+      "dealType": null,
+      "giftMessage": null,
+      "giftWrap": false,
+      "giftWrapFee": "0",
+      "id": "<new id>",
+      "kitGroupId": null,
+      "kitId": null,
+      "kitName": null,
+      "kitQuantity": null,
+      "listUnitPrice": null,
+      "orderId": "<order>",
+      "productId": "<sized>",
+      "productName": "Pin sized RUN",
+      "quantity": 2,
+      "regularUnitPrice": "1200",
+      "sku": "RUN-large",
+      "totalPrice": "2400",
+      "unitPrice": "1200",
+      "variantAttributes": {
+        "size": "L",
+      },
+      "variantId": "<large>",
+      "variantName": "Pin large",
+      "wrappedAt": null,
+    },
+  ],
+  "listShippingCost": null,
+  "notes": "Ring twice",
+  "payment": null,
+  "paymentCollectedAt": null,
+  "paymentMethod": "COD",
+  "paymentStatus": "PENDING",
+  "promoCodeId": "<promo>",
+  "shippedEmailSentAt": null,
+  "shippingAddress": "{"fullName":"Pin Buyer","phoneNumber":"+923005556667","addressLine1":"9 Pin Lane","city":"Karachi","state":"Sindh","postalCode":"75120","country":"Pakistan"}",
+  "shippingCost": "150",
+  "shippingMethodId": "<conditional>",
+  "source": "WEB",
+  "spendDealName": null,
+  "status": "CONFIRMED",
+  "subtotal": "6200",
+  "taxAmount": "0",
+  "total": "5885",
+  "trackingNumber": null,
+  "userId": null,
+}
+`;
+
+exports[`web-order-pins.db guest: refuses a hidden product 1`] = `
+{
+  "code": "INVALID_INPUT",
+  "message": "Product not available",
+  "statusCode": 400,
+}
+`;
+
+exports[`web-order-pins.db guest: refuses a retired option 1`] = `
+{
+  "code": "INVALID_INPUT",
+  "message": "Variant for Pin sized RUN is not available",
+  "statusCode": 400,
+}
+`;
+
+exports[`web-order-pins.db guest: refuses an unknown product 1`] = `
+{
+  "code": "INVALID_INPUT",
+  "message": "Product not available",
+  "statusCode": 400,
+}
+`;
+
+exports[`web-order-pins.db guest: refuses another product's option 1`] = `
+{
+  "code": "INVALID_INPUT",
+  "message": "Variant for Pin sized RUN is not available",
+  "statusCode": 400,
+}
+`;
+
+exports[`web-order-pins.db guest: refuses more of a product than there is 1`] = `
+{
+  "code": "INVALID_INPUT",
+  "message": "Insufficient stock for "Pin scarce RUN". Only 3 available",
+  "statusCode": 400,
+}
+`;
+
+exports[`web-order-pins.db guest: refuses more of an option than there is 1`] = `
+{
+  "code": "INVALID_INPUT",
+  "message": "Insufficient stock for "Pin sized RUN - Pin last2". Only 2 available",
+  "statusCode": 400,
+}
+`;
+
+exports[`web-order-pins.db guest: refuses no option for a product with options 1`] = `
+{
+  "code": "VARIANT_REQUIRED",
+  "details": {
+    "productId": "<sized>",
+  },
+  "message": "Choose an option for "Pin sized RUN". Remove it from your cart, then add it again with the size or colour.",
+  "statusCode": 400,
+}
+`;
+
+exports[`web-order-pins.db guest: refuses two lines that together take more than there is 1`] = `
+{
+  "code": "INVALID_INPUT",
+  "message": "Insufficient stock for "Pin five RUN". Another order was placed simultaneously. Please try again.",
+  "statusCode": 400,
+}
+`;
+
+exports[`web-order-pins.db guest: refuses two option lines that together take more than there is 1`] = `
+{
+  "code": "INVALID_INPUT",
+  "message": "Insufficient stock for "Pin sized RUN". Another order was placed simultaneously. Please try again.",
+  "statusCode": 400,
+}
+`;
+
+exports[`web-order-pins.db guest: refuses wrap on a product without it 1`] = `
+{
+  "code": "INVALID_INPUT",
+  "message": "Gift wrap is not available for "Pin unwrappable RUN"",
+  "statusCode": 400,
+}
+`;
+
+exports[`web-order-pins.db signed in: refuses a hidden product 1`] = `
+{
+  "code": "INVALID_INPUT",
+  "message": "Product "Pin hidden RUN" is no longer available",
+  "statusCode": 400,
+}
+`;
+
+exports[`web-order-pins.db signed in: refuses a retired option 1`] = `
+{
+  "code": "INVALID_INPUT",
+  "message": "Variant "Pin retired" is no longer available",
+  "statusCode": 400,
+}
+`;
+
+exports[`web-order-pins.db signed in: refuses an empty cart 1`] = `
+{
+  "code": "INVALID_INPUT",
+  "message": "Cart is empty",
+  "statusCode": 400,
+}
+`;
+
+exports[`web-order-pins.db signed in: refuses an option that is gone 1`] = `
+{
+  "code": "NOT_FOUND",
+  "message": "Product variant not found",
+  "statusCode": 404,
+}
+`;
+
+exports[`web-order-pins.db signed in: refuses another product's option 1`] = `
+{
+  "code": "INVALID_INPUT",
+  "message": "Variant for Pin sized RUN is not available",
+  "statusCode": 400,
+}
+`;
+
+exports[`web-order-pins.db signed in: refuses more of a product than there is 1`] = `
+{
+  "code": "INVALID_INPUT",
+  "message": "Insufficient stock for "Pin scarce RUN". Only 3 available",
+  "statusCode": 400,
+}
+`;
+
+exports[`web-order-pins.db signed in: refuses more of an option than there is 1`] = `
+{
+  "code": "INVALID_INPUT",
+  "message": "Insufficient stock for "Pin sized RUN - Pin last2". Only 2 available",
+  "statusCode": 400,
+}
+`;
+
+exports[`web-order-pins.db signed in: refuses no option for a product with options 1`] = `
+{
+  "code": "VARIANT_REQUIRED",
+  "details": {
+    "productId": "<sized>",
+  },
+  "message": "Choose an option for "Pin sized RUN". Remove it from your cart, then add it again with the size or colour.",
+  "statusCode": 400,
+}
+`;
+
+exports[`web-order-pins.db signed in: refuses two lines that together take more than there is 1`] = `
+{
+  "code": "INVALID_INPUT",
+  "message": "Insufficient stock for "Pin five RUN". Another order was placed simultaneously. Please try again.",
+  "statusCode": 400,
+}
+`;
+
+exports[`web-order-pins.db signed in: the cart becomes the same order, a stored wrap that is not allowed is dropped: answer 1`] = `
+{
+  "adminNotes": null,
+  "autoDiscountAmount": "200",
+  "autoDiscountName": "Pin brand sale RUN",
+  "billingAddress": {
+    "addressLine1": "9 Pin Lane",
+    "city": "Karachi",
+    "country": "Pakistan",
+    "fullName": "Pin Buyer",
+    "phoneNumber": "+923005556667",
+    "postalCode": "75120",
+    "state": "Sindh",
+  },
+  "cancelReason": null,
+  "cancelledAt": null,
+  "channel": null,
+  "createdByStaff": null,
+  "createdByStaffId": null,
+  "deliveredAt": null,
+  "discountAmount": "0",
+  "discountReason": null,
+  "estimatedDelivery": null,
+  "giftWrapTotal": "75",
+  "guestEmail": null,
+  "guestPhone": null,
+  "id": "<order>",
+  "items": [
+    {
+      "dealName": null,
+      "dealType": null,
+      "giftMessage": null,
+      "giftWrap": false,
+      "giftWrapFee": "0",
+      "id": "<new id>",
+      "kitGroupId": null,
+      "kitId": null,
+      "kitName": null,
+      "kitQuantity": null,
+      "listUnitPrice": null,
+      "orderId": "<order>",
+      "product": {
+        "id": "<sized>",
+        "images": [],
+        "name": "Pin sized RUN",
+        "slug": "RUN-sized",
+      },
+      "productId": "<sized>",
+      "productName": "Pin sized RUN",
+      "quantity": 2,
+      "regularUnitPrice": "1200",
+      "sku": "RUN-large",
+      "totalPrice": "2400",
+      "unitPrice": "1200",
+      "variantAttributes": {
+        "size": "L",
+      },
+      "variantId": "<large>",
+      "variantName": "Pin large",
+      "wrappedAt": null,
+    },
+    {
+      "dealName": null,
+      "dealType": null,
+      "giftMessage": "Happy birthday",
+      "giftWrap": true,
+      "giftWrapFee": "75",
+      "id": "<new id>",
+      "kitGroupId": null,
+      "kitId": null,
+      "kitName": null,
+      "kitQuantity": null,
+      "listUnitPrice": null,
+      "orderId": "<order>",
+      "product": {
+        "id": "<plain>",
+        "images": [],
+        "name": "Pin plain RUN",
+        "slug": "RUN-plain",
+      },
+      "productId": "<plain>",
+      "productName": "Pin plain RUN",
+      "quantity": 3,
+      "regularUnitPrice": "1000",
+      "sku": "RUN-plain",
+      "totalPrice": "3000",
+      "unitPrice": "1000",
+      "variantAttributes": null,
+      "variantId": null,
+      "variantName": null,
+      "wrappedAt": null,
+    },
+    {
+      "dealName": "Pin brand sale RUN",
+      "dealType": "SALE",
+      "giftMessage": null,
+      "giftWrap": false,
+      "giftWrapFee": "0",
+      "id": "<new id>",
+      "kitGroupId": null,
+      "kitId": null,
+      "kitName": null,
+      "kitQuantity": null,
+      "listUnitPrice": null,
+      "orderId": "<order>",
+      "product": {
+        "id": "<branded>",
+        "images": [],
+        "name": "Pin branded RUN",
+        "slug": "RUN-branded",
+      },
+      "productId": "<branded>",
+      "productName": "Pin branded RUN",
+      "quantity": 2,
+      "regularUnitPrice": "500",
+      "sku": "RUN-branded",
+      "totalPrice": "800",
+      "unitPrice": "400",
+      "variantAttributes": null,
+      "variantId": null,
+      "variantName": null,
+      "wrappedAt": null,
+    },
+    {
+      "dealName": null,
+      "dealType": null,
+      "giftMessage": null,
+      "giftWrap": false,
+      "giftWrapFee": "0",
+      "id": "<new id>",
+      "kitGroupId": null,
+      "kitId": null,
+      "kitName": null,
+      "kitQuantity": null,
+      "listUnitPrice": null,
+      "orderId": "<order>",
+      "product": {
+        "id": "<unwrappable>",
+        "images": [],
+        "name": "Pin unwrappable RUN",
+        "slug": "RUN-unwrappable",
+      },
+      "productId": "<unwrappable>",
+      "productName": "Pin unwrappable RUN",
+      "quantity": 1,
+      "regularUnitPrice": "1000",
+      "sku": "RUN-unwrappable",
+      "totalPrice": "1000",
+      "unitPrice": "1000",
+      "variantAttributes": null,
+      "variantId": null,
+      "variantName": null,
+      "wrappedAt": null,
+    },
+  ],
+  "listShippingCost": null,
+  "notes": null,
+  "paymentCollectedAt": null,
+  "paymentMethod": "COD",
+  "paymentStatus": "PENDING",
+  "promoCode": null,
+  "promoCodeId": null,
+  "shippedEmailSentAt": null,
+  "shippingAddress": {
+    "addressLine1": "9 Pin Lane",
+    "city": "Karachi",
+    "country": "Pakistan",
+    "fullName": "Pin Buyer",
+    "phoneNumber": "+923005556667",
+    "postalCode": "75120",
+    "state": "Sindh",
+  },
+  "shippingCost": "150",
+  "shippingMethod": {
+    "baseCost": "200",
+    "code": "RUN-conditional",
+    "conditionalCost": "150",
+    "description": null,
+    "displayOrder": 0,
+    "duration": "2 days",
+    "freeShippingThreshold": "100000",
+    "id": "<conditional>",
+    "isActive": true,
+    "name": "Pin conditional RUN",
+  },
+  "shippingMethodId": "<conditional>",
+  "source": "WEB",
+  "spendDealName": null,
+  "status": "CONFIRMED",
+  "subtotal": "7200",
+  "taxAmount": "0",
+  "total": "7425",
+  "trackingNumber": null,
+  "user": {
+    "email": "RUN-buyer@example.test",
+    "fullName": "Pin Customer",
+    "id": "<buyer>",
+    "phoneNumber": null,
+  },
+  "userId": "<buyer>",
+}
+`;
+
+exports[`web-order-pins.db signed in: the cart becomes the same order, a stored wrap that is not allowed is dropped: stock 1`] = `
+{
+  "<branded>": 46,
+  "<five-option>": 5,
+  "<five>": 5,
+  "<hidden>": 50,
+  "<large>": 16,
+  "<last2>": 2,
+  "<other>": 50,
+  "<others-option>": 20,
+  "<plain>": 44,
+  "<retired>": 20,
+  "<scarce>": 3,
+  "<sized>": 50,
+  "<unwrappable>": 49,
+}
+`;
+
+exports[`web-order-pins.db signed in: the cart becomes the same order, a stored wrap that is not allowed is dropped: stored 1`] = `
+{
+  "adminNotes": null,
+  "autoDiscountAmount": "200",
+  "autoDiscountName": "Pin brand sale RUN",
+  "billingAddress": "{"fullName":"Pin Buyer","phoneNumber":"+923005556667","addressLine1":"9 Pin Lane","city":"Karachi","state":"Sindh","postalCode":"75120","country":"Pakistan"}",
+  "cancelReason": null,
+  "cancelledAt": null,
+  "channel": null,
+  "createdByStaffId": null,
+  "deliveredAt": null,
+  "discountAmount": "0",
+  "discountReason": null,
+  "estimatedDelivery": null,
+  "giftWrapTotal": "75",
+  "guestEmail": null,
+  "guestPhone": null,
+  "id": "<order>",
+  "items": [
+    {
+      "dealName": "Pin brand sale RUN",
+      "dealType": "SALE",
+      "giftMessage": null,
+      "giftWrap": false,
+      "giftWrapFee": "0",
+      "id": "<new id>",
+      "kitGroupId": null,
+      "kitId": null,
+      "kitName": null,
+      "kitQuantity": null,
+      "listUnitPrice": null,
+      "orderId": "<order>",
+      "productId": "<branded>",
+      "productName": "Pin branded RUN",
+      "quantity": 2,
+      "regularUnitPrice": "500",
+      "sku": "RUN-branded",
+      "totalPrice": "800",
+      "unitPrice": "400",
+      "variantAttributes": null,
+      "variantId": null,
+      "variantName": null,
+      "wrappedAt": null,
+    },
+    {
+      "dealName": null,
+      "dealType": null,
+      "giftMessage": "Happy birthday",
+      "giftWrap": true,
+      "giftWrapFee": "75",
+      "id": "<new id>",
+      "kitGroupId": null,
+      "kitId": null,
+      "kitName": null,
+      "kitQuantity": null,
+      "listUnitPrice": null,
+      "orderId": "<order>",
+      "productId": "<plain>",
+      "productName": "Pin plain RUN",
+      "quantity": 3,
+      "regularUnitPrice": "1000",
+      "sku": "RUN-plain",
+      "totalPrice": "3000",
+      "unitPrice": "1000",
+      "variantAttributes": null,
+      "variantId": null,
+      "variantName": null,
+      "wrappedAt": null,
+    },
+    {
+      "dealName": null,
+      "dealType": null,
+      "giftMessage": null,
+      "giftWrap": false,
+      "giftWrapFee": "0",
+      "id": "<new id>",
+      "kitGroupId": null,
+      "kitId": null,
+      "kitName": null,
+      "kitQuantity": null,
+      "listUnitPrice": null,
+      "orderId": "<order>",
+      "productId": "<sized>",
+      "productName": "Pin sized RUN",
+      "quantity": 2,
+      "regularUnitPrice": "1200",
+      "sku": "RUN-large",
+      "totalPrice": "2400",
+      "unitPrice": "1200",
+      "variantAttributes": {
+        "size": "L",
+      },
+      "variantId": "<large>",
+      "variantName": "Pin large",
+      "wrappedAt": null,
+    },
+    {
+      "dealName": null,
+      "dealType": null,
+      "giftMessage": null,
+      "giftWrap": false,
+      "giftWrapFee": "0",
+      "id": "<new id>",
+      "kitGroupId": null,
+      "kitId": null,
+      "kitName": null,
+      "kitQuantity": null,
+      "listUnitPrice": null,
+      "orderId": "<order>",
+      "productId": "<unwrappable>",
+      "productName": "Pin unwrappable RUN",
+      "quantity": 1,
+      "regularUnitPrice": "1000",
+      "sku": "RUN-unwrappable",
+      "totalPrice": "1000",
+      "unitPrice": "1000",
+      "variantAttributes": null,
+      "variantId": null,
+      "variantName": null,
+      "wrappedAt": null,
+    },
+  ],
+  "listShippingCost": null,
+  "notes": null,
+  "payment": null,
+  "paymentCollectedAt": null,
+  "paymentMethod": "COD",
+  "paymentStatus": "PENDING",
+  "promoCodeId": null,
+  "shippedEmailSentAt": null,
+  "shippingAddress": "{"fullName":"Pin Buyer","phoneNumber":"+923005556667","addressLine1":"9 Pin Lane","city":"Karachi","state":"Sindh","postalCode":"75120","country":"Pakistan"}",
+  "shippingCost": "150",
+  "shippingMethodId": "<conditional>",
+  "source": "WEB",
+  "spendDealName": null,
+  "status": "CONFIRMED",
+  "subtotal": "7200",
+  "taxAmount": "0",
+  "total": "7425",
+  "trackingNumber": null,
+  "userId": "<buyer>",
+}
+`;

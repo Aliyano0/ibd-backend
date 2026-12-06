@@ -19,6 +19,11 @@ import {
   dbTestsAvailable,
   describeDb,
 } from "../helpers/db-availability.js";
+import {
+  DEAL_LOCK_WAIT_MS,
+  acquireDealStateLock,
+  releaseDealStateLock,
+} from "../helpers/shared-deal-state-lock.js";
 
 jest.setTimeout(90_000);
 announceSkippedDbSuite("gift-wrap.db");
@@ -92,6 +97,8 @@ const totalBeforeSpendDeal = (order: {
 beforeAll(async () => {
   if (!dbTestsAvailable()) return;
   await DatabaseClient.connect();
+  // The gift wrap switch is shop-wide: take turns with the other suites that change shop settings
+  await acquireDealStateLock();
 
   saved = await prisma.storeSetting.findMany({
     where: { key: { in: [FEATURES.giftWrap.key, FEATURES.giftWrap.setting.key] } },
@@ -126,7 +133,7 @@ beforeAll(async () => {
       },
     })
   ).id;
-}, 90_000);
+}, DEAL_LOCK_WAIT_MS);
 
 afterAll(async () => {
   if (!dbTestsAvailable()) return;
@@ -156,6 +163,7 @@ afterAll(async () => {
   await prisma.storeSetting.deleteMany({ where: { key: { in: keys } } });
   for (const row of saved) await prisma.storeSetting.create({ data: row });
   clearStoreSettingsCache();
+  await releaseDealStateLock();
   await DatabaseClient.disconnect();
 }, 90_000);
 
