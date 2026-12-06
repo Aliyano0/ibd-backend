@@ -282,7 +282,15 @@ describeDb(SUITE, () => {
     try {
       const orders = await prisma.order.findMany({
         where: { shippingAddress: { equals: JSON.stringify(address) } },
-        select: { id: true },
+        select: { id: true, displayNumber: true },
+      });
+      await prisma.emailLog.deleteMany({
+        where: {
+          OR: [
+            { email: { startsWith: run } },
+            ...orders.map((o) => ({ subject: { contains: o.displayNumber } })),
+          ],
+        },
       });
       await prisma.order.deleteMany({ where: { id: { in: orders.map((o) => o.id) } } });
       await prisma.draftOrder.deleteMany({ where: { guestEmail: { startsWith: run } } });

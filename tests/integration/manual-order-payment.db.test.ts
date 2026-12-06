@@ -48,9 +48,14 @@ describeDb("Manual bank-transfer order + reads (spec 054 phase 3)", () => {
       orderBy: { sentAt: "asc" },
     });
 
+  // Shop notices of earlier runs stay in the log, and order numbers are random: count only this run's
+  const startedAt = new Date(Date.now() - 60_000);
   const adminNoticesFor = (displayNumber: string) =>
     prisma.emailLog.findMany({
-      where: { subject: { contains: `NEW MANUAL ORDER ${displayNumber}` } },
+      where: {
+        subject: { contains: `NEW MANUAL ORDER ${displayNumber}` },
+        sentAt: { gte: startedAt },
+      },
       select: { email: true, subject: true },
     });
 
