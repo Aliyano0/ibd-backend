@@ -13,7 +13,7 @@ const getProductsOptimized = jest.fn(async (_query: Record<string, unknown>) => 
   products: [],
   pagination: {},
 }));
-jest.unstable_mockModule("@services/product.service.optimized.js", () => ({
+jest.unstable_mockModule("@services/product-listing.service.js", () => ({
   getProductsOptimized: (q: Record<string, unknown>) => getProductsOptimized(q),
   getProductBySlugOptimized: async () => null,
 }));

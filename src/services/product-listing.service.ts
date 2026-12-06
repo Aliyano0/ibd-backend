@@ -1,11 +1,9 @@
 /**
- * Optimized Product Service
+ * The product list and the product page (public reads). Admin and write operations are in `product.service.ts`;
+ * the list filters are in `product-filters.ts`.
  *
- * Key optimizations:
  * 1. Selective field fetching (select vs include)
  * 2. In-memory caching with TTL
- * 3. Reduced badge calculation overhead
- * 4. Query result minimization
  */
 
 import { prisma } from "@config/database.js";

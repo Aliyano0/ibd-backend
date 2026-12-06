@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from "express";
-import { getProductsOptimized } from "@services/product.service.optimized.js";
+import { getProductsOptimized } from "@services/product-listing.service.js";
 import * as campaignService from "@services/campaign.service.js";
 import { sendSuccess, sendCreated } from "@utils/response.js";
 import { getStringParam } from "@utils/request.js";

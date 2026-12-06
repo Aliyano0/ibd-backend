@@ -62,7 +62,7 @@ import {
   getProductsOptimized,
   getProductBySlugOptimized,
   clearProductCache,
-} from '@services/product.service.optimized.js';
+} from '@services/product-listing.service.js';
 
 // Update getProducts controller
 export const getProducts = async (req: Request, res: Response, next: NextFunction) => {
@@ -339,7 +339,7 @@ logger.info('Request completed', {
 
 ### Add Cache Hit Header
 
-In `product.service.optimized.ts`, add cache hit indicator:
+In `product-listing.service.ts`, add cache hit indicator:
 
 ```typescript
 export const getProductsOptimized = async (query: ProductQuery, res?: Response) => {
@@ -378,7 +378,7 @@ clearProductCache(productId);
 
 **Cause:** Cache TTL too long
 
-**Fix:** Reduce TTL in `product.service.optimized.ts`:
+**Fix:** Reduce TTL in `product-listing.service.ts`:
 ```typescript
 const CACHE_TTL = {
   PRODUCT_LIST: 120, // 2 minutes instead of 5

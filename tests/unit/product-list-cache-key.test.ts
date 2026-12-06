@@ -37,7 +37,7 @@ jest.unstable_mockModule("@config/database.js", () => ({
   },
 }));
 
-const { getProductsOptimized } = await import("@services/product.service.optimized.js");
+const { getProductsOptimized } = await import("@services/product-listing.service.js");
 const { cache } = await import("@utils/cache.js");
 
 const base = { page: "1", limit: "9" } as ProductQuery;

@@ -10,7 +10,7 @@ const getVariantsByProduct = jest.fn(async (..._args: unknown[]) => []);
 jest.unstable_mockModule("@services/product.service.js", () => ({
   getVariantsByProduct: (...args: unknown[]) => getVariantsByProduct(...args),
 }));
-jest.unstable_mockModule("@services/product.service.optimized.js", () => ({
+jest.unstable_mockModule("@services/product-listing.service.js", () => ({
   getProductsOptimized: async () => ({ products: [], pagination: {} }),
   getProductBySlugOptimized: async () => null,
 }));

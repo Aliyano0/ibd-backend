@@ -13,7 +13,7 @@ jest.unstable_mockModule("@services/product.service.js", () => ({
   nextProductImageOrder: async () => 0,
   addVariantImage: save,
 }));
-jest.unstable_mockModule("@services/product.service.optimized.js", () => ({
+jest.unstable_mockModule("@services/product-listing.service.js", () => ({
   getProductsOptimized: jest.fn(),
   getProductBySlugOptimized: jest.fn(),
 }));

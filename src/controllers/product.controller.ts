@@ -3,7 +3,7 @@ import * as productService from "@services/product.service.js";
 import {
   getProductsOptimized,
   getProductBySlugOptimized,
-} from "@services/product.service.optimized.js";
+} from "@services/product-listing.service.js";
 import { sendSuccess, sendCreated } from "@utils/response.js";
 import { getStringParam } from "@utils/request.js";
 import { isAdminRequest, isStaffRequest } from "@utils/admin-request.js";

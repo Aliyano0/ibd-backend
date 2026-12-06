@@ -1,5 +1,4 @@
 import { prisma } from "@config/database.js";
-import { isFeatureEnabled } from "@services/store-settings.service.js";
 import { BadRequestError, ConflictError, NotFoundError } from "@utils/errors.js";
 import { invalidateProductCache, invalidateCategoryCache } from "@utils/cache.js";
 import type { Prisma } from "@prisma/client";
@@ -14,9 +13,7 @@ import {
   withVariantOptions,
 } from "@services/variant-selection.js";
 import type { ProductForBadges } from "../types/common.js";
-import { getLiveSales, priceItem, type LiveSale } from "@services/pricing.service.js";
 import { withSalePricingDetail, withSalePricingList } from "@services/product-sale-pricing.js";
-import { getProductQuantityDeals } from "@services/quantity-deal-display.js";
 import type {
   CreateCategoryData,
   UpdateCategoryData,
@@ -32,7 +29,6 @@ import type {
   AddSpecificationData,
   UpdateSpecificationData,
   AddInventoryLogData,
-  ProductQuery,
   CategoryQuery,
 } from "@validators/product.validator.js";
 
@@ -169,73 +165,6 @@ function attachBadgesToProduct(
     badges: finalBadges,
   };
 }
-
-// ============================================
-// SALE PRICING (spec 057 §5.1)
-// ============================================
-
-/** Input shape the sale-pricing helpers read from a product. */
-type SalePricedProductInput = {
-  id: string;
-  price: unknown;
-  brandId?: string | null;
-  categories?: Array<{
-    categoryId?: string | null;
-    category?: { id: string } | null;
-  }>;
-};
-
-/** Fields the sale-pricing helpers add to every product they touch. */
-type SalePricingFields = {
-  regularPrice: number;
-  salePrice: number | null;
-  saleEndsAt: Date | null;
-  dealName: string | null;
-};
-
-/** Attach live-sale pricing to a single product for the storefront. */
-const attachSaleInfoToProduct = <T extends SalePricedProductInput>(
-  product: T,
-  liveSales: LiveSale[],
-): T & SalePricingFields => {
-  const regularPrice = Number(product.price);
-  const categoryIds = (product.categories ?? []).map((c) => c.categoryId ?? c.category?.id ?? "");
-  const brandId = product.brandId ?? undefined;
-
-  const applicable = liveSales.filter(
-    (sale) =>
-      sale.targets.products?.includes(product.id) ||
-      sale.targets.categories?.some((cat) => categoryIds.includes(cat)) ||
-      (brandId ? sale.targets.brands?.includes(brandId) : false),
-  );
-
-  const priced = priceItem(regularPrice, applicable);
-
-  return {
-    ...product,
-    regularPrice: priced.regularUnitPrice,
-    salePrice: priced.dealType ? priced.unitPrice : null,
-    saleEndsAt: priced.dealEndsAt,
-    dealName: priced.dealName,
-  };
-};
-
-/** Attach live-sale pricing to a list of products for the storefront. */
-const attachSaleInfoToProducts = <T extends SalePricedProductInput>(
-  products: T[],
-  liveSales: LiveSale[],
-): Array<T & SalePricingFields> => {
-  if (liveSales.length === 0) {
-    return products.map((p) => ({
-      ...p,
-      regularPrice: Number(p.price),
-      salePrice: null,
-      saleEndsAt: null,
-      dealName: null,
-    }));
-  }
-  return products.map((p) => attachSaleInfoToProduct(p, liveSales));
-};
 
 // ============================================
 // CATEGORY SERVICES
@@ -634,162 +563,6 @@ export const createProduct = async (data: CreateProductData) => {
   return attachBadgesToProduct(presentStaffBrand(product), topSellerIds);
 };
 
-export const getProducts = async (query: ProductQuery) => {
-  const page = parseInt(query.page) || 1;
-  const limit = parseInt(query.limit) || 10;
-  const skip = (page - 1) * limit;
-
-  const where: Prisma.ProductWhereInput = {};
-
-  // Only filter by isActive if includeInactive is not set to 'true'
-  // This allows admins to see soft-deleted products
-  if (query.includeInactive !== "true") {
-    where.isActive = true;
-  }
-
-  // Category filter — selecting a parent category also matches products tagged
-  // with its subcategories (kept consistent with product.service.optimized.ts)
-  const requestedCategoryIds: string[] = [];
-  if (query.categoryId) requestedCategoryIds.push(query.categoryId);
-  if (query.categoryIds) {
-    for (const id of query.categoryIds.split(",")) {
-      const trimmed = id.trim();
-      if (trimmed) requestedCategoryIds.push(trimmed);
-    }
-  }
-
-  if (requestedCategoryIds.length > 0) {
-    const categories = await prisma.category.findMany({
-      where: { id: { in: requestedCategoryIds } },
-      select: { id: true, children: { select: { id: true } } },
-    });
-
-    const expandedCategoryIds = new Set<string>();
-    for (const cat of categories) {
-      expandedCategoryIds.add(cat.id);
-      for (const child of cat.children) expandedCategoryIds.add(child.id);
-    }
-
-    where.categories = { some: { categoryId: { in: [...expandedCategoryIds] } } };
-  }
-
-  if (query.search) {
-    where.OR = [
-      { name: { contains: query.search, mode: "insensitive" } },
-      { description: { contains: query.search, mode: "insensitive" } },
-      { sku: { contains: query.search, mode: "insensitive" } },
-    ];
-  }
-
-  if (query.isFeatured !== undefined) {
-    where.isFeatured = query.isFeatured === "true";
-  }
-
-  if (query.isNewArrival !== undefined) {
-    where.isNewArrival = query.isNewArrival === "true";
-  }
-
-  if (query.locallyManufactured !== undefined) {
-    where.locallyManufactured = query.locallyManufactured === "true";
-  }
-
-  if (query.minPrice || query.maxPrice) {
-    where.price = {};
-    if (query.minPrice) {
-      where.price.gte = parseFloat(query.minPrice);
-    }
-    if (query.maxPrice) {
-      where.price.lte = parseFloat(query.maxPrice);
-    }
-  }
-
-  if (query.inStock === "true") {
-    where.stockQuantity = { gt: 0 };
-  }
-
-  // Map sort options to Prisma orderBy
-  let orderBy: Prisma.ProductOrderByWithRelationInput = { createdAt: "desc" }; // default
-
-  if (query.sortBy) {
-    switch (query.sortBy) {
-      case "price_asc":
-        orderBy = { price: "asc" };
-        break;
-      case "price_desc":
-        orderBy = { price: "desc" };
-        break;
-      case "newest":
-        orderBy = { createdAt: "desc" };
-        break;
-      case "popular":
-        orderBy = { totalReviews: "desc" };
-        break;
-      case "rating":
-        orderBy = { averageRating: "desc" };
-        break;
-      default:
-        orderBy = { createdAt: "desc" };
-    }
-  }
-
-  const [products, total] = await Promise.all([
-    prisma.product.findMany({
-      where,
-      skip,
-      take: limit,
-      orderBy,
-      include: {
-        categories: {
-          include: {
-            category: {
-              select: {
-                id: true,
-                name: true,
-                slug: true,
-              },
-            },
-          },
-        },
-        images: {
-          orderBy: { displayOrder: "asc" },
-          take: 1,
-        },
-        _count: {
-          select: {
-            variants: true,
-            reviews: true,
-          },
-        },
-      },
-    }),
-    prisma.product.count({ where }),
-  ]);
-
-  // Attach calculated badges to all products
-  const topSellerIds = await getTopSellerIds();
-  const productsWithBadges = products.map((product) =>
-    attachBadgesToProduct(product, topSellerIds),
-  );
-
-  // Attach live-sale pricing (spec 057 §5.1)
-  const timedSalesOn = await isFeatureEnabled("timedSales");
-  let liveSales: LiveSale[] = [];
-  if (timedSalesOn) {
-    liveSales = await getLiveSales({ now: new Date(), timedSalesEnabled: true });
-  }
-  const productsWithPricing = attachSaleInfoToProducts(productsWithBadges, liveSales);
-
-  return {
-    products: productsWithPricing,
-    pagination: {
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-    },
-  };
-};
-
 export const getProductById = async (id: string, includeInactive = false) => {
   const product = await prisma.product.findUnique({
     where: { id },
@@ -843,64 +616,6 @@ export const getProductById = async (id: string, includeInactive = false) => {
       variants: product.variants.map((variant) => ({ id: variant.id, price: variant.price })),
     },
   );
-};
-
-export const getProductBySlug = async (slug: string) => {
-  const product = await prisma.product.findUnique({
-    where: { slug },
-    include: {
-      categories: {
-        include: {
-          category: true,
-        },
-      },
-      variants: {
-        where: { isActive: true },
-        orderBy: { createdAt: "asc" },
-      },
-      images: {
-        orderBy: { displayOrder: "asc" },
-      },
-      specifications: {
-        orderBy: { createdAt: "asc" },
-      },
-      _count: {
-        select: {
-          reviews: true,
-        },
-      },
-    },
-  });
-
-  if (!product) {
-    throw new NotFoundError("Product not found");
-  }
-
-  // Attach calculated badges
-  const topSellerIds = await getTopSellerIds();
-  const withBadges = attachBadgesToProduct(product, topSellerIds);
-
-  // Attach live-sale pricing (spec 057 §5.1)
-  const timedSalesOn = await isFeatureEnabled("timedSales");
-  // Live quantity tiers (spec 057 §5.2), decided on every read like the sale price.
-  const quantityDeals = await getProductQuantityDeals({
-    id: product.id,
-    price: product.price,
-    categoryIds: product.categories.map((c) => c.categoryId),
-    variants: product.variants.map((variant) => ({ id: variant.id, price: variant.price })),
-  });
-  if (timedSalesOn) {
-    const liveSales = await getLiveSales({ now: new Date(), timedSalesEnabled: true });
-    return { ...attachSaleInfoToProduct(withBadges, liveSales), quantityDeals };
-  }
-  return {
-    ...withBadges,
-    regularPrice: Number(withBadges.price),
-    salePrice: null,
-    saleEndsAt: null,
-    dealName: null,
-    quantityDeals,
-  };
 };
 
 export const updateProduct = async (id: string, data: UpdateProductData) => {
