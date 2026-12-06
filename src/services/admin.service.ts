@@ -1,4 +1,5 @@
 import { generatePaginationMeta } from "@utils/pagination.js";
+import { reportPeriodStart } from "@utils/karachi-time.js";
 import { prisma } from "@config/database.js";
 import type { Prisma } from "@prisma/client";
 import type {
@@ -47,29 +48,9 @@ export const getDashboardStats = async (query: DashboardStatsQuery) => {
 
   // Calculate date range based on period
   const now = new Date();
-  let dateFrom: Date;
   const dateTo: Date = endDate || now;
 
-  if (startDate) {
-    dateFrom = startDate;
-  } else {
-    switch (period) {
-      case "daily":
-        dateFrom = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-        break;
-      case "weekly":
-        dateFrom = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-        break;
-      case "monthly":
-        dateFrom = new Date(now.getFullYear(), now.getMonth(), 1);
-        break;
-      case "yearly":
-        dateFrom = new Date(now.getFullYear(), 0, 1);
-        break;
-      default:
-        dateFrom = new Date(now.getFullYear(), now.getMonth(), 1);
-    }
-  }
+  const dateFrom: Date = startDate ?? reportPeriodStart(period, now);
 
   // Get total orders count
   const totalOrders = await prisma.order.count({
@@ -505,26 +486,9 @@ export const generateSalesReport = async (query: ReportsQuery) => {
 
   // Calculate date range
   const now = new Date();
-  let dateFrom: Date;
   const dateTo: Date = endDate || now;
 
-  if (startDate) {
-    dateFrom = startDate;
-  } else {
-    switch (period) {
-      case "daily":
-        dateFrom = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-        break;
-      case "weekly":
-        dateFrom = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-        break;
-      case "monthly":
-        dateFrom = new Date(now.getFullYear(), now.getMonth(), 1);
-        break;
-      default:
-        dateFrom = new Date(now.getFullYear(), now.getMonth(), 1);
-    }
-  }
+  const dateFrom: Date = startDate ?? reportPeriodStart(period, now);
 
   // Get orders in date range
   const orders = await prisma.order.findMany({
@@ -677,26 +641,9 @@ export const generateCustomerReport = async (query: ReportsQuery) => {
 
   // Calculate date range
   const now = new Date();
-  let dateFrom: Date;
   const dateTo: Date = endDate || now;
 
-  if (startDate) {
-    dateFrom = startDate;
-  } else {
-    switch (period) {
-      case "daily":
-        dateFrom = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-        break;
-      case "weekly":
-        dateFrom = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-        break;
-      case "monthly":
-        dateFrom = new Date(now.getFullYear(), now.getMonth(), 1);
-        break;
-      default:
-        dateFrom = new Date(now.getFullYear(), now.getMonth(), 1);
-    }
-  }
+  const dateFrom: Date = startDate ?? reportPeriodStart(period, now);
 
   // Get all customers with their order stats
   const customers = await prisma.user.findMany({

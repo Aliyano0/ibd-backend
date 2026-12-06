@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@config/database.js";
 import { WRAP_TODO_ORDER_STATUSES, wrapTodoItemWhere } from "@utils/gift-wrap.js";
+import { DAY_MS, karachiDayLabel, startOfKarachiDay } from "@utils/karachi-time.js";
 
 /**
  * Everything the admin dashboard shows, in one call (spec 048 §3): what needs attention *now* (all-time, not
@@ -11,19 +12,11 @@ import { WRAP_TODO_ORDER_STATUSES, wrapTodoItemWhere } from "@utils/gift-wrap.js
  * production, where a plain `new Date()` day would roll over at 5 am for the shop owner.
  */
 
-const PKT_OFFSET_MS = 5 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 /** Orders that count as sales (same rule as the dashboard stats). */
 const REVENUE_STATUSES = ["DELIVERED", "PROCESSING", "SHIPPED", "CONFIRMED"] as const;
 
-/** 00:00 Karachi time of the day containing `at`, as a real instant. */
-export const startOfKarachiDay = (at: Date): Date =>
-  new Date(Math.floor((at.getTime() + PKT_OFFSET_MS) / DAY_MS) * DAY_MS - PKT_OFFSET_MS);
-
-/** `YYYY-MM-DD` of a Karachi day (the bucket label). */
-export const karachiDayLabel = (at: Date): string =>
-  new Date(at.getTime() + PKT_OFFSET_MS).toISOString().slice(0, 10);
+// The Karachi day helpers live in `utils/karachi-time.ts`; re-exported for the callers that import them from here.
+export { startOfKarachiDay, karachiDayLabel };
 
 interface DayRow {
   day: string;

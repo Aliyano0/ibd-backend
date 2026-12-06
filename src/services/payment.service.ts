@@ -15,6 +15,7 @@ import {
   sendPaymentRejectedEmail,
 } from "./email.service.js";
 import { getSignedReceiptUrl } from "./receipt-url.service.js";
+import { startOfKarachiDay } from "@utils/karachi-time.js";
 import { emailGiftWrap } from "@services/gift-wrap.service.js";
 
 // ============================================
@@ -60,7 +61,7 @@ export const getPendingVerifications = async (query: PendingVerificationQueryDat
     const now = new Date();
     switch (timeRange) {
       case "today":
-        return { gte: new Date(now.getFullYear(), now.getMonth(), now.getDate()) };
+        return { gte: startOfKarachiDay(now) };
       case "week":
         return { gte: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000) };
       case "month":
