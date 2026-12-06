@@ -21,7 +21,7 @@ import {
   calculateOrderTotals,
   createOrderDisplayNumber,
   decrementOrderStock,
-  insertManualOrder,
+  insertOrder,
   linkIdempotencyClaim,
   parseAddress,
   prepareManualOrderItems,
@@ -68,7 +68,7 @@ export const loadManualOrder = async (orderId: string) => {
 
 const shaped = shapeCreatedOrder;
 
-type CreatedManualOrder = Awaited<ReturnType<typeof insertManualOrder>>;
+type CreatedManualOrder = Awaited<ReturnType<typeof insertOrder>>;
 
 /** Minimal order shape the bank-transfer emails read (spec 054 §4.4/§4.5). */
 const bankTransferEmailOrder = (order: CreatedManualOrder) => ({
@@ -209,7 +209,7 @@ export const createManualOrder = async (
   const order = await prisma.$transaction(async (tx) => {
     const displayNumber = await createOrderDisplayNumber(tx);
 
-    const newOrder = await insertManualOrder(tx, {
+    const newOrder = await insertOrder(tx, {
       displayNumber,
       userId: null, // manual orders never auto-attach an account (spec 054 §4.3)
       guestEmail: data.email ?? null,

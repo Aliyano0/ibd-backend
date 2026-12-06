@@ -305,9 +305,22 @@ export type InsertOrderInput = {
   billingAddress: string;
   notes: string | null;
   orderItems: PreparedOrderItem[];
+  /** Spec 057: what item deals took off (inside the subtotal) and the spend-and-save deal whose saving is in `discountAmount` */
+  autoDiscountAmount?: number;
+  autoDiscountName?: string | null;
+  spendDealName?: string | null;
+  // Manual orders (spec 054 §4.2). A web order leaves these out.
+  /** Left out, the column's default applies: `WEB` */
+  source?: OrderSource;
+  channel?: OrderChannel | null;
+  createdByStaffId?: string | null;
+  listShippingCost?: number | null;
+  discountReason?: string | null;
+  /** COD and bank transfer *not yet received* start PENDING; a received manual transfer is PAID (spec 054 §4.4). */
+  paymentStatus?: PaymentStatus;
 };
 
-/** Insert the order and its lines. The caller's transaction owns stock and payment rows. */
+/** Insert the order and its lines, for web and manual orders alike. The caller's transaction owns stock and payment rows. */
 export const insertOrder = (tx: Prisma.TransactionClient, input: InsertOrderInput) =>
   tx.order.create({
     data: {
@@ -315,12 +328,20 @@ export const insertOrder = (tx: Prisma.TransactionClient, input: InsertOrderInpu
       userId: input.userId,
       guestEmail: input.guestEmail,
       guestPhone: input.guestPhone,
+      ...(input.source ? { source: input.source } : {}),
+      channel: input.channel ?? null,
+      createdByStaffId: input.createdByStaffId ?? null,
       status: input.status,
       paymentMethod: input.paymentMethod,
-      paymentStatus: "PENDING",
+      paymentStatus: input.paymentStatus ?? "PENDING",
       subtotal: input.subtotal,
       shippingCost: input.shippingCost,
+      listShippingCost: input.listShippingCost ?? null,
       discountAmount: input.discountAmount,
+      discountReason: input.discountReason ?? null,
+      autoDiscountAmount: input.autoDiscountAmount ?? 0,
+      autoDiscountName: input.autoDiscountName ?? null,
+      spendDealName: input.spendDealName ?? null,
       taxAmount: input.tax,
       total: input.total,
       giftWrapTotal: input.giftWrapTotal,
@@ -340,6 +361,14 @@ export const insertOrder = (tx: Prisma.TransactionClient, input: InsertOrderInpu
           quantity: item.quantity,
           unitPrice: item.unitPrice,
           totalPrice: item.totalPrice,
+          listUnitPrice: item.listUnitPrice ?? null,
+          regularUnitPrice: item.regularUnitPrice ?? null,
+          dealType: item.dealType ?? null,
+          dealName: item.dealName ?? null,
+          kitId: item.kitId ?? null,
+          kitName: item.kitName ?? null,
+          kitGroupId: item.kitGroupId ?? null,
+          kitQuantity: item.kitQuantity ?? null,
           giftWrap: item.giftWrap,
           giftWrapFee: item.giftWrapFee,
           giftMessage: item.giftMessage,
@@ -598,77 +627,3 @@ export const prepareManualOrderItems = async (
     spend: basket.spend.applied,
   };
 };
-
-/** Extended insert for manual orders (spec 054 §4.2): source, channel, staff, listShippingCost, discountReason. */
-export type ManualInsertOrderInput = InsertOrderInput & {
-  source: OrderSource;
-  channel?: OrderChannel | null;
-  createdByStaffId?: string | null;
-  listShippingCost?: number | null;
-  discountReason?: string | null;
-  /** Spec 057: what item deals took off (inside the subtotal) and the spend-and-save deal whose saving is in `discountAmount` */
-  autoDiscountAmount?: number;
-  autoDiscountName?: string | null;
-  spendDealName?: string | null;
-  /** COD and bank transfer *not yet received* start PENDING; a received manual transfer is PAID (spec 054 §4.4). */
-  paymentStatus?: PaymentStatus;
-  orderItems: PreparedOrderItem[];
-};
-
-/** Insert manual order with all extra fields. */
-export const insertManualOrder = (tx: Prisma.TransactionClient, input: ManualInsertOrderInput) =>
-  tx.order.create({
-    data: {
-      displayNumber: input.displayNumber,
-      userId: input.userId,
-      guestEmail: input.guestEmail,
-      guestPhone: input.guestPhone,
-      source: input.source,
-      channel: input.channel ?? null,
-      createdByStaffId: input.createdByStaffId ?? null,
-      status: input.status,
-      paymentMethod: input.paymentMethod,
-      paymentStatus: input.paymentStatus ?? "PENDING",
-      subtotal: input.subtotal,
-      shippingCost: input.shippingCost,
-      listShippingCost: input.listShippingCost ?? null,
-      discountAmount: input.discountAmount,
-      discountReason: input.discountReason ?? null,
-      autoDiscountAmount: input.autoDiscountAmount ?? 0,
-      autoDiscountName: input.autoDiscountName ?? null,
-      spendDealName: input.spendDealName ?? null,
-      taxAmount: input.tax,
-      total: input.total,
-      giftWrapTotal: input.giftWrapTotal,
-      promoCodeId: input.promoCodeId ?? null,
-      shippingMethodId: input.shippingMethodId ?? null,
-      shippingAddress: input.shippingAddress,
-      billingAddress: input.billingAddress,
-      notes: input.notes ?? null,
-      items: {
-        create: input.orderItems.map((item) => ({
-          productId: item.productId,
-          variantId: item.variantId,
-          productName: item.productName,
-          sku: item.sku,
-          variantName: item.variantName,
-          variantAttributes: item.variantAttributes as Prisma.InputJsonValue,
-          quantity: item.quantity,
-          unitPrice: item.unitPrice,
-          totalPrice: item.totalPrice,
-          listUnitPrice: item.listUnitPrice ?? null,
-          regularUnitPrice: item.regularUnitPrice ?? null,
-          dealType: item.dealType ?? null,
-          dealName: item.dealName ?? null,
-          kitId: item.kitId ?? null,
-          kitName: item.kitName ?? null,
-          kitGroupId: item.kitGroupId ?? null,
-          kitQuantity: item.kitQuantity ?? null,
-          giftWrap: item.giftWrap,
-          giftWrapFee: item.giftWrapFee,
-          giftMessage: item.giftMessage,
-        })),
-      },
-    },
-    include: ORDER_CREATE_INCLUDE,
-  });
