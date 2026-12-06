@@ -50,3 +50,15 @@ code, and exactly the 8 draft phone cases failed.
 | B4-6 | Unknown fields in an address or line | dropped | ✅ |
 | B4-7 | Manual order phone | same rule | ✅ |
 | B4-8 | Gate G1–G5 | green | ✅ 128 suites, 2,304 tests; 152 answers identical |
+
+## 5. B5 — shipping-method update schema
+
+File: `tests/unit/shipping-method.validator.test.ts` (22 cases), all passing on the old code **before** the change.
+
+| # | Case | Expected | Result 2026-12-06 |
+|---|---|---|---|
+| B5-1 | Full method, create and update | every field kept, unknown fields dropped | ✅ |
+| B5-2 | A bad value in every field | the same nine messages in the same order | ✅ |
+| B5-3 | `null` | allowed for the free-shipping fields in both; for description and display order only in an update | ✅ |
+| B5-4 | `{}` | accepted by update (adds nothing); create names its four required fields | ✅ |
+| B5-5 | Gate G1–G5 | green | ✅ 129 suites, 2,326 tests; 152 answers identical |
