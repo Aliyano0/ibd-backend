@@ -49,15 +49,18 @@ describe("query limit setting (DATABASE_QUERY_TIMEOUT_MS)", () => {
 describe("GET /health/db bound", () => {
   it("answers 503 within its bound while the database does not answer", async () => {
     queryRaw = () => new Promise(() => {}); // a stalled database: never settles
-    const started = Date.now();
+    // `performance.now()`, not `Date.now()`: the clock of a busy or virtual machine can step during a full run
+    const started = performance.now();
     const response = await request(app).get("/health/db").expect(503);
-    const took = Date.now() - started;
+    const took = performance.now() - started;
 
     expect(response.body.success).toBe(false);
     expect(response.body.error.code).toBe("DATABASE_ERROR");
     expect(took).toBeGreaterThanOrEqual(DB_HEALTH_TIMEOUT_MS - 50);
-    expect(took).toBeLessThan(DB_HEALTH_TIMEOUT_MS + 1500);
-  }, 10_000);
+    // The point is "answers long before the 20 s query limit". The margin is wide because a full run keeps every
+    // core busy, and a timer can fire seconds late (spec 061 D9: 5.7 s seen against a 4.5 s limit, twice).
+    expect(took).toBeLessThan(DB_HEALTH_TIMEOUT_MS + 5000);
+  }, 15_000);
 
   it("answers 200 when the database does", async () => {
     queryRaw = () => Promise.resolve([{ health_check: 1 }]);
