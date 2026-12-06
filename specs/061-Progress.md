@@ -21,4 +21,4 @@ Spec: [061-shared-code-refactor.md](./061-shared-code-refactor.md) · Storefront
 | D7 | `inStock` flag against the stock count | ⏳ open follow-up | 2026-12-07 | Built, tested and withdrawn by the owner after a second opinion; nothing on any branch. Findings and the recommended redo (database triggers, switch split from the derived value) in spec §11 |
 
 State 2026-12-06: **all backend steps (B1–B7) done**, committed on `refactor/shared-code`, not pushed, not released.
-Spec §9 items D1–D6, D8, D9 done the same day (own commits). Left: the storefront steps (spec 058). D7 is an open follow-up (spec §11).
+Spec §9 items D1–D6, D8, D9 done the same day (own commits). The storefront steps (frontend spec 058) were all done on 2026-12-07. D7 is an open follow-up (spec §11).
