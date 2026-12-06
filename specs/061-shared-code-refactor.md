@@ -1,6 +1,6 @@
 # 061 — Shared code instead of repeated code (backend)
 
-**Status:** plan for discussion (2026-12-03). Nothing built. Storefront half: `ibd-frontend/specs/058-shared-code-refactor.md`.
+**Status:** in progress since 2026-12-06 (planned 2026-12-03); decisions in §6, state in [061-Progress.md](./061-Progress.md). Storefront half: `ibd-frontend/specs/058-shared-code-refactor.md`.
 The email templates, the largest repetition, have their own plan: [062-email-sending-rework.md](./062-email-sending-rework.md).
 
 ## 1. Why
@@ -51,10 +51,18 @@ templates (spec 062) can run in parallel: they touch different files.
 - B3: a password login and a refresh on the local stack; the Google flow by its unit tests (a real Google sign-in
   needs production, spec 060 §6).
 
-## 6. Questions for the owner
+## 6. Owner decisions (2026-12-06)
 
-1. Start after the droplet move (recommended), so a deploy problem and a refactor problem never mix?
-2. B2 removes about 300 lines of unused product code. Agree to delete rather than keep "just in case"? (Git keeps it.)
-3. B4: should draft orders (sent by staff as a payment link) also require a Pakistani phone number, like web orders,
-   or should web orders accept any phone text, like drafts? Recommended: the Pakistani rule for both, because a draft
-   becomes a real order the courier must call.
+1. **Start now**, before the droplet move. The work stays on `refactor/shared-code`; nothing is released until the owner says so.
+2. **B2: delete** the unused product code if it is not needed. Proof of "not needed" is recorded with the step.
+3. **B4: the Pakistani phone rule for orders and drafts.** Correction to §3: drafts are not sent by staff. They are the
+   customer's checkout, saved automatically from the payment step, where the storefront form already enforces this rule
+   (`lib/validators/checkout.ts`). The one change in API behaviour in this spec: a draft request with another phone text,
+   sent without the storefront form, is now rejected.
+
+## 7. The contract check (2026-12-06)
+
+The 39 recorded answers of spec 059 were not committed. Before B1a, 152 answers were recorded from the built API on the
+local database (product lists with every filter and sort, all 43 product pages, categories, brands, campaigns, sales,
+kits, shipping, and admin orders, sales, users and campaigns), with request references and timestamps removed. Two
+baseline runs were identical. Every step is compared with them.

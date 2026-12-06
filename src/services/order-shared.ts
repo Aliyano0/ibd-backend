@@ -24,7 +24,10 @@ import type { OrderSource, OrderChannel } from "@prisma/client";
 export const ORDER_OPTION_ADVICE =
   "Remove it from your cart, then add it again with the size or colour.";
 
-/** Addresses are stored as a JSON *string* by `createOrder`, but fixtures and scripts can hold an object. */
+/**
+ * Addresses are stored as a JSON *string* by `createOrder`, but a row written some other way (fixtures, scripts)
+ * can hold a JSON object. Accept both, so one such row cannot make an entire order list answer 500.
+ */
 export const parseAddress = (value: unknown): unknown =>
   typeof value === "string" ? JSON.parse(value) : value;
 

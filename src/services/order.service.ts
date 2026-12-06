@@ -20,6 +20,12 @@ import {
   sendOrderShippedEmail,
 } from "./email.service.js";
 import { variantRequiredError } from "./variant-selection.js";
+import {
+  ORDER_CREATE_INCLUDE,
+  ORDER_OPTION_ADVICE,
+  parseAddress,
+  shapeCreatedOrder,
+} from "@services/order-shared.js";
 import { buildOrderReceiptData } from "./order-email.service.js";
 import logger from "@utils/logger.js";
 import { generateUniqueDisplayNumber, normalizeDisplayNumber } from "@utils/order-number.js";
@@ -74,19 +80,6 @@ const ORDER_PAYMENT_SELECT: Prisma.PaymentSelect = {
   paidAt: true,
 };
 
-/**
- * Create order from user's cart (authenticated) or request body (guest)
- */
-
-const ORDER_OPTION_ADVICE = "Remove it from your cart, then add it again with the size or colour.";
-
-/**
- * Addresses are stored as a JSON *string* by `createOrder`, but a row written some other way (fixtures, scripts)
- * can hold a JSON object. Accept both, so one such row cannot make an entire order list answer 500.
- */
-const parseAddress = (value: unknown): unknown =>
-  typeof value === "string" ? JSON.parse(value) : value;
-
 /** Spec 055 §5: load only the current (newest) shipment for an order answer. */
 const CURRENT_SHIPMENT_INCLUDE = {
   shipments: { orderBy: { createdAt: "desc" }, take: 1 },
@@ -108,45 +101,6 @@ const withPublicShipment = <T extends Record<string, unknown>>(order: T): WithSh
   shaped.shipment = toPublicShipment(shipments?.[0] ?? null);
   return shaped as WithShipment<T>;
 };
-
-/** Spec 053 §5: the same shape on an original response and an idempotent replay. */
-const ORDER_CREATE_USER_SELECT = {
-  id: true,
-  email: true,
-  fullName: true,
-  phoneNumber: true,
-} satisfies Prisma.UserSelect;
-
-const ORDER_CREATE_INCLUDE = {
-  // Only the four fields the storefront's `Order.user` type uses. `user: true`
-  // also returned the password hash, tokenVersion, lock state and googleId in
-  // the order response — including on an idempotent replay (review 2026-11-30).
-  user: { select: ORDER_CREATE_USER_SELECT },
-  // Spec 054 §4.6: staff answers name the person who entered a manual order (null for web orders).
-  createdByStaff: { select: { id: true, fullName: true } },
-  promoCode: true,
-  shippingMethod: true,
-  items: {
-    include: {
-      product: {
-        select: {
-          id: true,
-          name: true,
-          slug: true,
-          images: { take: 1, orderBy: { displayOrder: "asc" } },
-        },
-      },
-    },
-  },
-} satisfies Prisma.OrderInclude;
-
-const shapeCreatedOrder = (
-  order: Prisma.OrderGetPayload<{ include: typeof ORDER_CREATE_INCLUDE }>,
-) => ({
-  ...order,
-  shippingAddress: parseAddress(order.shippingAddress),
-  billingAddress: parseAddress(order.billingAddress),
-});
 
 /** Reload an order in exactly the shape `createOrder` returned, for a replay. */
 export const loadCreatedOrder = async (orderId: string) => {
@@ -187,6 +141,9 @@ const toCustomerOrder = <T extends Record<string, unknown>>(order: T): T => {
   return copy as T;
 };
 
+/**
+ * Create order from user's cart (authenticated) or request body (guest)
+ */
 export const createOrder = async (
   data: CreateOrderData,
   userId?: string,
