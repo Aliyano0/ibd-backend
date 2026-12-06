@@ -25,6 +25,7 @@ import {
   ORDER_CREATE_INCLUDE,
   ORDER_OPTION_ADVICE,
   parseAddress,
+  resolveShippingCost,
   shapeCreatedOrder,
 } from "@services/order-shared.js";
 import { buildOrderReceiptData } from "./order-email.service.js";
@@ -462,55 +463,11 @@ export const createOrder = async (
     });
   }
 
-  // Validate and get shipping cost from shipping method
-  let shippingCost = 0;
-  let shippingMethodId: string | null = null;
-
-  if (data.shippingMethodId) {
-    const shippingMethod = await prisma.shippingMethod.findUnique({
-      where: { id: data.shippingMethodId },
-    });
-
-    if (!shippingMethod) {
-      throw new BadRequestError("Invalid shipping method");
-    }
-
-    if (!shippingMethod.isActive) {
-      throw new BadRequestError("Selected shipping method is no longer available");
-    }
-
-    // Conditional pricing — must mirror the frontend (useShippingMethods hook):
-    //  - subtotal >= freeShippingThreshold → free (0)
-    //  - subtotal <  freeShippingThreshold → conditionalCost (fall back to baseCost)
-    //  - no threshold set                  → baseCost
-    // `subtotal` here is the cart item total (before discount), same basis the
-    // frontend uses when it computes the cost it expects.
-    const threshold =
-      shippingMethod.freeShippingThreshold != null
-        ? Number(shippingMethod.freeShippingThreshold)
-        : null;
-    const conditionalCost =
-      shippingMethod.conditionalCost != null ? Number(shippingMethod.conditionalCost) : null;
-    const baseCost = Number(shippingMethod.baseCost);
-
-    if (threshold !== null) {
-      shippingCost = subtotal >= threshold ? 0 : (conditionalCost ?? baseCost);
-    } else {
-      shippingCost = baseCost;
-    }
-
-    shippingMethodId = shippingMethod.id;
-
-    logger.info("Shipping method applied to order", {
-      shippingMethodId,
-      shippingCost,
-      shippingMethodName: shippingMethod.name,
-      subtotal,
-      threshold,
-      conditionalCost,
-      baseCost,
-    });
-  }
+  // Validate and get shipping cost from shipping method (the same function prices quotes and manual orders)
+  const { shippingMethodId, shippingCost } = await resolveShippingCost(
+    data.shippingMethodId,
+    subtotal,
+  );
 
   // Bank transfer: verify receipt token and confirm the Cloudinary asset exists
   // (Spec 023 — receipt is mandatory before order placement)
