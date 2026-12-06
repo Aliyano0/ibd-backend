@@ -5,12 +5,12 @@ import { getStringParam } from "@utils/request.js";
 import { getDashboardOverview as getOverview } from "@services/dashboard-overview.service.js";
 import type {
   DashboardStatsQuery,
-  ReportsQuery,
   UserListQuery,
   UpdateUserRoleData,
   UpdateUserStatusData,
   LowStockQuery,
 } from "@validators/admin.validator.js";
+import { reportsQuerySchema } from "@validators/admin.validator.js";
 
 /**
  * Dashboard overview — needs-attention counts, today, trend, recent orders (admin + moderator, spec 048)
@@ -120,7 +120,8 @@ export const generateReports = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const query = req.query as unknown as ReportsQuery;
+    // Parsed here too: `validate()` leaves the query as text, and the reports need real dates
+    const query = reportsQuerySchema.parse(req.query);
 
     let report;
     switch (query.type) {
