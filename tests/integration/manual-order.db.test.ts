@@ -76,7 +76,10 @@ describeDb("Manual COD order (spec 054 phase 2)", () => {
   afterAll(async () => {
     try {
       await prisma.idempotencyKey.deleteMany({ where: { scope: { contains: runId } } });
-      await prisma.idempotencyKey.deleteMany({ where: { scope: { startsWith: "staff:" } } });
+      // Only this file's staff: other suites run at the same time and hold `staff:` claims of their own.
+      await prisma.idempotencyKey.deleteMany({
+        where: { scope: { in: [`staff:${adminId}`, `staff:${moderatorId}`] } },
+      });
       await prisma.order.deleteMany({ where: { guestPhone: "+923001234567" } });
       await prisma.product.deleteMany({ where: { slug: { startsWith: runId } } });
       await prisma.shippingMethod.deleteMany({ where: { code: { startsWith: runId } } });
