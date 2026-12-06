@@ -16,6 +16,7 @@ import {
 } from "./email.service.js";
 import { getSignedReceiptUrl } from "./receipt-url.service.js";
 import { startOfKarachiDay } from "@utils/karachi-time.js";
+import { generatePaginationMeta } from "@utils/pagination.js";
 import { emailGiftWrap } from "@services/gift-wrap.service.js";
 
 // ============================================
@@ -138,12 +139,7 @@ export const getPendingVerifications = async (query: PendingVerificationQueryDat
         price: Number(item.unitPrice),
       })),
     })),
-    pagination: {
-      page,
-      limit,
-      total,
-      totalPages: Math.ceil(total / limit),
-    },
+    pagination: generatePaginationMeta(page, limit, total),
   };
 };
 
@@ -368,12 +364,7 @@ export const getVerificationHistory = async (query: VerificationHistoryQueryData
       verifiedBy: payment.verifiedBy,
       verifiedAt: payment.verifiedAt,
     })),
-    pagination: {
-      page,
-      limit,
-      total,
-      totalPages: Math.ceil(total / limit),
-    },
+    pagination: generatePaginationMeta(page, limit, total),
   };
 };
 
