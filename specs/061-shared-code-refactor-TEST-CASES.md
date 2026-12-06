@@ -133,3 +133,25 @@ the old code first: 9 failed.
 | R-6 | `1999-02-30`, `1999-13-01`, `yesterday`, empty | 422 "Invalid date" on `startDate` | ✅ |
 | R-7 | Built API on `ibd_local`: both reports with `startDate=2025-01-01`; one day `2026-12-03`; `2025-02-30`; inventory | 200, 200 (27 orders), 200, 422, 200 | ✅ |
 | R-8 | Gate G1–G5, against answers recorded the same hour from a separate build of `main` | green | ✅ 131 suites, 2,341 tests; 172 answers identical |
+
+## 11. B1b — web checkout on the shared order functions
+
+Pins: `tests/integration/web-order-pins.db.test.ts` (30 cases, 29 snapshots), written and passing **before** the first
+move; the snapshot file is unchanged afterwards. `gift-wrap.db` now takes the shared settings lock, because both suites
+set the shop-wide gift wrap switch.
+
+| # | Case | Expected | Result 2026-12-06 |
+|---|---|---|---|
+| B1b-1 | Guest mixed order: option, wrapped line, brand sale, promo code, conditional delivery, note, saved draft | every column of order and lines, the answer and stock as recorded; draft removed, code counted once | ✅ |
+| B1b-2 | The same from a signed-in cart, plus a stored wrap that is not allowed | as recorded; that wrap dropped; cart emptied | ✅ |
+| B1b-3 | Guest asking for an account; separate billing address | as recorded | ✅ |
+| B1b-4 | Four kinds of delivery price; unknown and closed method; wrong expected total | 200, 150, 200, 0; refusals as recorded | ✅ |
+| B1b-5 | 10 guest and 9 cart refusals, including two lines that together exceed stock | same status and message, nothing written, no stock moved, cart kept | ✅ |
+| B1b-6 | Gate G1–G5 after each of the four commits | green | ✅ 132 suites, 2,371 tests; 172 answers identical to `main` |
+| B1b-7 | Browser, 375 px, after each commit: guest and signed-in cash-on-delivery order (on a copy of `ibd_local`) | both placed (Rs. 3,600 and Rs. 1,200), stock down by one each, no page errors, no sideways scroll | ✅ |
+| B1b-8 | Ten guests buy the last three units at once (built API) | 3 × 201, 7 × 400 "placed simultaneously", stock 0, 3 orders | ✅ |
+| B1b-9 | Admin creates a WhatsApp manual order in the browser, final build | created, `source` MANUAL | ✅ |
+
+One gate run failed `manual-order-payment.db` "no email … the shop notice is still sent": a notice logged on 1 December
+by an earlier run carried the same random order number. The test now counts only this run's notices (own commit).
+Not checked: bank transfer and XPay in the browser (their order tests cover the service), and production.

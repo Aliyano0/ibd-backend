@@ -1,6 +1,6 @@
 # 061 — Shared code instead of repeated code (backend)
 
-**Status:** in progress since 2026-12-06 (planned 2026-12-03); decisions in §6, state in [061-Progress.md](./061-Progress.md). Storefront half: `ibd-frontend/specs/058-shared-code-refactor.md`.
+**Status:** backend steps B1–B7 built 2026-12-06 (planned 2026-12-03), not released; decisions in §6, B1b findings in §10, items to discuss in §9, state in [061-Progress.md](./061-Progress.md). Storefront half: `ibd-frontend/specs/058-shared-code-refactor.md`.
 The email templates, the largest repetition, have their own plan: [062-email-sending-rework.md](./062-email-sending-rework.md).
 
 ## 1. Why
@@ -110,3 +110,17 @@ missing. This is not part of the refactor and can be released or cherry-picked o
 | D7 | The `inStock` flag and the stock count can disagree. On the local product `hot-glue-gun` (flag off, 92 in stock) the page shows an "Out of Stock" badge next to "In Stock", the buttons look only at the count, and a manual order accepted it | Browser, 375 px. The order and cart services do not read the flag; a restored saved checkout does (`draft-order.service.ts`). A web order of such a product was not tried. Local data; production not looked at | Decide which one rules, then make page, buttons and ordering agree (storefront spec 058 §7) |
 | D8 | Admin payment lists send `pagination` as `page, limit, total`, other lists as `total, page, limit`, so B6 left them on their own code | `payment.service.ts` | Use the shared helper; only the key order changes |
 | D9 | `db-stall-timeouts` "answers 503 within its bound" failed once in a full run (5,743 ms against 4,500) | Passed alone and in the next runs | Raise the margin if it happens again |
+
+## 10. B1b: what the shared order functions really were (2026-12-06)
+
+§3 planned to "replace each inline step with the shared function". Two of those functions had **no caller** and had
+fallen behind the web checkout, so replacing would have lost data:
+
+| Function | State found | What was done |
+|---|---|---|
+| `resolveShippingCost`, `calculateOrderTotals`, `createOrderDisplayNumber`, `linkIdempotencyClaim`, `decrementOrderStock` | used by manual orders (and the quote), same as the web code | the web checkout calls them |
+| `insertOrder` | no caller; stored no deals, spend-and-save name or kit fields | replaced by what `insertManualOrder` did, under the name `insertOrder`; staff fields are optional and a web order leaves `source` to its default |
+| `prepareCatalogueItems` | no caller; priced at catalogue price, no brand or category for deals | rewritten as the guest checkout's line check, returning lines still to be priced |
+| (no shared piece) | guest, cart and manual loops each built the same line by hand | `checkedLine` builds it; each keeps its own checks and messages, which differ on purpose (staff may sell hidden products; a cart drops a wrap choice that is no longer allowed, a guest request for it is refused) |
+
+`web-order-pins.db.test.ts` (30 cases, 29 snapshots) was recorded on the code before any of these moves.

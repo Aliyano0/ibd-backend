@@ -2304,6 +2304,8 @@ address and stores it as `+92…`, as orders do. Another value answers `422` `In
 - Checkout fields: `validators/shared/order-fields.ts`. Session start: `startSession` in `auth.service.ts`.
 - Product list and product page: `services/product-listing.service.ts` (was `product.service.optimized.ts`).
 - List answers: `generatePaginationMeta` (`utils/pagination.ts`). Sale targets: the `SaleTargets` type.
+- Web and manual orders: `services/order-shared.ts` holds delivery cost, totals, line building (`checkedLine`),
+  `insertOrder`, stock and the idempotency link. A change there changes both kinds of order.
 
 `GET /admin/reports` (`type=sales|customers`) takes `startDate` and `endDate`: a plain `YYYY-MM-DD` is a whole Karachi
 day, a date with a time is taken as written, an impossible date answers `422`. Details: `specs/061-shared-code-refactor-API.md`.
