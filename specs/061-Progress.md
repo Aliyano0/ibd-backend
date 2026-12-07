@@ -22,3 +22,20 @@ Spec: [061-shared-code-refactor.md](./061-shared-code-refactor.md) · Storefront
 
 State 2026-12-06: **all backend steps (B1–B7) done**, committed on `refactor/shared-code`, not pushed, not released.
 Spec §9 items D1–D6, D8, D9 done the same day (own commits). The storefront steps (frontend spec 058) were all done on 2026-12-07. D7 is an open follow-up (spec §11).
+
+## Release note: report periods now start at 00:00 Karachi time (spec §9 D4, D5)
+
+**Released 2026-12-08** (backend `3eb6781`, deploy run 47903265358). For the shop owner and staff who read the admin dashboard and reports.
+
+**What changed.** The "Today", "This month" and "This year" figures in the admin dashboard and the sales and customer reports used to start at midnight on the *server's* clock. The production server runs on UTC, so a "day" began at 05:00 Karachi time. They now start at **00:00 Karachi time**, the same day boundary the dashboard already used elsewhere. "Last 7 days" is unchanged (still the last 7 × 24 hours).
+
+**What you will notice.**
+- An order placed between **00:00 and 05:00 Karachi time** now counts in its own day. Before, it was counted in the previous day.
+- Because of that, the daily figures for a given day can be a little higher than the same day looked before the release, and the previous day's a little lower. Month and year totals shift only for orders in the five hours after midnight on the first day of the month or year.
+- Nothing is lost or double counted: the orders are the same, only the day they belong to moved. Figures read **before** the release will not match the same day read after it by exactly those night-time orders.
+- The "Today" filter on the pending bank-transfer list follows the same rule.
+- When you pick dates yourself (`startDate` / `endDate`), a plain date now means the whole Karachi day, from 00:00 to 23:59:59. Before, the end date stopped at its start, so the last day of a range was left out of the sales and customer reports and the admin order list.
+
+**What did not change.** Order totals, stock, payments, the storefront and customers' own order lists. No data was rewritten: this only changes which orders a report counts.
+
+**Checked.** Unit tests of the day, month and year starts under three server time zones (UTC, Karachi, New York), database tests with orders just inside and outside each Karachi day, and the full suite under `TZ=UTC`, the production zone (see TEST-CASES D4-1, D5-1, R-1).
