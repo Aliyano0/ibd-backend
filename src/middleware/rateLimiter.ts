@@ -316,6 +316,22 @@ export const loginIpLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+/**
+ * Spec 065: the exchange of a Google sign-in code. Only refused attempts count, so a real sign-in is never held up,
+ * while someone trying codes is stopped. (A code is 256 bits; this is a second wall, not the first.)
+ */
+export const oauthExchangeLimiter = rateLimit({
+  windowMs: FIFTEEN_MINUTES,
+  max: 30,
+  skipSuccessfulRequests: true,
+  message: rateLimitBody(
+    "Too many failed sign-in attempts from this network. Please try again in 15 minutes.",
+    FIFTEEN_MINUTES,
+  ),
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 export const verifyEmailLimiter = rateLimit({
   windowMs: FIFTEEN_MINUTES,
   max: 10,

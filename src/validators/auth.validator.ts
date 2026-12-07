@@ -86,7 +86,13 @@ export type LoginInput = z.infer<typeof loginSchema>;
 export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
 export type RequestPasswordResetInput = z.infer<typeof requestPasswordResetSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
+/** Spec 065: the one-time code of a Google sign-in (32 random bytes, base64url: 43 characters). */
+export const oauthExchangeSchema = z.object({
+  code: z.string().min(20, "Code is required").max(100, "Code is too long"),
+});
+
 export type RefreshTokenInput = z.infer<typeof refreshTokenSchema>;
+export type OauthExchangeInput = z.infer<typeof oauthExchangeSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 
 /** Account deletion. A Google account has no password and sends no body at all. */

@@ -40,6 +40,7 @@ model User {
   /// Spec 055 §3: staff who recorded a shipment. Separate from `orders` (the customer relation).
   shipmentsCreated    Shipment[]           @relation("ShipmentCreatedByStaff")
   sessions            Session[]
+  oauthHandoffs       OauthHandoff[]
   verificationTokens  VerificationToken[]
   wishlistItems       WishlistItem[]
 
@@ -64,6 +65,22 @@ model Session {
   @@index([refreshToken])
   @@index([refreshTokenHash])
   @@map("sessions")
+}
+
+/// Spec 065: a Google sign-in's one-time code. After Google the browser is sent to the storefront with a code; the
+/// storefront's server exchanges it (once, within 60 s) for the session tokens. Only the SHA-256 of the code is stored.
+model OauthHandoff {
+  id        String    @id @default(cuid())
+  codeHash  String    @unique
+  userId    String
+  returnTo  String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("oauth_handoffs")
 }
 
 model VerificationToken {

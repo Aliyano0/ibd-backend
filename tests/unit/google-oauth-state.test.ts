@@ -14,10 +14,10 @@ const actual = jest.requireActual<typeof import("../../src/services/google-auth.
 );
 const handleGoogleCallback = jest.fn(async (_code: string, returnTo: string) => ({
   user: { id: "u1", email: "g@example.test" },
-  accessToken: "access",
-  refreshToken: "refresh",
   returnTo,
 }));
+const createOAuthHandoff = jest.fn(async (_userId: string, _returnTo: string) => "one-time-code");
+jest.unstable_mockModule("@services/oauth-handoff.service.js", () => ({ createOAuthHandoff }));
 jest.unstable_mockModule("@services/google-auth.service.js", () => ({
   ...actual,
   getAuthorizationUrl: (state: string) =>
@@ -120,9 +120,13 @@ describe("Google sign-in routes", () => {
       .set("Cookie", cookiePair)
       .expect(302);
     expect(handleGoogleCallback).toHaveBeenCalledWith("c", "/user/orders");
+    // Spec 065: a one-time code in the address, no token cookies on this host
+    expect(createOAuthHandoff).toHaveBeenCalledWith("u1", "/user/orders");
     expect(res.headers.location).toBe(
-      `${FRONTEND}/auth/google/callback?returnTo=${encodeURIComponent("/user/orders")}`,
+      `${FRONTEND}/auth/google/callback?code=one-time-code&returnTo=${encodeURIComponent("/user/orders")}`,
     );
+    const setCookies = ([] as string[]).concat(res.headers["set-cookie"] ?? []);
+    expect(setCookies.filter((c) => c.startsWith("oauth_temp_"))).toEqual([]);
     const cleared = ([] as string[])
       .concat(res.headers["set-cookie"] ?? [])
       .find((c) => c.startsWith(`${OAUTH_STATE_COOKIE}=;`));

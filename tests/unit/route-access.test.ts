@@ -57,6 +57,7 @@ const ACCESS = new Map<string, Level>([
     // sign-in and account recovery
     "GET /auth/google/login",
     "GET /auth/google/callback",
+    "POST /auth/oauth/exchange", // spec 065: the one-time code of a Google sign-in, signed storefront call
     "POST /auth/register",
     "POST /auth/verify-email",
     "POST /auth/resend-verification",

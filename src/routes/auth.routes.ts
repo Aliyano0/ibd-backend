@@ -13,6 +13,7 @@ import {
   changePasswordLimiter,
   loginEmailLimiter,
   loginIpLimiter,
+  oauthExchangeLimiter,
   refreshLimiter,
   resetPasswordLimiter,
   verifyEmailLimiter,
@@ -27,6 +28,7 @@ import {
   refreshTokenSchema,
   changePasswordSchema,
   deleteAccountSchema,
+  oauthExchangeSchema,
 } from "@validators/auth.validator.js";
 
 const router = Router();
@@ -38,6 +40,13 @@ const router = Router();
 // Google OAuth routes
 router.get("/google/login", googleAuthController.initiateGoogleLogin);
 router.get("/google/callback", googleAuthController.handleGoogleCallback);
+// Spec 065: the storefront's server trades the callback's one-time code for the session. Signed (not under /google/).
+router.post(
+  "/oauth/exchange",
+  validateBody(oauthExchangeSchema),
+  oauthExchangeLimiter,
+  googleAuthController.exchangeOAuthCode,
+);
 
 // Register new user - PROTECTED WITH PATTERN TRACKING AND STRICT RATE LIMITING
 router.post(

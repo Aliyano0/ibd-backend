@@ -5,6 +5,9 @@
 
 import type { Request, Response, NextFunction } from "express";
 import * as googleAuthService from "@services/google-auth.service.js";
+import * as oauthHandoffService from "@services/oauth-handoff.service.js";
+import { sendSuccess } from "@utils/response.js";
+import type { OauthExchangeInput } from "@validators/auth.validator.js";
 import { BadRequestError } from "@utils/errors.js";
 import { APP_CONFIG } from "@utils/constants.js";
 
@@ -76,31 +79,41 @@ export const handleGoogleCallback = async (
       return;
     }
 
-    // Exchange code for tokens and get user data
+    // Exchange code for the Google profile and find or create the user (no session yet)
     const result = await googleAuthService.handleGoogleCallback(code, returnTo);
 
-    // Set temporary OAuth cookies (5 min expiry) for frontend to consume
-    // These are NOT the final session cookies - NextAuth will manage those
-    const isProduction = process.env.NODE_ENV === "production";
-    const tempCookieOptions = {
-      httpOnly: false, // Must be readable by client JS
-      secure: isProduction,
-      sameSite: isProduction ? ("none" as const) : ("lax" as const),
-      maxAge: 5 * 60 * 1000, // 5 minutes - short lived temp tokens
-      path: "/",
-    };
-
-    // Store tokens in temporary OAuth-prefixed cookies
-    res.cookie("oauth_temp_accessToken", result.accessToken, tempCookieOptions);
-    res.cookie("oauth_temp_refreshToken", result.refreshToken, tempCookieOptions);
-
-    // Store user data as JSON string
-    res.cookie("oauth_temp_user", JSON.stringify(result.user), tempCookieOptions);
-
-    // Redirect to frontend callback page
+    // Spec 065: the storefront lives on another host, so it cannot read cookies set here. Send the browser to it with a
+    // one-time code; its server trades the code for the session (`POST /auth/oauth/exchange`).
+    const handoffCode = await oauthHandoffService.createOAuthHandoff(
+      result.user.id,
+      result.returnTo,
+    );
     const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
-    const callbackUrl = `${frontendUrl}/auth/google/callback?returnTo=${encodeURIComponent(result.returnTo)}`;
+    const callbackUrl =
+      `${frontendUrl}/auth/google/callback` +
+      `?code=${encodeURIComponent(handoffCode)}&returnTo=${encodeURIComponent(result.returnTo)}`;
     res.redirect(callbackUrl);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /api/v1/auth/oauth/exchange
+ * Spec 065: the storefront's server trades the one-time code of a Google sign-in for the session. Under /auth/oauth/,
+ * not /auth/google/: the second prefix is exempt from the request signature because browsers go there, and this call
+ * must come from the storefront's server only.
+ */
+export const exchangeOAuthCode = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const { code } = req.body as OauthExchangeInput;
+    const result = await oauthHandoffService.exchangeOAuthHandoff(code);
+    res.set("Cache-Control", "no-store");
+    sendSuccess(res, result, "Signed in with Google");
   } catch (error) {
     next(error);
   }

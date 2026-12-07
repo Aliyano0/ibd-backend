@@ -339,6 +339,20 @@ describe("unsigned paths and modes", () => {
     expect(res.status).toBe(200);
   });
 
+  // Spec 065: the exchange of a Google sign-in code is NOT under the unsigned /auth/google/ prefix
+  it("needs the storefront's signature for the Google code exchange", async () => {
+    const app = buildApp(config());
+    const path = "/api/v1/auth/oauth/exchange";
+    const unsigned = await request(app)
+      .post(path)
+      .send({ code: "x".repeat(43) });
+    expect(unsigned.status).toBe(403);
+    const signedCall = await request(app)
+      .post(path)
+      .set(signed({ method: "POST", path }));
+    expect(signedCall.status).toBe(200);
+  });
+
   it("does not treat a look-alike prefix as unsigned", async () => {
     const res = await request(buildApp(config())).get("/api/v1/healthz");
     expect(res.status).toBe(403);

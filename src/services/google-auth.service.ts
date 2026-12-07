@@ -3,7 +3,6 @@ import { OAuth2Client } from "google-auth-library";
 import { prisma } from "@config/database.js";
 import { InternalServerError, BadRequestError, ForbiddenError } from "@utils/errors.js";
 import type { User, Prisma } from "@prisma/client";
-import { startSession } from "@services/auth.service.js";
 import type { GoogleAuthOptions } from "../types/common.js";
 
 /**
@@ -100,15 +99,14 @@ export const getAuthorizationUrl = (state: string): string => {
  * Handle Google OAuth callback
  * @param code - Authorization code from Google
  * @param returnTo - Return path already checked against the state cookie (verifyOAuthState)
- * @returns User data and JWT tokens
+ * @returns The user, found or created. No session starts here: the controller stores a one-time code and the
+ *          storefront exchanges it for the session (spec 065, `oauth-handoff.service.ts`).
  */
 export const handleGoogleCallback = async (
   code: string,
   returnTo: string,
 ): Promise<{
   user: Omit<User, "password">;
-  accessToken: string;
-  refreshToken: string;
   returnTo: string;
 }> => {
   const oauth2Client = getOAuth2Client();
@@ -174,15 +172,11 @@ export const handleGoogleCallback = async (
     throw new ForbiddenError("Your account has been deactivated. Please contact support.");
   }
 
-  const { accessToken, refreshToken } = await startSession(user);
-
   // Remove password from response
   const { password: _, ...userWithoutPassword } = user;
 
   return {
     user: userWithoutPassword,
-    accessToken,
-    refreshToken,
     returnTo,
   };
 };
