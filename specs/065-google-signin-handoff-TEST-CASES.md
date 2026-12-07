@@ -29,7 +29,11 @@ Gates: full backend suite 2,408 tests pass (before the added route entry, which 
 
 Backend at `127.0.0.1:5102`, storefront at `localhost:3202` (different hosts, so cookies cannot cross, as on the Space and the storefront). Google's two calls answered by a preload; nothing left the machine (a block on `google.com` logged no request). Script: scratchpad `handoff-e2e.mjs`, 18 of 18 checks pass: redirect carries a 43-character code; no `oauth_temp_*` cookie on either host; the browser lands on the return path with the Google account signed in; one exchange only; one handoff row, used; stored value is a 64-character hash; replaying the used code in another browser shows the error page and signs nobody in; an expired code does the same.
 
+## 2b. Same run with request signing enforced
+
+Both servers with a throwaway random secret and `INTERNAL_API_SIGNATURE_MODE=enforce`: the 18 checks pass again, so the storefront's server action signs the exchange (through `backendFetch`) and the backend accepts it. Direct unsigned calls to the exchange and to `/products` are refused with 403 `INVALID_INTERNAL_SIGNATURE`.
+
 ## 3. Not run here
 
-- Real Google, the production Space, the migration on production. The request signature with a real secret (covered by the unit test only).
+- Real Google, the production Space, the migration on production. The production secret itself (a throwaway one was used).
 - Release order and the live checks are in `065-Progress.md`.
