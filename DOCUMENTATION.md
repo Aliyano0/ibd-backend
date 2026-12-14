@@ -2312,6 +2312,15 @@ address and stores it as `+92…`, as orders do. Another value answers `422` `In
 `GET /admin/reports` (`type=sales|customers`) takes `startDate` and `endDate`: a plain `YYYY-MM-DD` is a whole Karachi
 day, a date with a time is taken as written, an impossible date answers `422`. Details: `specs/061-shared-code-refactor-API.md`.
 
+## Reports, CSV and order filters (spec 064, 2026-12-14)
+
+- What counts as a sale lives in `services/order-filters.ts` (`REVENUE_STATUSES`: Confirmed, Processing, Shipped,
+  Delivered) and is used by the dashboard and the reports. So do the order filters `status`, `paymentMethod` and
+  `payment=collected|uncollected`; "uncollected" never includes closed orders.
+- `GET /admin/reports?format=csv` answers a file. The customer report and every CSV are admin only.
+- `GET /admin/dashboard/orders` gives count, sum and newest 8 orders for a filter (admin and moderator).
+- Details: `specs/064-report-exports-API.md`.
+
 ## Category pages support (spec 067)
 
 - Category and product slugs are fixed after creation: `PUT` with another slug answers `400`.

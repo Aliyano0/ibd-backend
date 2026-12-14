@@ -2,7 +2,12 @@ import type { Request, Response, NextFunction } from "express";
 import * as adminService from "@services/admin.service.js";
 import { sendSuccess } from "@utils/response.js";
 import { getStringParam } from "@utils/request.js";
-import { getDashboardOverview as getOverview } from "@services/dashboard-overview.service.js";
+import {
+  getDashboardOrders as getOrders,
+  getDashboardOverview as getOverview,
+} from "@services/dashboard-overview.service.js";
+import * as reportService from "@services/report.service.js";
+import { ForbiddenError } from "@utils/errors.js";
 import type {
   DashboardStatsQuery,
   UserListQuery,
@@ -11,6 +16,7 @@ import type {
   LowStockQuery,
 } from "@validators/admin.validator.js";
 import {
+  dashboardOrdersQuerySchema,
   dashboardStatsQuerySchema,
   reportsQuerySchema,
   userListQuerySchema,
@@ -27,6 +33,19 @@ export const getDashboardOverview = async (
   try {
     const days = (req.query as { days?: string }).days === "30" ? 30 : 7;
     sendSuccess(res, await getOverview(days));
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** The dashboard's latest orders for a status, payment method or payment filter (admin + moderator, spec 064) */
+export const getDashboardOrders = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    sendSuccess(res, await getOrders(dashboardOrdersQuerySchema.parse(req.query)));
   } catch (error) {
     next(error);
   }
@@ -129,29 +148,29 @@ export const generateReports = async (
     // Parsed here too: `validate()` leaves the query as text, and the reports need real dates
     const query = reportsQuerySchema.parse(req.query);
 
-    let report;
-    switch (query.type) {
-      case "sales":
-        report = await adminService.generateSalesReport(query);
-        break;
-      case "inventory":
-        report = await adminService.generateInventoryReport();
-        break;
-      case "customers":
-        report = await adminService.generateCustomerReport(query);
-        break;
-      default:
-        throw new Error("Invalid report type");
+    // Customers' e-mail and phone, and files that leave the building, are for admins (spec 064 §2)
+    if (req.user?.role !== "ADMIN" && (query.type === "customers" || query.format === "csv")) {
+      throw new ForbiddenError("Only admins can open this report");
     }
 
-    // If CSV format requested, convert to CSV
     if (query.format === "csv") {
-      // For now, return JSON with a note about CSV conversion
-      // In production, you'd convert the data to CSV format
-      sendSuccess(res, { ...report, note: "CSV export to be implemented" });
-    } else {
-      sendSuccess(res, report);
+      const { filename, csv } = await reportService.reportCsv(query);
+      res
+        .status(200)
+        .set("Content-Type", "text/csv; charset=utf-8")
+        .set("Content-Disposition", `attachment; filename="${filename}"`)
+        .set("Cache-Control", "no-store")
+        .send(csv);
+      return;
     }
+
+    const report =
+      query.type === "sales"
+        ? await reportService.generateSalesReport(query)
+        : query.type === "customers"
+          ? await reportService.generateCustomerReport(query)
+          : await reportService.generateInventoryReport();
+    sendSuccess(res, report);
   } catch (error) {
     next(error);
   }

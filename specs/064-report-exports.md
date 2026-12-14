@@ -1,6 +1,6 @@
 # 064 — Report exports and revenue rule (backend)
 
-**Status:** planned 2026-12-07, not started. Storefront half: `ibd-frontend/specs/062-admin-reports.md`. Progress: [064-Progress.md](./064-Progress.md).
+**Status:** built 2026-12-14, not released. API: [064-report-exports-API.md](./064-report-exports-API.md). Tests: [064-report-exports-TEST-CASES.md](./064-report-exports-TEST-CASES.md). Storefront half: `ibd-frontend/specs/062-admin-reports.md`. Progress: [064-Progress.md](./064-Progress.md).
 
 ## 1. Why
 
@@ -22,6 +22,13 @@ The storefront's new Reports page (spec 062) needs two things the admin report e
 ## 4. Size
 
 Both reports return every row of the range, unpaged. The CSV carries them all by design. For the screen: keep the JSON as it is for now (the storefront pages 25 rows at a time in the browser), measure the response for a year of local test data, and add `page` and `limit` only if it is slow. Decision after measuring, recorded in the Progress file.
+
+## 4a. Owner decisions and additions (2026-12-14)
+
+- Cancelled orders are not revenue. The reports now use the dashboard's own rule (`REVENUE_STATUSES` in `src/services/order-filters.ts`): Confirmed, Processing, Shipped, Delivered. So Pending, Refunded and Payment Rejected orders are left out too, and the report agrees with the dashboard. Every order is still listed and counted by status.
+- The customer CSV has e-mail and phone.
+- New: filters by payment (collected, not collected), status and payment method on the dashboard, the order list and the sales report. "Not collected" is money still to come, so Cancelled, Refunded and Payment Rejected orders are never in it.
+- The customer report and every CSV are admin only. Before, a moderator could call the customer report; no screen did.
 
 ## 5. Phases and tests
 

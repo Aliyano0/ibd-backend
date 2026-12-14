@@ -37,6 +37,7 @@ import {
   type PreparedOrderItem,
 } from "@services/order-shared.js";
 import { priceDelivery } from "@services/delivery-pricing.js";
+import { orderFilterWhere } from "@services/order-filters.js";
 import { buildOrderReceiptData } from "./order-email.service.js";
 import logger from "@utils/logger.js";
 import { normalizeDisplayNumber } from "@utils/order-number.js";
@@ -730,6 +731,8 @@ export const getAllOrders = async (query: OrderQueryData) => {
     page = 1,
     limit = 10,
     status,
+    paymentMethod,
+    payment,
     userId,
     giftWrap,
     startDate,
@@ -741,11 +744,7 @@ export const getAllOrders = async (query: OrderQueryData) => {
   const limitNum = Number(limit);
   const skip = (pageNum - 1) * limitNum;
 
-  const where: Prisma.OrderWhereInput = {};
-
-  if (status) {
-    where.status = status;
-  }
+  const where: Prisma.OrderWhereInput = orderFilterWhere({ status, paymentMethod, payment });
 
   if (userId) {
     where.userId = userId;

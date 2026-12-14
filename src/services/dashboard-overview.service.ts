@@ -1,6 +1,12 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@config/database.js";
 import { WRAP_TODO_ORDER_STATUSES, wrapTodoItemWhere } from "@utils/gift-wrap.js";
+import {
+  orderCustomerName,
+  orderFilterWhere,
+  REVENUE_STATUSES,
+  type OrderFilter,
+} from "@services/order-filters.js";
 import { DAY_MS, karachiDayLabel, startOfKarachiDay } from "@utils/karachi-time.js";
 
 /**
@@ -12,9 +18,6 @@ import { DAY_MS, karachiDayLabel, startOfKarachiDay } from "@utils/karachi-time.
  * production, where a plain `new Date()` day would roll over at 5 am for the shop owner.
  */
 
-/** Orders that count as sales (same rule as the dashboard stats). */
-const REVENUE_STATUSES = ["DELIVERED", "PROCESSING", "SHIPPED", "CONFIRMED"] as const;
-
 // The Karachi day helpers live in `utils/karachi-time.ts`; re-exported for the callers that import them from here.
 export { startOfKarachiDay, karachiDayLabel };
 
@@ -25,6 +28,53 @@ interface DayRow {
 }
 
 export type TrendDays = 7 | 30;
+
+const latestOrders = (where: Prisma.OrderWhereInput) =>
+  ({
+    where,
+    take: 8,
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      orderNumber: true,
+      displayNumber: true,
+      status: true,
+      paymentMethod: true,
+      paymentStatus: true,
+      total: true,
+      createdAt: true,
+      shippingAddress: true,
+      user: { select: { fullName: true } },
+      _count: { select: { items: true } },
+    },
+  }) satisfies Prisma.OrderFindManyArgs;
+
+const toOrderRow = (o: Prisma.OrderGetPayload<ReturnType<typeof latestOrders>>) => ({
+  id: o.id,
+  orderNumber: o.orderNumber,
+  displayNumber: o.displayNumber,
+  status: o.status,
+  paymentMethod: o.paymentMethod,
+  paymentStatus: o.paymentStatus,
+  total: Number(o.total),
+  itemCount: o._count.items,
+  customerName: orderCustomerName(o),
+  createdAt: o.createdAt,
+});
+
+/** The dashboard's order list for a filter: how many match, what they add up to, and the newest few (spec 064). */
+export const getDashboardOrders = async (filter: OrderFilter) => {
+  const where = orderFilterWhere(filter);
+  const [totals, orders] = await Promise.all([
+    prisma.order.aggregate({ where, _sum: { total: true }, _count: true }),
+    prisma.order.findMany(latestOrders(where)),
+  ]);
+  return {
+    count: totals._count,
+    total: Number(totals._sum.total ?? 0),
+    orders: orders.map(toOrderRow),
+  };
+};
 
 export const getDashboardOverview = async (days: TrendDays = 7, now: Date = new Date()) => {
   const todayStart = startOfKarachiDay(now);
@@ -82,22 +132,7 @@ export const getDashboardOverview = async (days: TrendDays = 7, now: Date = new 
         AND "status" IN ('DELIVERED', 'PROCESSING', 'SHIPPED', 'CONFIRMED')
       GROUP BY 1
     `),
-    prisma.order.findMany({
-      take: 8,
-      orderBy: { createdAt: "desc" },
-      select: {
-        id: true,
-        orderNumber: true,
-        displayNumber: true,
-        status: true,
-        paymentMethod: true,
-        total: true,
-        createdAt: true,
-        shippingAddress: true,
-        user: { select: { fullName: true } },
-        _count: { select: { items: true } },
-      },
-    }),
+    prisma.order.findMany(latestOrders({})),
     prisma.orderItem.groupBy({
       by: ["productId", "productName"],
       _sum: { quantity: true },
@@ -127,11 +162,6 @@ export const getDashboardOverview = async (days: TrendDays = 7, now: Date = new 
     .filter((p) => p.stockQuantity <= p.lowStockThreshold)
     .sort((a, b) => a.stockQuantity - b.stockQuantity);
 
-  const customerName = (o: (typeof recent)[number]): string => {
-    const address = o.shippingAddress as { fullName?: string } | null;
-    return o.user?.fullName || address?.fullName || "Guest";
-  };
-
   return {
     attention: {
       receiptsToVerify,
@@ -148,17 +178,7 @@ export const getDashboardOverview = async (days: TrendDays = 7, now: Date = new 
       yesterdayRevenue: Number(yesterdayAgg._sum.total ?? 0),
     },
     trend,
-    recentOrders: recent.map((o) => ({
-      id: o.id,
-      orderNumber: o.orderNumber,
-      displayNumber: o.displayNumber,
-      status: o.status,
-      paymentMethod: o.paymentMethod,
-      total: Number(o.total),
-      itemCount: o._count.items,
-      customerName: customerName(o),
-      createdAt: o.createdAt,
-    })),
+    recentOrders: recent.map(toOrderRow),
     topProducts: top.map((t) => ({
       productId: t.productId,
       name: t.productName,

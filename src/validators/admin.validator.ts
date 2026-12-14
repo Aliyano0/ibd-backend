@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { orderFilterFields } from "./shared/order-filter-fields.js";
 import { reportDate } from "./shared/report-date.js";
 
 // Dashboard stats query parameters
@@ -15,6 +16,9 @@ export const dashboardOverviewQuerySchema = z.object({
   days: z.enum(["7", "30"]).optional().default("7"),
 });
 
+// Dashboard "latest orders", filtered (spec 064)
+export const dashboardOrdersQuerySchema = z.object(orderFilterFields);
+
 // Reports query parameters
 export const reportsQuerySchema = z.object({
   type: z.enum(["sales", "inventory", "customers"]),
@@ -22,6 +26,14 @@ export const reportsQuerySchema = z.object({
   startDate: reportDate("00:00:00.000"),
   endDate: reportDate("23:59:59.999"),
   format: z.enum(["json", "csv"]).optional().default("json"),
+  /** Sales report only (spec 064) */
+  ...orderFilterFields,
+  /** CSV only: the customers, or the products, the screen is showing */
+  onlyWithOrders: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
+  stockStatus: z.enum(["IN_STOCK", "LOW_STOCK", "OUT_OF_STOCK"]).optional(),
 });
 
 export type ReportsQuery = z.infer<typeof reportsQuerySchema>;

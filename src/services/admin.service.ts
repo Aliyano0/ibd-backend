@@ -4,13 +4,13 @@ import { prisma } from "@config/database.js";
 import type { Prisma } from "@prisma/client";
 import type {
   DashboardStatsQuery,
-  ReportsQuery,
   UserListQuery,
   UpdateUserRoleData,
   UpdateUserStatusData,
   LowStockQuery,
 } from "@validators/admin.validator.js";
 import { NotFoundError, ForbiddenError } from "@utils/errors.js";
+import { REVENUE_STATUSES } from "@services/order-filters.js";
 import { revokeUserTokens } from "@services/token-revocation.service.js";
 
 // Query blocks used by more than one answer below
@@ -132,7 +132,7 @@ export const getDashboardStats = async (query: DashboardStatsQuery) => {
   const revenueResult = await prisma.order.aggregate({
     where: {
       status: {
-        in: ["DELIVERED", "PROCESSING", "SHIPPED", "CONFIRMED"],
+        in: [...REVENUE_STATUSES],
       },
       createdAt: {
         gte: dateFrom,
@@ -185,7 +185,7 @@ export const getDashboardStats = async (query: DashboardStatsQuery) => {
     where: {
       order: {
         status: {
-          in: ["DELIVERED", "PROCESSING", "SHIPPED", "CONFIRMED"],
+          in: [...REVENUE_STATUSES],
         },
         createdAt: {
           gte: dateFrom,
@@ -476,234 +476,4 @@ export const updateUserStatus = async (userId: string, data: UpdateUserStatusDat
   }
 
   return updatedUser;
-};
-
-/**
- * Generate sales report
- */
-export const generateSalesReport = async (query: ReportsQuery) => {
-  const { period, startDate, endDate } = query;
-
-  // Calculate date range
-  const now = new Date();
-  const dateTo: Date = endDate || now;
-
-  const dateFrom: Date = startDate ?? reportPeriodStart(period, now);
-
-  // Get orders in date range
-  const orders = await prisma.order.findMany({
-    where: {
-      createdAt: {
-        gte: dateFrom,
-        lte: dateTo,
-      },
-    },
-    include: {
-      user: ORDER_CUSTOMER,
-      items: {
-        include: {
-          product: {
-            select: {
-              id: true,
-              name: true,
-              sku: true,
-            },
-          },
-        },
-      },
-    },
-    orderBy: {
-      createdAt: "desc",
-    },
-  });
-
-  // Calculate totals
-  const totalOrders = orders.length;
-  const totalRevenue = orders.reduce((sum, order) => sum + Number(order.total), 0);
-  const averageOrderValue = totalOrders > 0 ? totalRevenue / totalOrders : 0;
-
-  // Group by status
-  const ordersByStatus = orders.reduce(
-    (acc, order) => {
-      acc[order.status] = (acc[order.status] || 0) + 1;
-      return acc;
-    },
-    {} as Record<string, number>,
-  );
-
-  // Group by payment method
-  const ordersByPaymentMethod = orders.reduce(
-    (acc, order) => {
-      acc[order.paymentMethod] = (acc[order.paymentMethod] || 0) + 1;
-      return acc;
-    },
-    {} as Record<string, number>,
-  );
-
-  return {
-    period,
-    dateRange: {
-      from: dateFrom,
-      to: dateTo,
-    },
-    summary: {
-      totalOrders,
-      totalRevenue,
-      averageOrderValue,
-      ordersByStatus,
-      ordersByPaymentMethod,
-    },
-    orders: orders.map((order) => ({
-      id: order.id,
-      orderNumber: order.orderNumber,
-      displayNumber: order.displayNumber,
-      status: order.status,
-      paymentMethod: order.paymentMethod,
-      totalAmount: Number(order.total),
-      customer: order.user,
-      itemCount: order.items.length,
-      createdAt: order.createdAt,
-    })),
-  };
-};
-
-/**
- * Generate inventory report
- */
-export const generateInventoryReport = async () => {
-  // Get all active products
-  const products = await prisma.product.findMany({
-    where: {
-      isActive: true,
-    },
-    include: {
-      categories: {
-        include: {
-          category: {
-            select: {
-              id: true,
-              name: true,
-            },
-          },
-        },
-      },
-    },
-    orderBy: {
-      name: "asc",
-    },
-  });
-
-  // Calculate totals
-  const totalProducts = products.length;
-  const totalStockValue = products.reduce(
-    (sum, product) => sum + Number(product.price) * product.stockQuantity,
-    0,
-  );
-  const lowStockProducts = products.filter(
-    (product) => product.stockQuantity <= product.lowStockThreshold,
-  ).length;
-  const outOfStockProducts = products.filter((product) => product.stockQuantity === 0).length;
-
-  return {
-    summary: {
-      totalProducts,
-      totalStockValue,
-      lowStockProducts,
-      outOfStockProducts,
-    },
-    products: products.map((product) => ({
-      id: product.id,
-      name: product.name,
-      sku: product.sku,
-      category:
-        product.categories && product.categories.length > 0
-          ? product.categories.map((pc) => pc.category.name).join(", ")
-          : "Uncategorized",
-      price: Number(product.price),
-      stockQuantity: product.stockQuantity,
-      lowStockThreshold: product.lowStockThreshold,
-      stockValue: Number(product.price) * product.stockQuantity,
-      status:
-        product.stockQuantity === 0
-          ? "OUT_OF_STOCK"
-          : product.stockQuantity <= product.lowStockThreshold
-            ? "LOW_STOCK"
-            : "IN_STOCK",
-    })),
-  };
-};
-
-/**
- * Generate customer report
- */
-export const generateCustomerReport = async (query: ReportsQuery) => {
-  const { period, startDate, endDate } = query;
-
-  // Calculate date range
-  const now = new Date();
-  const dateTo: Date = endDate || now;
-
-  const dateFrom: Date = startDate ?? reportPeriodStart(period, now);
-
-  // Get all customers with their order stats
-  const customers = await prisma.user.findMany({
-    where: {
-      role: "USER",
-    },
-    include: {
-      orders: {
-        where: {
-          createdAt: {
-            gte: dateFrom,
-            lte: dateTo,
-          },
-        },
-      },
-      _count: USER_ACTIVITY_COUNT,
-    },
-    orderBy: {
-      createdAt: "desc",
-    },
-  });
-
-  // Calculate customer lifetime value and stats
-  const customerData = customers.map((customer) => {
-    const totalSpent = customer.orders.reduce((sum, order) => sum + Number(order.total), 0);
-    const ordersInPeriod = customer.orders.length;
-
-    return {
-      id: customer.id,
-      fullName: customer.fullName,
-      email: customer.email,
-      phoneNumber: customer.phoneNumber,
-      isActive: customer.isActive,
-      totalOrders: customer._count.orders,
-      ordersInPeriod,
-      totalReviews: customer._count.reviews,
-      totalSpent,
-      averageOrderValue: ordersInPeriod > 0 ? totalSpent / ordersInPeriod : 0,
-      joinedAt: customer.createdAt,
-    };
-  });
-
-  // Calculate summary
-  const totalCustomers = customerData.length;
-  const activeCustomers = customerData.filter((c) => c.isActive).length;
-  const customersWithOrders = customerData.filter((c) => c.ordersInPeriod > 0).length;
-  const totalRevenue = customerData.reduce((sum, c) => sum + c.totalSpent, 0);
-
-  return {
-    period,
-    dateRange: {
-      from: dateFrom,
-      to: dateTo,
-    },
-    summary: {
-      totalCustomers,
-      activeCustomers,
-      customersWithOrders,
-      totalRevenue,
-    },
-    customers: customerData,
-  };
 };

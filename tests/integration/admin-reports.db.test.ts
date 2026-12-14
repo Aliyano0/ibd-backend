@@ -53,6 +53,8 @@ describeDb(SUITE, () => {
           displayNumber: `${run}-${name}`.slice(-24),
           userId: buyer.id,
           paymentMethod: "COD",
+          // A sale: an order still PENDING is not revenue (spec 064)
+          status: "CONFIRMED",
           subtotal: 100,
           total: 100,
           shippingAddress: address,

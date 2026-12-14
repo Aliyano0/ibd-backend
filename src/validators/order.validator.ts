@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { orderFilterFields } from "./shared/order-filter-fields.js";
 import { kitRequestSchema } from "./quote.validator.js";
 import {
   checkoutAddressSchema,
@@ -159,18 +160,7 @@ export const updateOrderPaymentStatusSchema = z.object({
 export const orderQuerySchema = z.object({
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(10),
-  status: z
-    .enum([
-      "PENDING",
-      "CONFIRMED",
-      "PROCESSING",
-      "SHIPPED",
-      "DELIVERED",
-      "CANCELLED",
-      "REFUNDED",
-      "PAYMENT_REJECTED",
-    ])
-    .optional(),
+  ...orderFilterFields,
   userId: z.string().optional(),
   /** `pending` = a gift-wrapped line still to wrap; `any` = has gift wrap at all, done or not (spec 047) */
   giftWrap: z.enum(["pending", "any"]).optional(),

@@ -10,6 +10,7 @@ import { validateBody } from "@middleware/validate.middleware.js";
 import {
   dashboardStatsQuerySchema,
   dashboardOverviewQuerySchema,
+  dashboardOrdersQuerySchema,
   reportsQuerySchema,
   userListQuerySchema,
   updateUserRoleSchema,
@@ -86,6 +87,14 @@ router.get(
   adminController.getDashboardOverview,
 );
 
+// Dashboard order list, filtered by status, payment method or payment (spec 064)
+router.get(
+  "/dashboard/orders",
+  requireRole("ADMIN", "MODERATOR"),
+  validate({ query: dashboardOrdersQuerySchema }),
+  adminController.getDashboardOrders,
+);
+
 // Low stock products
 router.get(
   "/products/low-stock",
@@ -94,7 +103,7 @@ router.get(
   adminController.getLowStockProducts,
 );
 
-// Reports
+// Reports. The customer report and every CSV are refused to moderators in the controller (spec 064)
 router.get(
   "/reports",
   requireRole("ADMIN", "MODERATOR"),
