@@ -10,7 +10,7 @@ Spec: [063-delivery-prices-by-region.md](./063-delivery-prices-by-region.md)
 | 3. Storefront: admin | Rates screen | ✅ built | 2026-12-14 | See storefront 060-Progress |
 | 4. Storefront: shoppers | Checkout, cart, saved checkout, addresses, manual orders | ✅ built | 2026-12-14 | Same |
 | 5. Storefront: wording | Banner, FAQ, shipping page, product pages | ✅ built | 2026-12-14 | Same |
-| 6. Rollout | Deploy, enter prices, switch on | ⬜ | | |
+| 6. Rollout | Deploy, enter prices, switch on | 🟡 released, switch off | 2026-12-14 | Backend 0982506 (migration applied, Space running), storefront c2feec6. Left: steps 2-4 below, waiting for the owner's charges and times |
 
 ## Checks (2026-12-14)
 
@@ -18,7 +18,7 @@ Spec: [063-delivery-prices-by-region.md](./063-delivery-prices-by-region.md)
   order has the new fields (`shippingRegion`, `karachiOnly`, `offeredInKarachi`); the snapshots were updated and that suite
   passes. No existing value changed in them.
 - Migration applied to two local databases, no drift from the schema. Type check, lint and format clean.
-- Not run against dev or production.
+- Dev database: not migrated.
 
 ## Rollout (phase 6)
 
