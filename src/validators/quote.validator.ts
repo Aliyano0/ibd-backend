@@ -30,6 +30,10 @@ export const quoteSchema = z.object({
   kits: z.array(kitRequestSchema).max(20, "At most 20 kit lines in a quote").optional(),
   promoCode: z.string().trim().max(50).optional(),
   shippingMethodId: z.string().min(1).max(64).optional(),
+  /** Where it goes (spec 063). Without a readable province, prices by region give no delivery charge yet. */
+  destination: z
+    .object({ state: z.string().max(100).optional(), city: z.string().max(100).optional() })
+    .optional(),
 });
 
 export type QuoteInput = z.infer<typeof quoteSchema>;

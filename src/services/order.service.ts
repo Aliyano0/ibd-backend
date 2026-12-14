@@ -32,11 +32,11 @@ import {
   linkIdempotencyClaim,
   parseAddress,
   prepareCatalogueItems,
-  resolveShippingCost,
   shapeCreatedOrder,
   type CheckedLine,
   type PreparedOrderItem,
 } from "@services/order-shared.js";
+import { priceDelivery } from "@services/delivery-pricing.js";
 import { buildOrderReceiptData } from "./order-email.service.js";
 import logger from "@utils/logger.js";
 import { normalizeDisplayNumber } from "@utils/order-number.js";
@@ -335,11 +335,12 @@ export const createOrder = async (
     });
   }
 
-  // Validate and get shipping cost from shipping method (the same function prices quotes and manual orders)
-  const { shippingMethodId, shippingCost } = await resolveShippingCost(
-    data.shippingMethodId,
+  // Price delivery for the address (the same function prices quotes and manual orders)
+  const { shippingMethodId, shippingCost, shippingRegion } = await priceDelivery({
+    shippingMethodId: data.shippingMethodId,
     subtotal,
-  );
+    destination: data.shippingAddress,
+  });
 
   // Bank transfer: verify receipt token and confirm the Cloudinary asset exists
   // (Spec 023 — receipt is mandatory before order placement)
@@ -446,6 +447,7 @@ export const createOrder = async (
       giftWrapTotal,
       promoCodeId,
       shippingMethodId,
+      shippingRegion,
       shippingAddress: JSON.stringify(data.shippingAddress),
       billingAddress: JSON.stringify(billingAddress),
       notes: data.notes ?? null,

@@ -113,6 +113,15 @@ export const updateFeature = async (
   }
   if (writes.length === 0) throw new BadRequestError("Nothing to change");
 
+  // The shop delivers everywhere, so prices by region may not start while a region has no method (spec 063 §3.4).
+  if (id === "regionalDelivery" && change.enabled === true) {
+    const { assertEveryRegionCovered } = await import("@services/delivery-pricing.js");
+    assertEveryRegionCovered(
+      await prisma.shippingMethod.findMany({ include: { rates: true } }),
+      "Add one in Shipping before turning this on.",
+    );
+  }
+
   await prisma.$transaction(
     writes.map((w) =>
       prisma.storeSetting.upsert({ where: { key: w.key }, create: w, update: { value: w.value } }),

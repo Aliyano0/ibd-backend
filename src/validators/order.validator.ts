@@ -219,7 +219,8 @@ export const createManualOrderSchema = z
     addressLine1: z.string().min(1, "Address line 1 is required"),
     addressLine2: z.string().optional(),
     city: z.string().min(1, "City is required"),
-    state: z.string().min(1, "State is required").default("Sindh"),
+    // Never guessed here: with prices by region on, an order without a province is refused (spec 063)
+    state: z.string().trim().min(1, "State is required").optional(),
     postalCode: z.string().optional(),
 
     // Lines — from catalogue, admin may override unitPrice via checkbox

@@ -6,6 +6,7 @@ import { cachePublicResponse } from "@utils/public-cache.js";
 import {
   createShippingMethodSchema,
   updateShippingMethodSchema,
+  updateShippingRatesSchema,
 } from "@validators/shippingMethod.validator.js";
 
 const router = Router();
@@ -68,6 +69,19 @@ router.put(
   authorize("ADMIN"),
   validateBody(updateShippingMethodSchema),
   shippingMethodController.updateShippingMethod,
+);
+
+/**
+ * @route   PUT /api/v1/shipping-methods/admin/:id/rates
+ * @desc    Replace a method's charges for the regions outside Karachi (spec 063)
+ * @access  Admin
+ */
+router.put(
+  "/admin/:id/rates",
+  authenticate,
+  authorize("ADMIN"),
+  validateBody(updateShippingRatesSchema),
+  shippingMethodController.updateShippingRates,
 );
 
 /**

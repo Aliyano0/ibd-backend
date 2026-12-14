@@ -1,6 +1,7 @@
 # 063: Delivery prices by province and region
 
-**Status:** plan, owner decisions in (2026-12-05). Nothing built.
+**Status:** phases 1-5 built 2026-12-14 on `feat/delivery-regions`, not released. Phase 6 (rollout) waits for the owner's prices.
+API: `063-delivery-prices-by-region-API.md`. Test cases: `063-delivery-prices-by-region-TEST-CASES.md`.
 Storefront half: `ibd-frontend/specs/060-delivery-prices-by-region.md`. Progress: `063-Progress.md`.
 
 ## 1. Goal
@@ -193,6 +194,22 @@ Karachi, and payment rules by region.
 | Until this is live | Orders from outside Karachi are **not** blocked; the shop handles them on WhatsApp |
 | Cart | Says delivery charges will be calculated at checkout |
 | Checkout | Asks for the province first |
+
+### Added 2026-12-14
+
+| Subject | Decision |
+|---|---|
+| Default province | None. Every form starts on "Select province"; Sindh is never assumed, with the switch on or off |
+| Rural areas | A note asks shoppers to message on WhatsApp before ordering, for availability and payment options. Nothing is blocked |
+| Old saved addresses | Checkout used to preselect Sindh, so a saved Sindh address outside Karachi is asked about once (storefront spec 060) |
+| Karachi | Picking it fixes the city to "Karachi"; the area goes in the street address |
+| Manual orders | A missing province is refused while prices are by region (the server used to assume Sindh) |
+| Google product data | Keeps its delivery price, which is labelled as Karachi's |
+| Free delivery outside Karachi | Stays as it is until this is released |
+
+Differences from §3 as built: `GET /shipping-methods` does not send the region list. The storefront holds the same list and
+reading rule (`lib/deliveryRegions.ts`), because checkout needs it before any request; both repositories test the same
+spelling table. The rule lives in `src/services/delivery-pricing.ts`, the list in `src/config/delivery-regions.ts`.
 
 No open questions. Before the switch is turned on (phase 6) the owner enters a charge and delivery time for each of the
 seven regions outside Karachi.

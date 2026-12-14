@@ -2318,3 +2318,12 @@ day, a date with a time is taken as written, an impossible date answers `422`. D
 - Product lists break ties by `id`, so pages do not overlap.
 - `GET /categories/tree-view` counts active products only, unless inactive ones are asked for.
 - Campaigns cannot use the slugs `category` and `brand`. Details: `specs/067-seo-catalogue-support-API.md`.
+
+## Delivery prices by region (spec 063, 2026-12-14)
+
+Delivery can be priced for eight regions: every province, with Karachi apart from the rest of Sindh. The switch is the
+feature `regionalDelivery`, off by default, and it can be on only while every region has a delivery method. Karachi uses
+the method's own prices; the other regions use `ShippingRate` rows (`PUT /shipping-methods/admin/:id/rates`, admin only).
+`priceDelivery` (`src/services/delivery-pricing.ts`) is the one price rule for quotes, web orders, saved checkouts and
+manual orders. It works the region out from the address; a region or price sent by a browser is never used. Orders store
+`shippingRegion`. Details: `specs/063-delivery-prices-by-region.md` and `-API.md`.

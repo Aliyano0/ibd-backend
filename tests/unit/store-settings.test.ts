@@ -55,6 +55,7 @@ describe("feature switches", () => {
         kits: false,
         quantityDeals: false,
         spendAndSave: false,
+        regionalDelivery: false,
       },
       giftWrapFee: 200,
     });

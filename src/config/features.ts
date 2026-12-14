@@ -92,6 +92,14 @@ export const FEATURES = {
       "Spend at least a minimum on full-price items to get an automatic discount. The biggest saving applies when several deals match.",
     defaultEnabled: false,
   },
+  regionalDelivery: {
+    id: "regionalDelivery",
+    key: "feature.regional_delivery",
+    label: "Delivery prices by region",
+    description:
+      "Charge delivery by province, with Karachi priced apart from the rest of Sindh. Set each region's charge and time in Shipping first: this can only be turned on once every region has a delivery method.",
+    defaultEnabled: false,
+  },
 } as const satisfies Record<string, FeatureDefinition>;
 
 export type FeatureId = keyof typeof FEATURES;

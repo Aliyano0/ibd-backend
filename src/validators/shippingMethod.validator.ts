@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RATE_REGIONS } from "@config/delivery-regions.js";
 
 // ============================================
 // SHIPPING METHOD VALIDATORS
@@ -37,6 +38,10 @@ export const createShippingMethodSchema = z.object({
     .nullable(),
   isActive: z.boolean().optional(),
   displayOrder: z.number().int().min(0).optional(),
+  /** Spec 063: offered for Karachi addresses only */
+  karachiOnly: z.boolean().optional(),
+  /** Spec 063: false for a method meant only for other regions */
+  offeredInKarachi: z.boolean().optional(),
 });
 
 /** Every field is optional; an update may also clear the two that a create can only leave out. */
@@ -45,6 +50,37 @@ export const updateShippingMethodSchema = createShippingMethodSchema.partial().e
   displayOrder: createShippingMethodSchema.shape.displayOrder.unwrap().nullable().optional(),
 });
 
+/**
+ * A method's charges outside Karachi (spec 063 §3.6), replacing the ones it had. A region left out is not offered.
+ * Karachi is refused: it is priced by the method's own fields.
+ */
+export const updateShippingRatesSchema = z.object({
+  rates: z
+    .array(
+      z.object({
+        region: z.enum(RATE_REGIONS, { message: "Unknown region" }),
+        isActive: z.boolean().default(true),
+        charge: z.number().min(0, "Charge must be non-negative").max(100000, "Charge too high"),
+        freeShippingThreshold: z
+          .number()
+          .positive("Leave the free-delivery amount empty for no free delivery")
+          .max(1000000, "Threshold too high")
+          .nullable()
+          .default(null),
+        duration: z
+          .string()
+          .trim()
+          .min(3, "Delivery time must be at least 3 characters")
+          .max(100, "Delivery time must not exceed 100 characters"),
+      }),
+    )
+    .max(RATE_REGIONS.length)
+    .refine((rates) => new Set(rates.map((rate) => rate.region)).size === rates.length, {
+      message: "Each region may appear once",
+    }),
+});
+
 // Type exports
+export type UpdateShippingRatesInput = z.infer<typeof updateShippingRatesSchema>;
 export type CreateShippingMethodInput = z.infer<typeof createShippingMethodSchema>;
 export type UpdateShippingMethodInput = z.infer<typeof updateShippingMethodSchema>;

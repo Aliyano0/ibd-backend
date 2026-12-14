@@ -10,7 +10,7 @@
  */
 import { prisma } from "@config/database.js";
 import { getGiftWrapContext, isWrapStillAllowed, feeForLine } from "@services/gift-wrap.service.js";
-import { resolveShippingCost } from "@services/order-shared.js";
+import { priceDelivery } from "@services/delivery-pricing.js";
 import {
   loadDealContext,
   priceBasket,
@@ -90,7 +90,7 @@ export interface Quote {
     /** The order-level saving: the code's, or spend and save's */
     discountAmount: number;
     discountSource: "PROMO" | "SPEND_AND_SAVE" | null;
-    /** 0 until a delivery method is sent */
+    /** 0 until a delivery method is sent, and while `deliveryPending` */
     shippingCost: number;
     giftWrapTotal: number;
     /** What the customer pays: subtotal + delivery − discount + gift wrap. The order's `expectedTotal`. */
@@ -105,6 +105,8 @@ export interface Quote {
   };
   promo: QuotePromo;
   shipping: { methodId: string; cost: number } | null;
+  /** Prices by region are on and no province was sent: `totals` are goods only and delivery is still to come (spec 063) */
+  deliveryPending: boolean;
 }
 
 const publicPromo = (promo: PromoOutcome): QuotePromo => {
@@ -211,10 +213,14 @@ export const quoteBasket = async (
 
   // Delivery is worked out on goods after item prices, before spend and save and the code (as promo codes always
   // were). A bad or switched-off method is the shopper's mistake to fix, so it is an error, not a silent zero.
-  const shipping = input.shippingMethodId
-    ? await resolveShippingCost(input.shippingMethodId, basket.subtotal, { log: false })
-    : null;
-  const shippingCost = shipping?.shippingCost ?? 0;
+  const delivery = await priceDelivery({
+    shippingMethodId: input.shippingMethodId,
+    subtotal: basket.subtotal,
+    destination: input.destination,
+    allowPending: true,
+    log: false,
+  });
+  const { shippingCost, deliveryPending } = delivery;
   const giftWrapTotal = meta.reduce((sum, entry) => sum + entry.giftWrapFee, 0);
 
   const quoteLines: QuoteLine[] = basket.lines.map((priced, position) => {
@@ -264,8 +270,10 @@ export const quoteBasket = async (
     itemSavings: { amount: basket.autoDiscountAmount, name: basket.autoDiscountName },
     spend: { applied: basket.spend.applied, hint: basket.spend.hint },
     promo: publicPromo(basket.promo),
-    shipping: shipping?.shippingMethodId
-      ? { methodId: shipping.shippingMethodId, cost: shippingCost }
-      : null,
+    shipping:
+      delivery.shippingMethodId && !deliveryPending
+        ? { methodId: delivery.shippingMethodId, cost: shippingCost }
+        : null,
+    deliveryPending,
   };
 };

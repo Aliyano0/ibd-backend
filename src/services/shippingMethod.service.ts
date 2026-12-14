@@ -1,108 +1,137 @@
 import { prisma } from "@config/database.js";
+import type { Prisma } from "@prisma/client";
+import { ERROR_CODES } from "@utils/constants.js";
 import { NotFoundError, BadRequestError } from "@utils/errors.js";
+import { assertEveryRegionCovered, regionsWithoutMethod } from "@services/delivery-pricing.js";
+import { isFeatureEnabled } from "@services/store-settings.service.js";
 import type {
   CreateShippingMethodInput,
   UpdateShippingMethodInput,
+  UpdateShippingRatesInput,
 } from "@validators/shippingMethod.validator.js";
 
 // ============================================
 // SHIPPING METHODS SERVICE
 // ============================================
 
+const RATE_SELECT = {
+  region: true,
+  isActive: true,
+  charge: true,
+  freeShippingThreshold: true,
+  duration: true,
+} satisfies Prisma.ShippingRateSelect;
+
+const WITH_RATES = {
+  rates: { select: RATE_SELECT, orderBy: { region: "asc" } },
+} satisfies Prisma.ShippingMethodInclude;
+
+const toNumber = (value: Prisma.Decimal | null): number | null =>
+  value === null ? null : Number(value);
+
+/** A method and its rates with amounts as numbers. */
+const toView = <
+  T extends {
+    baseCost: Prisma.Decimal;
+    freeShippingThreshold: Prisma.Decimal | null;
+    conditionalCost: Prisma.Decimal | null;
+    rates: Array<Prisma.ShippingRateGetPayload<{ select: typeof RATE_SELECT }>>;
+  },
+>(
+  method: T,
+) => ({
+  ...method,
+  baseCost: Number(method.baseCost),
+  freeShippingThreshold: toNumber(method.freeShippingThreshold),
+  conditionalCost: toNumber(method.conditionalCost),
+  rates: method.rates.map((rate) => ({
+    ...rate,
+    charge: Number(rate.charge),
+    freeShippingThreshold: toNumber(rate.freeShippingThreshold),
+  })),
+});
+
 /**
- * Get all active shipping methods (public)
+ * The active methods and whether delivery is priced by region (public). The switch travels with the prices, so a page
+ * never combines one with an older copy of the other.
  */
 export const getActiveShippingMethods = async () => {
-  const shippingMethods = await prisma.shippingMethod.findMany({
-    where: { isActive: true },
-    orderBy: { displayOrder: "asc" },
-    select: {
-      id: true,
-      name: true,
-      code: true,
-      description: true,
-      duration: true,
-      baseCost: true,
-      freeShippingThreshold: true,
-      conditionalCost: true,
-    },
-  });
+  const [shippingMethods, regionalDelivery] = await Promise.all([
+    prisma.shippingMethod.findMany({
+      where: { isActive: true },
+      orderBy: { displayOrder: "asc" },
+      select: {
+        id: true,
+        name: true,
+        code: true,
+        description: true,
+        duration: true,
+        baseCost: true,
+        freeShippingThreshold: true,
+        conditionalCost: true,
+        karachiOnly: true,
+        offeredInKarachi: true,
+        rates: { ...WITH_RATES.rates, where: { isActive: true } },
+      },
+    }),
+    isFeatureEnabled("regionalDelivery"),
+  ]);
 
-  return shippingMethods.map((method) => ({
-    ...method,
-    baseCost: Number(method.baseCost),
-    freeShippingThreshold: method.freeShippingThreshold
-      ? Number(method.freeShippingThreshold)
-      : null,
-    conditionalCost: method.conditionalCost ? Number(method.conditionalCost) : null,
-  }));
+  return { shippingMethods: shippingMethods.map(toView), regionalDelivery };
 };
 
 /**
- * Get all shipping methods (admin only)
+ * Every method, with the switch and the regions still without one (admin only)
  */
 export const getAllShippingMethods = async () => {
-  const shippingMethods = await prisma.shippingMethod.findMany({
-    orderBy: { displayOrder: "asc" },
-  });
+  const [shippingMethods, regionalDelivery] = await Promise.all([
+    prisma.shippingMethod.findMany({ orderBy: { displayOrder: "asc" }, include: WITH_RATES }),
+    isFeatureEnabled("regionalDelivery"),
+  ]);
 
-  return shippingMethods.map((method) => ({
-    ...method,
-    baseCost: Number(method.baseCost),
-    freeShippingThreshold: method.freeShippingThreshold
-      ? Number(method.freeShippingThreshold)
-      : null,
-    conditionalCost: method.conditionalCost ? Number(method.conditionalCost) : null,
-  }));
+  return {
+    shippingMethods: shippingMethods.map(toView),
+    regionalDelivery,
+    missingRegions: regionsWithoutMethod(shippingMethods),
+  };
 };
 
 /**
  * Get shipping method by ID
  */
 export const getShippingMethodById = async (id: string) => {
-  const method = await prisma.shippingMethod.findUnique({
-    where: { id },
-  });
+  const method = await prisma.shippingMethod.findUnique({ where: { id }, include: WITH_RATES });
 
   if (!method) {
     throw new NotFoundError("Shipping method not found");
   }
 
-  return {
-    ...method,
-    baseCost: Number(method.baseCost),
-    freeShippingThreshold: method.freeShippingThreshold
-      ? Number(method.freeShippingThreshold)
-      : null,
-    conditionalCost: method.conditionalCost ? Number(method.conditionalCost) : null,
-  };
-};
-
-/**
- * Get shipping method by code
- */
-export const getShippingMethodByCode = async (code: string) => {
-  const method = await prisma.shippingMethod.findUnique({
-    where: { code },
-  });
-
-  if (!method) {
-    throw new NotFoundError("Shipping method not found");
-  }
-
-  return {
-    ...method,
-    baseCost: Number(method.baseCost),
-    freeShippingThreshold: method.freeShippingThreshold
-      ? Number(method.freeShippingThreshold)
-      : null,
-    conditionalCost: method.conditionalCost ? Number(method.conditionalCost) : null,
-  };
+  return toView(method);
 };
 
 // ============================================
 // ADMIN CRUD OPERATIONS
 // ============================================
+
+/**
+ * Make a change, and undo it when prices by region are on and it would leave a region with no delivery method
+ * (spec 063 §3.4): the shop delivers everywhere.
+ */
+const changeKeepingEveryRegion = async <T>(
+  change: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> => {
+  const regional = await isFeatureEnabled("regionalDelivery");
+  return prisma.$transaction(async (tx) => {
+    const result = await change(tx);
+    if (regional) {
+      assertEveryRegionCovered(
+        await tx.shippingMethod.findMany({ include: { rates: true } }),
+        "Offer another method there first.",
+      );
+    }
+    return result;
+  });
+};
 
 /**
  * Create a new shipping method (admin only)
@@ -128,17 +157,13 @@ export const createShippingMethod = async (data: CreateShippingMethodInput) => {
       conditionalCost: data.conditionalCost ?? null,
       isActive: data.isActive ?? true,
       displayOrder: data.displayOrder ?? 0,
+      karachiOnly: data.karachiOnly ?? false,
+      offeredInKarachi: data.offeredInKarachi ?? true,
     },
+    include: WITH_RATES,
   });
 
-  return {
-    ...shippingMethod,
-    baseCost: Number(shippingMethod.baseCost),
-    freeShippingThreshold: shippingMethod.freeShippingThreshold
-      ? Number(shippingMethod.freeShippingThreshold)
-      : null,
-    conditionalCost: shippingMethod.conditionalCost ? Number(shippingMethod.conditionalCost) : null,
-  };
+  return toView(shippingMethod);
 };
 
 /**
@@ -177,20 +202,37 @@ export const updateShippingMethod = async (id: string, data: UpdateShippingMetho
   if (data.conditionalCost !== undefined) updateData.conditionalCost = data.conditionalCost;
   if (data.isActive !== undefined) updateData.isActive = data.isActive;
   if (data.displayOrder !== undefined) updateData.displayOrder = data.displayOrder;
+  if (data.karachiOnly !== undefined) updateData.karachiOnly = data.karachiOnly;
+  if (data.offeredInKarachi !== undefined) updateData.offeredInKarachi = data.offeredInKarachi;
 
-  const updatedMethod = await prisma.shippingMethod.update({
-    where: { id },
-    data: updateData,
+  const updatedMethod = await changeKeepingEveryRegion((tx) =>
+    tx.shippingMethod.update({ where: { id }, data: updateData, include: WITH_RATES }),
+  );
+
+  return toView(updatedMethod);
+};
+
+/**
+ * Replace a method's charges outside Karachi (admin only, spec 063 §3.6)
+ */
+export const updateShippingRates = async (id: string, data: UpdateShippingRatesInput) => {
+  const updated = await changeKeepingEveryRegion(async (tx) => {
+    const method = await tx.shippingMethod.findUnique({ where: { id } });
+    if (!method) throw new NotFoundError("Shipping method not found");
+    if (method.karachiOnly && data.rates.length > 0) {
+      throw new BadRequestError(
+        `${method.name} is for Karachi only, so it cannot have charges for other regions`,
+        ERROR_CODES.DELIVERY_NOT_AVAILABLE,
+      );
+    }
+    return tx.shippingMethod.update({
+      where: { id },
+      data: { rates: { deleteMany: {}, create: data.rates } },
+      include: WITH_RATES,
+    });
   });
 
-  return {
-    ...updatedMethod,
-    baseCost: Number(updatedMethod.baseCost),
-    freeShippingThreshold: updatedMethod.freeShippingThreshold
-      ? Number(updatedMethod.freeShippingThreshold)
-      : null,
-    conditionalCost: updatedMethod.conditionalCost ? Number(updatedMethod.conditionalCost) : null,
-  };
+  return toView(updated);
 };
 
 /**
@@ -217,36 +259,7 @@ export const deleteShippingMethod = async (id: string) => {
     );
   }
 
-  await prisma.shippingMethod.delete({
-    where: { id },
-  });
+  await changeKeepingEveryRegion((tx) => tx.shippingMethod.delete({ where: { id } }));
 
   return { message: "Shipping method deleted successfully" };
-};
-
-/**
- * Calculate shipping cost based on order total
- * Implements conditional pricing logic:
- * - If order total >= freeShippingThreshold: returns 0 (free shipping)
- * - If order total < freeShippingThreshold: returns conditionalCost (or baseCost if not set)
- * - If no threshold set: returns baseCost
- */
-export const calculateShippingCost = async (
-  shippingMethodId: string,
-  orderSubtotal: number,
-): Promise<number> => {
-  const method = await getShippingMethodById(shippingMethodId);
-
-  // If free shipping threshold is set and order qualifies
-  if (method.freeShippingThreshold && orderSubtotal >= method.freeShippingThreshold) {
-    return 0;
-  }
-
-  // If threshold is set but order doesn't qualify, use conditional cost (or fall back to base cost)
-  if (method.freeShippingThreshold && orderSubtotal < method.freeShippingThreshold) {
-    return method.conditionalCost ?? method.baseCost;
-  }
-
-  // No threshold set, use base cost
-  return method.baseCost;
 };

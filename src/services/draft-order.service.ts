@@ -1,5 +1,6 @@
 import { prisma } from "@config/database.js";
 import { BadRequestError, NotFoundError } from "@utils/errors.js";
+import { ERROR_CODES } from "@utils/constants.js";
 import logger from "@utils/logger.js";
 import { Prisma, type DraftOrder } from "@prisma/client";
 import type { CreateDraftOrderData } from "@validators/payment.validator.js";
@@ -8,6 +9,7 @@ import { sendAbandonedCartEmail } from "./email.service.js";
 import { describeError } from "@utils/describe-error.js";
 import { feeForLine, getGiftWrapContext, isWrapStillAllowed } from "@services/gift-wrap.service.js";
 import { loadDealContext, priceBasket, toPricableProduct } from "@services/basket.service.js";
+import { priceDelivery, type DeliveryDestination } from "@services/delivery-pricing.js";
 import type { BasketLine } from "@services/basket-pricing.js";
 import {
   kitsTotal,
@@ -329,26 +331,30 @@ const priceDraft = async (draft: DraftOrder) => {
     });
   }
 
-  // Shipping re-validation (method may have changed price or been deactivated)
+  // Delivery at today's price for the saved address. A method that is gone, or not offered in that region, is a change
+  // to fix; an address without a readable province has no delivery charge until one is chosen (spec 063).
   let shippingCost = 0;
   let shippingKnown = false;
+  let deliveryPending = false;
   if (draft.shippingMethodId) {
-    const method = await prisma.shippingMethod.findUnique({
-      where: { id: draft.shippingMethodId },
-    });
-    if (method && method.isActive) {
-      shippingKnown = true;
-      const threshold =
-        method.freeShippingThreshold != null ? Number(method.freeShippingThreshold) : null;
-      const conditionalCost =
-        method.conditionalCost != null ? Number(method.conditionalCost) : null;
-      const baseCost = Number(method.baseCost);
-      shippingCost =
-        threshold !== null ? (subtotal >= threshold ? 0 : (conditionalCost ?? baseCost)) : baseCost;
-    } else {
+    try {
+      const delivery = await priceDelivery({
+        shippingMethodId: draft.shippingMethodId,
+        subtotal,
+        destination: draft.shippingAddress as DeliveryDestination | null,
+        allowPending: true,
+        log: false,
+      });
+      ({ shippingCost, deliveryPending } = delivery);
+      shippingKnown = !deliveryPending;
+    } catch (error) {
+      if (!(error instanceof BadRequestError)) throw error;
       changes.push({
         type: "shipping",
-        message: "Selected shipping method is no longer available — choose a new one",
+        message:
+          error.code === ERROR_CODES.DELIVERY_NOT_AVAILABLE
+            ? error.message
+            : "Selected shipping method is no longer available — choose a new one",
       });
     }
   }
@@ -365,6 +371,7 @@ const priceDraft = async (draft: DraftOrder) => {
     subtotal,
     shippingCost,
     shippingKnown,
+    deliveryPending,
     discountAmount,
     spendDealName: basket.spendDealName,
     giftWrapTotal,
@@ -443,6 +450,7 @@ export const resumeDraft = async (token: string) => {
     promoCode,
     subtotal,
     shippingCost,
+    deliveryPending,
     discountAmount,
     spendDealName,
     giftWrapTotal,
@@ -477,6 +485,8 @@ export const resumeDraft = async (token: string) => {
       kits: kitLines,
       subtotal,
       shippingCost,
+      /** No province can be read from the saved address, so there is no delivery charge yet (spec 063) */
+      deliveryPending,
       discountAmount,
       /** Set when `discountAmount` is a spend-and-save saving rather than the promo code's */
       spendDealName,

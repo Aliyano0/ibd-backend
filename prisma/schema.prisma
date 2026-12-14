@@ -490,10 +490,34 @@ model ShippingMethod {
   displayOrder          Int      @default(0) @map("display_order")
   createdAt             DateTime @default(now()) @map("created_at")
   updatedAt             DateTime @updatedAt @map("updated_at")
+  /// Spec 063: offered for Karachi addresses only (Overnight); it can have no rates elsewhere.
+  karachiOnly           Boolean  @default(false) @map("karachi_only")
+  /// Spec 063: false for a method meant only for other regions. Karachi is priced by this method's own fields above.
+  offeredInKarachi      Boolean  @default(true) @map("offered_in_karachi")
   orders                Order[]
+  rates                 ShippingRate[]
 
   @@index([isActive, displayOrder])
   @@map("shipping_methods")
+}
+
+/// Spec 063: what a method charges in one region outside Karachi. No row, or an inactive one: not offered there.
+model ShippingRate {
+  id                    String         @id @default(cuid())
+  shippingMethodId      String         @map("shipping_method_id")
+  /// A code from `src/config/delivery-regions.ts`, never KARACHI
+  region                String
+  isActive              Boolean        @default(true) @map("is_active")
+  charge                Decimal        @db.Decimal(10, 2)
+  /// Empty: no free delivery in this region
+  freeShippingThreshold Decimal?       @map("free_shipping_threshold") @db.Decimal(10, 2)
+  duration              String
+  createdAt             DateTime       @default(now()) @map("created_at")
+  updatedAt             DateTime       @updatedAt @map("updated_at")
+  shippingMethod        ShippingMethod @relation(fields: [shippingMethodId], references: [id], onDelete: Cascade)
+
+  @@unique([shippingMethodId, region])
+  @@map("shipping_rates")
 }
 
 model Order {
@@ -534,6 +558,8 @@ model Order {
   listShippingCost    Decimal?          @map("list_shipping_cost") @db.Decimal(10, 2)
   discountReason      String?           @map("discount_reason")
   shippingMethodId  String?           @map("shipping_method_id")
+  /// Spec 063: the region the delivery charge was worked out for; empty on orders from before prices by region.
+  shippingRegion    String?           @map("shipping_region")
   promoCodeId       String?           @map("promo_code_id")
   discountAmount    Decimal @default(0) @map("discount_amount") @db.Decimal(10, 2)
   /// Sum of automatic discounts (timed sales, quantity deals, spend and save) applied to the order (spec 057).

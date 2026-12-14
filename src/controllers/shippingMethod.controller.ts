@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from "express";
 import type {
   CreateShippingMethodInput,
   UpdateShippingMethodInput,
+  UpdateShippingRatesInput,
 } from "@validators/shippingMethod.validator.js";
 import * as shippingMethodService from "@services/shippingMethod.service.js";
 import { sendSuccess } from "@utils/response.js";
@@ -19,8 +20,7 @@ export const getActiveShippingMethods = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const shippingMethods = await shippingMethodService.getActiveShippingMethods();
-    sendSuccess(res, { shippingMethods });
+    sendSuccess(res, await shippingMethodService.getActiveShippingMethods());
   } catch (error) {
     next(error);
   }
@@ -35,8 +35,7 @@ export const getAllShippingMethods = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const shippingMethods = await shippingMethodService.getAllShippingMethods();
-    sendSuccess(res, { shippingMethods });
+    sendSuccess(res, await shippingMethodService.getAllShippingMethods());
   } catch (error) {
     next(error);
   }
@@ -102,6 +101,25 @@ export const updateShippingMethod = async (
       req.body as UpdateShippingMethodInput,
     );
     sendSuccess(res, shippingMethod, "Shipping method updated successfully");
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Replace a method's charges outside Karachi (admin only, spec 063)
+ */
+export const updateShippingRates = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  try {
+    const shippingMethod = await shippingMethodService.updateShippingRates(
+      String(req.params.id),
+      req.body as UpdateShippingRatesInput,
+    );
+    sendSuccess(res, shippingMethod, "Delivery charges updated");
   } catch (error) {
     next(error);
   }

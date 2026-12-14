@@ -239,66 +239,6 @@ export const prepareCatalogueItems = async (
   return checked;
 };
 
-/** Resolve and price a delivery method (`null` = none, as allowed by the web today). */
-export const resolveShippingCost = async (
-  shippingMethodId: string | null | undefined,
-  subtotal: number,
-  options: { log?: boolean } = {},
-): Promise<{ shippingMethodId: string | null; shippingCost: number }> => {
-  let shippingCost = 0;
-  let resolvedId: string | null = null;
-
-  if (shippingMethodId) {
-    const shippingMethod = await prisma.shippingMethod.findUnique({
-      where: { id: shippingMethodId },
-    });
-
-    if (!shippingMethod) {
-      throw new BadRequestError("Invalid shipping method");
-    }
-
-    if (!shippingMethod.isActive) {
-      throw new BadRequestError("Selected shipping method is no longer available");
-    }
-
-    // Conditional pricing — must mirror the frontend (useShippingMethods hook):
-    //  - subtotal >= freeShippingThreshold → free (0)
-    //  - subtotal <  freeShippingThreshold → conditionalCost (fall back to baseCost)
-    //  - no threshold set                  → baseCost
-    // `subtotal` here is the cart item total (before discount), same basis the
-    // frontend uses when it computes the cost it expects.
-    const threshold =
-      shippingMethod.freeShippingThreshold != null
-        ? Number(shippingMethod.freeShippingThreshold)
-        : null;
-    const conditionalCost =
-      shippingMethod.conditionalCost != null ? Number(shippingMethod.conditionalCost) : null;
-    const baseCost = Number(shippingMethod.baseCost);
-
-    if (threshold !== null) {
-      shippingCost = subtotal >= threshold ? 0 : (conditionalCost ?? baseCost);
-    } else {
-      shippingCost = baseCost;
-    }
-
-    resolvedId = shippingMethod.id;
-
-    // A price quote asks on every cart change; it is not an order, so it stays quiet.
-    if (options.log !== false)
-      logger.info("Shipping method applied to order", {
-        shippingMethodId: resolvedId,
-        shippingCost,
-        shippingMethodName: shippingMethod.name,
-        subtotal,
-        threshold,
-        conditionalCost,
-        baseCost,
-      });
-  }
-
-  return { shippingMethodId: resolvedId, shippingCost };
-};
-
 /** Final totals. Gift wrap is paid by the customer but excluded from promo/threshold basis. */
 export const calculateOrderTotals = (args: {
   subtotal: number;
@@ -337,6 +277,8 @@ export type InsertOrderInput = {
   giftWrapTotal: number;
   promoCodeId: string | null;
   shippingMethodId: string | null;
+  /** Spec 063: the region the delivery charge was worked out for */
+  shippingRegion: string | null;
   shippingAddress: string;
   billingAddress: string;
   notes: string | null;
@@ -383,6 +325,7 @@ export const insertOrder = (tx: Prisma.TransactionClient, input: InsertOrderInpu
       giftWrapTotal: input.giftWrapTotal,
       promoCodeId: input.promoCodeId ?? null,
       shippingMethodId: input.shippingMethodId ?? null,
+      shippingRegion: input.shippingRegion,
       shippingAddress: input.shippingAddress,
       billingAddress: input.billingAddress,
       notes: input.notes ?? null,

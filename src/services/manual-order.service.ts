@@ -25,9 +25,9 @@ import {
   linkIdempotencyClaim,
   parseAddress,
   prepareManualOrderItems,
-  resolveShippingCost,
   shapeCreatedOrder,
 } from "./order-shared.js";
+import { priceDelivery } from "./delivery-pricing.js";
 import { assertIdempotencyKey } from "./idempotency.service.js";
 import {
   assertKitsOrderable,
@@ -133,10 +133,15 @@ export const createManualOrder = async (
 
   // The server computes the method's delivery cost; an admin may override it for this order only
   // (owner decision 2026-12-01, revised). The original method cost is snapshotted when it changes.
-  const { shippingMethodId, shippingCost: computedShippingCost } = await resolveShippingCost(
-    data.shippingMethodId,
+  const {
+    shippingMethodId,
+    shippingCost: computedShippingCost,
+    shippingRegion,
+  } = await priceDelivery({
+    shippingMethodId: data.shippingMethodId,
     subtotal,
-  );
+    destination: { state: data.state, city: data.city },
+  });
   let finalShippingCost = computedShippingCost;
   let listShippingCost: number | null = null;
   if (data.shippingCost !== undefined) {
@@ -201,7 +206,8 @@ export const createManualOrder = async (
     addressLine1: data.addressLine1,
     addressLine2: data.addressLine2 ?? null,
     city: data.city,
-    state: data.state,
+    // Only reachable without a province while prices by region are off; `priceDelivery` above refuses it otherwise
+    state: data.state ?? "Sindh",
     postalCode: data.postalCode ?? null,
     country: "Pakistan",
   };
@@ -233,6 +239,7 @@ export const createManualOrder = async (
       giftWrapTotal,
       promoCodeId: null,
       shippingMethodId: shippingMethodId ?? null,
+      shippingRegion,
       shippingAddress: JSON.stringify(shippingAddress),
       billingAddress: JSON.stringify(shippingAddress),
       notes: data.notes ?? null,

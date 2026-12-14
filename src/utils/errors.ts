@@ -21,7 +21,11 @@ export class ApiError extends Error {
  * 400 Bad Request
  */
 export class BadRequestError extends ApiError {
-  constructor(message = "Bad Request", code = ERROR_CODES.INVALID_INPUT, details?: unknown) {
+  constructor(
+    message = "Bad Request",
+    code: string = ERROR_CODES.INVALID_INPUT,
+    details?: unknown,
+  ) {
     super(HTTP_STATUS.BAD_REQUEST, code, message, details);
   }
 }
