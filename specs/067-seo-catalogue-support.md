@@ -1,6 +1,6 @@
 # 067: Backend support for better SEO
 
-**Status:** built 2026-12-14, not released. Progress: [067-Progress.md](./067-Progress.md). Main spec, with the audit and reasons: `ibd-frontend/specs/065-seo-catalogue-discovery.md`.
+**Status:** released 2026-12-14 (97dcd5a). Progress: [067-Progress.md](./067-Progress.md). Main spec, with the audit and reasons: `ibd-frontend/specs/065-seo-catalogue-discovery.md`.
 
 ## 1. Why
 

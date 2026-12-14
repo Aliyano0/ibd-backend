@@ -2312,7 +2312,7 @@ address and stores it as `+92…`, as orders do. Another value answers `422` `In
 `GET /admin/reports` (`type=sales|customers`) takes `startDate` and `endDate`: a plain `YYYY-MM-DD` is a whole Karachi
 day, a date with a time is taken as written, an impossible date answers `422`. Details: `specs/061-shared-code-refactor-API.md`.
 
-## Category pages support (spec 067, not released)
+## Category pages support (spec 067)
 
 - Category and product slugs are fixed after creation: `PUT` with another slug answers `400`.
 - Product lists break ties by `id`, so pages do not overlap.
