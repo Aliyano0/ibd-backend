@@ -91,8 +91,10 @@ export const RESERVED_SLUGS = [
   // Storefront pages (ibd-frontend/app). Re-check this list when a top-level page is added.
   "about",
   "account",
+  "brand",
   "bulk-order",
   "cart",
+  "category",
   "checkout",
   "faq",
   "forgot-password",

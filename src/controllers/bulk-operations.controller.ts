@@ -224,6 +224,12 @@ export const getCategoryTreeView = async (
     // visitors only ever get active top-level categories and active children.
     const includeInactive = isAdminRequest(req) && req.query.includeInactive === "true";
     const activeOnly = includeInactive ? {} : { isActive: true };
+    // Shoppers' counts leave out hidden products: the storefront decides by them which categories to show (spec 067)
+    const productCount = {
+      select: {
+        productCategories: includeInactive ? true : { where: { product: { isActive: true } } },
+      },
+    };
 
     const categories = await prisma.category.findMany({
       where: { parentId: null, ...activeOnly },
@@ -232,14 +238,10 @@ export const getCategoryTreeView = async (
           where: activeOnly,
           orderBy: { displayOrder: "asc" },
           include: {
-            _count: {
-              select: { productCategories: true },
-            },
+            _count: productCount,
           },
         },
-        _count: {
-          select: { productCategories: true },
-        },
+        _count: productCount,
       },
       orderBy: { displayOrder: "asc" },
     });

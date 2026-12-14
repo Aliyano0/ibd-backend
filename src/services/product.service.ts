@@ -348,6 +348,19 @@ export const getCategoryBySlug = async (slug: string, includeInactive = false) =
   return category;
 };
 
+/**
+ * The slug is the public address. Search engines and shared links hold it, and no redirect is kept for an old one, so
+ * it is set on create and never changed, as for brands (spec 067; five product addresses were lost this way). Sending
+ * the same slug back is fine.
+ */
+const assertSlugUnchanged = (sent: string | undefined, current: string): void => {
+  if (sent !== undefined && sent !== current) {
+    throw new BadRequestError(
+      "The web address (slug) cannot be changed after creation: links and search results would break",
+    );
+  }
+};
+
 export const updateCategory = async (id: string, data: UpdateCategoryData) => {
   const category = await prisma.category.findUnique({ where: { id } });
 
@@ -355,16 +368,7 @@ export const updateCategory = async (id: string, data: UpdateCategoryData) => {
     throw new NotFoundError("Category not found");
   }
 
-  // Check slug uniqueness if updating
-  if (data.slug && data.slug !== category.slug) {
-    const existingCategory = await prisma.category.findUnique({
-      where: { slug: data.slug },
-    });
-
-    if (existingCategory) {
-      throw new ConflictError("Category with this slug already exists");
-    }
-  }
+  assertSlugUnchanged(data.slug, category.slug);
 
   // Verify parent exists if updating parentId
   if (data.parentId !== undefined && data.parentId !== null) {
@@ -385,7 +389,6 @@ export const updateCategory = async (id: string, data: UpdateCategoryData) => {
   // Build update data with only defined fields
   const updateData: Prisma.CategoryUpdateInput = {};
   if (data.name !== undefined) updateData.name = data.name;
-  if (data.slug !== undefined) updateData.slug = data.slug;
   if (data.description !== undefined) updateData.description = data.description;
   if (data.imageUrl !== undefined) updateData.imageUrl = data.imageUrl; // null clears the photo
   if (data.parentId !== undefined) {
@@ -621,16 +624,7 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
     throw new NotFoundError("Product not found");
   }
 
-  // Check slug uniqueness if updating
-  if (data.slug && data.slug !== product.slug) {
-    const existingProduct = await prisma.product.findUnique({
-      where: { slug: data.slug },
-    });
-
-    if (existingProduct) {
-      throw new ConflictError("Product with this slug already exists");
-    }
-  }
+  assertSlugUnchanged(data.slug, product.slug);
 
   // Check SKU uniqueness if updating
   if (data.sku && data.sku !== product.sku) {
@@ -665,7 +659,6 @@ export const updateProduct = async (id: string, data: UpdateProductData) => {
     updateData.brand = data.brandId ? { connect: { id: data.brandId } } : { disconnect: true };
   }
   if (data.name !== undefined) updateData.name = data.name;
-  if (data.slug !== undefined) updateData.slug = data.slug;
   if (data.description !== undefined) updateData.description = data.description;
   if (data.sku !== undefined) updateData.sku = data.sku;
   if (data.inStock !== undefined) updateData.inStock = data.inStock;

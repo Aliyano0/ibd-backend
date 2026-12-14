@@ -118,7 +118,7 @@ export const getProductsOptimized = async (
   const filters = await buildProductWhere(query);
   const where: Prisma.ProductWhereInput = scope ? { AND: [filters, scope] } : filters;
 
-  // Order by
+  // Order by. `id` settles ties, or products with equal values could repeat or go missing between pages (spec 067).
   let orderBy: Prisma.ProductOrderByWithRelationInput = { createdAt: "desc" };
   if (query.sortBy) {
     switch (query.sortBy) {
@@ -161,7 +161,7 @@ export const getProductsOptimized = async (
   const [rows, total] = await Promise.all([
     prisma.product.findMany({
       where: pagePlan ? { id: { in: pagePlan.ids } } : where,
-      ...(pagePlan ? {} : { skip, take: limit, orderBy }),
+      ...(pagePlan ? {} : { skip, take: limit, orderBy: [orderBy, { id: "asc" }] }),
       select: {
         id: true,
         name: true,
