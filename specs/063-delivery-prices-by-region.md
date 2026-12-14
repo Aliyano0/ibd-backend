@@ -1,7 +1,8 @@
 # 063: Delivery prices by province and region
 
 **Status:** phases 1-5 built 2026-12-14 on `feat/delivery-regions`, not released. Phase 6 (rollout) waits for the owner's prices.
-API: `063-delivery-prices-by-region-API.md`. Test cases: `063-delivery-prices-by-region-TEST-CASES.md`.
+The API notes and test cases are in [the API file](./063-delivery-prices-by-region-API.md) and
+[the test-case file](./063-delivery-prices-by-region-TEST-CASES.md).
 Storefront half: `ibd-frontend/specs/060-delivery-prices-by-region.md`. Progress: `063-Progress.md`.
 
 ## 1. Goal
