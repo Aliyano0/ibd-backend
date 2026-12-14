@@ -1,6 +1,6 @@
 # 064 — Report exports and revenue rule (backend)
 
-**Status:** built 2026-12-14, not released. API: [064-report-exports-API.md](./064-report-exports-API.md). Tests: [064-report-exports-TEST-CASES.md](./064-report-exports-TEST-CASES.md). Storefront half: `ibd-frontend/specs/062-admin-reports.md`. Progress: [064-Progress.md](./064-Progress.md).
+**Status:** released 2026-12-14. API: [064-report-exports-API.md](./064-report-exports-API.md). Tests: [064-report-exports-TEST-CASES.md](./064-report-exports-TEST-CASES.md). Storefront half: `ibd-frontend/specs/062-admin-reports.md`. Progress: [064-Progress.md](./064-Progress.md).
 
 ## 1. Why
 
