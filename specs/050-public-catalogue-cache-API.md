@@ -13,11 +13,11 @@ No endpoint was added or removed, and no request or response body changed. What 
 | Endpoint | Lifetime |
 |---|---|
 | `GET /api/v1/categories/tree-view` | until the next write |
-| `GET /api/v1/categories` · `/categories/slug/:slug` · `/categories/slug/:slug/products` · `/categories/:id` · `/categories/:id/products` | 1 h |
-| `GET /api/v1/products` · `/products/featured` · `/products/new-arrivals` · `/products/locally-manufactured` · `/products/:id` · `/products/slug/:slug` | 1 h |
-| `GET /api/v1/products/:productId/variants` · `/products/:productId/images` · `/products/:productId/specifications` · `/variants/:variantId/images` | 1 h |
-| `GET /api/v1/shipping-methods` | 1 h |
-| `GET /api/v1/store-settings` | 1 h |
+| `GET /api/v1/categories` · `/categories/slug/:slug` · `/categories/slug/:slug/products` · `/categories/:id` · `/categories/:id/products` | 24 h |
+| `GET /api/v1/products` · `/products/featured` · `/products/new-arrivals` · `/products/locally-manufactured` · `/products/:id` · `/products/slug/:slug` | 24 h |
+| `GET /api/v1/products/:productId/variants` · `/products/:productId/images` · `/products/:productId/specifications` · `/variants/:variantId/images` | 24 h |
+| `GET /api/v1/shipping-methods` | 24 h |
+| `GET /api/v1/store-settings` | 24 h |
 
 **Not cached:** `GET /api/v1/products/:id/stock` (live stock for cart/checkout), every admin and authenticated route, every non-GET.
 

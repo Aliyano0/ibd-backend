@@ -87,6 +87,13 @@ export const initializeJobs = (): void => {
   // The three sweeps below are wrapped in `gateXPaySweep` (spec 049 §5): the cron still fires on
   // schedule, but a tick with no possible XPay work returns before querying, so an idle or
   // not-yet-live XPay no longer keeps the Neon compute awake around the clock.
+  //
+  // Each gate is built **once, here**, and never inside a cron callback: it remembers that it has already run since
+  // boot. Built per tick, every tick was a "first tick" and queried (spec 049 §5.7; `jobs-schedule.test.ts` guards it).
+  const reconcileIntents = gateXPaySweep("reconcile-intents", reconcileStrandedIntents);
+  const replayNotifications = gateXPaySweep("replay-notifications", replayUnprocessedNotifications);
+  const sweepAbandoned = gateXPaySweep("sweep-abandoned", sweepAbandonedOrders);
+
   // XPay documents no webhook ordering or delivery guarantee, so these sweeps are
   // what make a lost notification survivable. Separate schedules because they
   // answer different questions and cost different amounts of provider traffic.
@@ -98,10 +105,7 @@ export const initializeJobs = (): void => {
   cron.schedule("*/10 * * * *", () => {
     runDetached(
       "job.xpay.reconcile-intents",
-      withJobMetrics(
-        "xpay.reconcile-intents",
-        gateXPaySweep("reconcile-intents", reconcileStrandedIntents),
-      ),
+      withJobMetrics("xpay.reconcile-intents", reconcileIntents),
     );
   });
 
@@ -110,22 +114,13 @@ export const initializeJobs = (): void => {
   cron.schedule("*/15 * * * *", () => {
     runDetached(
       "job.xpay.replay-notifications",
-      withJobMetrics(
-        "xpay.replay-notifications",
-        gateXPaySweep("replay-notifications", replayUnprocessedNotifications),
-      ),
+      withJobMetrics("xpay.replay-notifications", replayNotifications),
     );
   });
 
   // Close orders nobody is going to pay, and release their stock.
   cron.schedule("*/15 * * * *", () => {
-    runDetached(
-      "job.xpay.sweep-abandoned",
-      withJobMetrics(
-        "xpay.sweep-abandoned",
-        gateXPaySweep("sweep-abandoned", sweepAbandonedOrders),
-      ),
-    );
+    runDetached("job.xpay.sweep-abandoned", withJobMetrics("xpay.sweep-abandoned", sweepAbandoned));
   });
 
   // D5 — daily money-reconciliation digest (Spec 041 §12.7). After the 2 AM

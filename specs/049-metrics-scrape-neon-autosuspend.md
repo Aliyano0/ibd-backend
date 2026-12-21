@@ -77,5 +77,9 @@ The cron still fires on schedule and a skipped tick **returns normally**, so `ib
 ### 5.5 Expected result (XPay not live)
 Idle XPay DB use drops from ~16 h/day to the shared :00 wake-ups. Remaining compute is the 3-hourly abandoned-cart job (~40 min/day), cleanup/report, the scrape's free-riding refreshes, and real traffic — roughly 4–5 % of the day ≈ 10 CU-hours/month at 0.25 CU against a 100 CU-hour free quota.
 
+### 5.7 Correction (2026-12-21)
+The gate was wired inside the cron callbacks and never skipped a tick, so the result in §5.5 was not reached. Fixed in
+[070](./070-neon-idle-again.md).
+
 ### 5.6 Go-live
 Nothing to flip. When XPay goes live, the first order placed with `XPAY_ONLINE` starts the 10/15-minute cadence and it stays until traffic stops for 7 h.

@@ -53,6 +53,9 @@ The abandoned-order sweep (`xpay-reconciliation.job.ts`) puts stock back from a 
 - A change made outside the API (a script, Prisma Studio, a manual SQL edit): up to 1 h (TTL); the category tree until the next API write or a restart.
 - The process is single-instance on the Space; a second instance would have its own cache. Each instance's own writes clear only its own cache, so other instances could stay stale for up to 1 h. Revisit (shared cache, or broadcast) if the API is ever scaled out.
 
+### 3.6 Lifetime raised to a day (2026-12-21)
+Every "1 h" above is now 24 h ([070](./070-neon-idle-again.md)).
+
 ### 3.5 Phase 2 (2026-11-09): variant photo count
 `GET /products/:productId/variants` now returns **`imageCount`** on each variant, from `include: { _count: { select: { images: true } } }` in the same query (the raw `_count` is not exposed). The storefront fetches a variant's photos only when `imageCount > 0` (frontend 047 §4.7). Before, the product page asked for every selected variant's images and never displayed them, and Quick View asked even for variants with none.
 

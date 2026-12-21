@@ -1471,6 +1471,7 @@ All features are documented in the `specs/` directory:
 - **Cancelling an order restores its stock once (2026-11-27, spec 051 §7.8)** — the admin status menu did not restock; two cancellations at once, or the payment sweep racing an admin, could restock twice.
 - **A delivery method is required on every order (2026-11-27, spec 051 §7.7)** — `shippingMethodId` was optional and an order without it was charged Rs. 0 delivery.
 - **Sizes and colours enforced at cart and order (2026-11-27, spec 051 §7.6)** — guest orders did not check that a `variantId` belonged to the item's product and charged that variant's price; products with options could also be ordered without one. Both are refused now, going by active variants (`src/services/variant-selection.ts`).
+- **The database can sleep again (2026-12-21, spec 070, not deployed)** — the gate that lets idle XPay sweeps skip the database (049) was built anew on every tick, so it never skipped and kept Neon awake about 16 h a day. It is now built once, with a test of the real cron wiring; the public cache lasts 24 h instead of 1 h.
 - **Public catalogue cache — browsing no longer wakes Neon (2026-11-08, spec 050)** — with the scrape and cron jobs fixed (049), Neon still woke about every 10 minutes: storefront reads (category tree, shipping methods, store settings, variants, lists, product pages) each ran a query, and since the frontend's move to Server Actions every page view sends several of them from Vercel. `src/utils/public-cache.ts` adds `cachePublicResponse(ttl)` in front of the public GETs: anonymous requests only (anything with `Authorization` bypasses it, so staff still see hidden items), `200`s only, keyed by full URL, capped at 500 entries, `X-Cache: HIT|MISS`. Lifetimes are 1 h, except the category tree, which is kept **until the next write**; `GET /products/:id/stock` is never cached. Freshness comes from `clearPublicCacheOnWrite` (mounted in `app.ts`): any successful write under `/api/v1` — except `/auth`, `/csrf-token`, `/users`, `/cart`, `/orders/draft`, `/orders/track`, `/promo-codes/validate`, `/inquiries`, `/webhooks/brevo` — empties it, together with the `products:*`/`categories:*` service caches, just before the response is sent. The abandoned-order sweep clears it after a restock commits. Phase 2 (2026-11-09): `GET /products/:productId/variants` also returns `imageCount` per variant (a `_count` in the same query), so the storefront fetches a variant's photos only when it has some. Details: `specs/050-public-catalogue-cache.md`
 - **Service cache capped; malformed requests are 400 (2026-12-03, spec 059)** — the `products:*` service cache in `src/utils/cache.ts` is keyed by the visitor's query string and had no size limit, so distinct `minPrice`/search values each stayed for the 5-minute TTL (the old code ran out of heap after ~3,100 anonymous requests under a 512 MB limit). It now keeps at most `MAX_CACHE_ENTRIES` (500), dropping the oldest. `error.middleware.ts` answers a body that is not valid JSON (`entity.parse.failed`) or a URL with broken `%`-encoding (`URIError`) with `400 INVALID_INPUT` "The request could not be read" instead of a 500. Test report: `specs/059-full-app-test-campaign.md`
 - **Database stall, sign-up names, Google sign-in (2026-12-03, spec 059 owner decisions)** — (D-02) the pool sets a driver-side `query_timeout` (`DATABASE_QUERY_TIMEOUT_MS`, default 20 s, `0` = off) and `keepAlive`; a timed-out query fails and its connection is dropped, so a stalled database gives errors instead of requests that never end. `GET /health/db` answers **503 within 3 s** when the database does not respond, and any request whose database call times out answers `503 SERVICE_UNAVAILABLE` (not 500); `GET /health` stays a pure liveness check (a DB-aware liveness probe would restart the container on every Neon blip), so uptime monitors should watch `/health/db`. (D-01) the sign-up name gate (`isSuspiciousName`, spec 008) keeps every bot rule but judges only Latin letters with them, treats `-` `'` `.` as name breaks and allows one inner capital (McDonald), so names in Urdu or other scripts and names like "Fatima-Tuz-Zahra" pass; names may now hold letters, spaces and `' - .` only (digits, links and symbols are refused). (D-04) Google sign-in binds `state` to a nonce cookie (login CSRF), see `/auth/google/login`
@@ -1585,7 +1586,7 @@ CREATE INDEX idx_product_images_product_id ON product_images(productId);
 
 #### 2. In-Memory Caching
 
-**Public response cache (spec 050, in front of everything below):** anonymous public GETs are answered from memory for 1 h (category tree: until the next write) and emptied by any successful catalogue write — see `specs/050-public-catalogue-cache.md`.
+**Public response cache (spec 050, in front of everything below):** anonymous public GETs are answered from memory for 24 h (1 h before 2026-12-21, spec 070) (category tree: until the next write) and emptied by any successful catalogue write — see `specs/050-public-catalogue-cache.md`.
 
 **Service cache configuration:**
 - Product listings: 5-minute TTL
@@ -1752,7 +1753,8 @@ Node 24 is required.
 ### DigitalOcean droplet deployment (spec 060)
 
 The API is moving from the Hugging Face Space to a DigitalOcean droplet (1 vCPU, 2 GB RAM). Until the cutover the Space
-stays live and the droplet workflow is not run.
+stays live and the droplet workflow is not run. The droplet, the production database (Neon) and the Vercel functions move
+to **Singapore** together (decided 2026-12-21, spec 060 §12).
 
 - **Deploy:** Actions → "Deploy to droplet" (`.github/workflows/deploy-droplet.yml`) → branch `main` → type `deploy`.
   The same gates as the Space deploy (CI must have passed). The image is built on GitHub's runner, uploaded over SSH
@@ -1760,7 +1762,8 @@ stays live and the droplet workflow is not run.
   container, starts the new one and rolls back by itself if `/api/v1/health/db` is not 200 within 2 minutes.
 - **On the droplet:** Caddy (HTTPS, `deploy/droplet/Caddyfile.example`) → the API on `127.0.0.1:5000`. Environment in
   `/etc/ibd/backend.env`; optional script settings (memory cap) in `/etc/ibd/deploy.env`.
-- **Hand rollback:** on the droplet, `bash deploy.sh <older tag>` (`docker images ibd-backend` lists the 3 kept tags).
+- **Hand rollback:** `ssh deploy@<droplet> "bash -s -- <older tag>" < deploy/droplet/deploy.sh` (`docker images ibd-backend`
+  on the droplet lists the 3 kept tags). The same command with the current tag applies a changed `backend.env`.
 - **One-time setup and safety nets:** `deploy/droplet/setup.sh` (run once as root) adds 2 GB swap, Docker with capped
   logs, Caddy, the firewall (SSH, 80, 443 only), the `deploy` user, `/etc/ibd` and the DigitalOcean metrics agent.
   `deploy.sh` caps the API at `API_MEMORY_LIMIT` (default 1200m) and restarts it automatically. Memory and disk alerts

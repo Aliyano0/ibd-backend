@@ -29,8 +29,12 @@ import type { NextFunction, Request, Response } from "express";
 import { cache as innerCache } from "@utils/cache.js";
 import logger from "@utils/logger.js";
 
-/** Default lifetime for catalogue answers, in seconds. Writes clear the cache long before this. */
-export const PUBLIC_CACHE_TTL_SECONDS = 3600;
+/**
+ * Default lifetime for catalogue answers, in seconds: one day (it was one hour until 2026-12-21). Writes and the start
+ * or end of a timed deal clear the cache long before this. With an hour, every page and filter in use went back to the
+ * database hourly, and each of those reads held the Neon compute awake for five minutes (spec 050 §3.6).
+ */
+export const PUBLIC_CACHE_TTL_SECONDS = 86_400;
 
 /** Upper bound on stored answers; the oldest entry is dropped first. */
 export const MAX_ENTRIES = 500;
@@ -51,7 +55,7 @@ export const publicCacheSize = (): number => entries.size;
  * Empties the public cache, and the product/category caches the services keep underneath it.
  *
  * The inner caches must go too: otherwise the first read after a write could refill this cache from
- * a service cache that had not been told about the change, and keep that stale answer for an hour.
+ * a service cache that had not been told about the change, and keep that stale answer for a day.
  */
 export const invalidatePublicCache = (reason: string): void => {
   const dropped = entries.size;
