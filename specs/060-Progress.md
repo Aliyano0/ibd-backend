@@ -13,7 +13,10 @@ Spec: [060-digitalocean-droplet-migration.md](./060-digitalocean-droplet-migrati
 | 6. Test flakes | gift-wrap fixed; 2 recorded | ✅ done | 2026-12-03 | §9 |
 | 7. Repeated-code audit | Both repos, read-only | ✅ done | 2026-12-03 | BE 12.5 %, FE 20.7 % (§10); refactors to be specced one by one |
 | 8. Safety nets | Swap, memory cap, restart, log caps, alerts; heap limit | ✅ built | 2026-12-03 | Owner: apply all but net 3; net 3 (heap) proposed for discussion before the droplet is built (§7). `setup.sh` added, ShellCheck clean; alert policies are a control-panel step |
-| 9. Droplet setup + first deploy | §6 | ⬜ owner | | Needs the droplet, DNS and the Actions settings |
-| 10. Cutover | Google redirect, webhooks, Vercel `NEXT_PUBLIC_API_URL`, watch a day | ⬜ owner | | §6 |
+| 9. Droplet setup + rehearsal | §6.1 to §6.3 | ⬜ next | | Buy in **SGP1** with an SSH key; needs DNS and the Actions settings. `JOBS_ENABLED=false` until the cutover |
+| 10. Cutover | Pause the Space, final database copy, Vercel address + `sin1`, checks | ⬜ | | §6.4; way back in §6.5 |
 | 11. Retire the Space | Pause it, remove `deploy-production.yml` | ⬜ later | | After a quiet week |
 | 12. `.dockerignore` review | Smaller image | ⏸ not applied | 2026-12-05 | Owner had it reverted; it would not shrink the image. Findings in spec §11 |
+| 13. Singapore plan | Database, droplet and Vercel functions move together | ✅ planned | 2026-12-21 | Owner decision. §6 rewritten, §12 added with the copy script (syntax and refusals tested; not run against a database). Also corrected: duplicate jobs while two APIs run, Cloudflare "DNS only", SSH key at creation, `docker restart` does not reload `backend.env`, both deploy workflows share one database secret |
+| 15. Singapore database | Project created by the owner, compared with production read-only | ✅ done | 2026-12-21 | Structure identical, data from about 12-19 (§12.3). Rehearsal copy is in place; final copy at the cutover |
+| 14. Live storefront 402 | Vercel `DEPLOYMENT_DISABLED` seen 2026-12-21 | ⬜ owner | | Blocks the cutover (§12.5) |

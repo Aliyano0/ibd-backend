@@ -34,7 +34,7 @@
 | DP-3 | First deploy on an empty droplet starts the API and the public smoke test answers 200 | ⬜ |
 | DP-4 | Second deploy: the old container stops, the new one serves; requests during the switch wait instead of failing | ⬜ |
 | DP-5 | Broken image (e.g. wrong database port in `backend.env`): workflow fails, previous container serves again | ⬜ |
-| DP-6 | Hand rollback with `bash deploy.sh <older tag>` | ⬜ |
+| DP-6 | Hand rollback to an older tag (spec §5) | ⬜ |
 | DP-7 | Only 3 images kept; Docker logs capped | ⬜ |
 | DP-8 | Changed host key stops the deploy before upload | ⬜ |
 
@@ -51,6 +51,21 @@
 | SN-6 | Port 5000 is not reachable from outside (`curl http://<droplet-ip>:5000` times out); 80 and 443 are | ⬜ |
 | SN-7 | Password SSH login is refused; `deploy` and root key logins work | ⬜ |
 | SN-8 | A deploy to a server without swap prints the swap warning | ⬜ |
+
+## Singapore move (spec §6.3, §6.4, §12)
+
+| # | Case | Result |
+|---|---|---|
+| SG-1 | `copy-db.sh` refuses a pooled address, a target outside Singapore, the development project and a wrong typed host | ✅ 2026-12-21, 5/5 refused before any database command (made-up addresses, Docker stubbed) |
+| SG-2 | Rehearsal copy finishes; table list matches; time noted | ⬜ |
+| SG-3 | Droplet log shows the jobs disabled while the Space is live; no customer gets an email twice | ⬜ |
+| SG-4 | `api.<domain>` resolves to the droplet's own IP (not Cloudflare's) and has a valid certificate | ⬜ |
+| SG-5 | API log shows real, differing customer addresses, not one proxy address | ⬜ |
+| SG-6 | Cutover: the paused Space no longer answers; row counts are the same in every table | ⬜ |
+| SG-7 | `prisma migrate status` on Singapore: up to date | ⬜ |
+| SG-8 | After the switch the droplet runs with jobs on, and `/health/db` reports a low response time (10 ms on the Space, 2026-12-21) | ⬜ |
+| SG-9 | A customer signed in before the cutover is still signed in after it; an old order opens | ⬜ |
+| SG-10 | New guest order: saved in Singapore, email arrives once | ⬜ |
 
 ## Test suite
 
