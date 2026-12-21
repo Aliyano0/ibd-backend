@@ -498,3 +498,21 @@ is still writing, so small count differences (sessions, carts) are expected; at 
       Active CPU are used up. The owner plans a Vercel account on the client's email; Hobby is for non-commercial use only,
       so that team should be on Pro, with the project transferred to it (this keeps its variables, domains and region).
 - [ ] Node heap limit: leave it to Node (recommended) or pin 768 MB (§7, net 3).
+
+## 13. Option: storefront on the same droplet (measured 2026-12-21, not decided)
+
+One container with the storefront, the API and Caddy, limited to 1,740 MB of memory without swap (what a 2 GB droplet has
+free after its system, estimated). Database outside it, scheduled jobs off, real product pictures from Cloudinary.
+
+| | 1 CPU | 2 CPUs |
+|---|---|---|
+| Highest memory | 905 MB | 1,149 MB (level in a second round) |
+| Out-of-memory kills, failed requests | 0, 0 | 0, 0 |
+| 20 shoppers, cached pages (median) | 114 ms | 50 ms |
+| The same mixed load with searches, admin saves and new pictures (median page) | 2,653 ms | 478 ms |
+
+- 2 GB of memory is enough; the second CPU is what matters. The site must be built in CI, not on the droplet.
+- **New pictures are the weak point:** resizing one costs 706 ms of processor time as AVIF and 110 ms as WebP (38 KB and
+  74 KB). Before a move: WebP only, or let Cloudinary resize.
+- Caddy must remove `x-vercel-forwarded-for` from visitors' requests: `lib/internal-signing.ts` trusts it first.
+- A laptop processor is not a droplet's shared one: compare the numbers with each other, not with production.
