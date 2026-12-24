@@ -96,6 +96,7 @@ export const RESERVED_SLUGS = [
   "cart",
   "category",
   "checkout",
+  "contact",
   "faq",
   "forgot-password",
   "login",
