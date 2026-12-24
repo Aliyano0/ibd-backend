@@ -51,6 +51,7 @@ export const generateRefreshToken = (user: AuthUser): string => {
     email: user.email,
     role: user.role,
     tv: user.tokenVersion ?? 0,
+    ...(user.sessionId ? { sid: user.sessionId } : {}),
   };
 
   // Spec 061 §9 D3: a random id, so two sign-ins in the same second give two different tokens. Without it the
@@ -102,6 +103,37 @@ export const verifyRefreshToken = (token: string): AuthUser => {
       throw new UnauthorizedError("Refresh token expired", "TOKEN_EXPIRED");
     }
     throw new UnauthorizedError("Invalid refresh token", "TOKEN_INVALID");
+  }
+};
+
+/**
+ * A replacement refresh token (spec 071 §3). The same input gives the same token, so parallel calls get one successor
+ * and the server can recognise it without storing it.
+ */
+export const generateReplacementRefreshToken = (input: {
+  userId: string;
+  sessionId: string;
+  tokenId: string;
+  issuedAt: Date;
+  expiresAt: Date;
+}): string =>
+  jwt.sign(
+    {
+      userId: input.userId,
+      sid: input.sessionId,
+      jti: input.tokenId,
+      iat: Math.floor(input.issuedAt.getTime() / 1000),
+      exp: Math.floor(input.expiresAt.getTime() / 1000),
+    },
+    JWT_REFRESH_SECRET,
+  );
+
+/** The login a refresh token belongs to; null when we did not sign it, it ran out, or it is older than spec 071. */
+export const readRefreshTokenSession = (token: string): string | null => {
+  try {
+    return (jwt.verify(token, JWT_REFRESH_SECRET) as Partial<TokenPayload>).sid ?? null;
+  } catch {
+    return null;
   }
 };
 

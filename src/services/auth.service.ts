@@ -27,8 +27,8 @@ import {
   isSuspiciousPhoneNumber,
 } from "@utils/emailValidation.js";
 import { hashToken } from "@utils/token-hash.js";
-import { setCachedSessionLive } from "@utils/auth-user-cache.js";
 import { hasOtherActiveAdmin } from "@services/last-admin.service.js";
+import { endSession, findSessionId } from "@services/session-refresh.service.js";
 import { revokeUserTokens } from "@services/token-revocation.service.js";
 
 const BCRYPT_ROUNDS = 12;
@@ -508,64 +508,11 @@ export const login = async (data: LoginData) => {
 };
 
 /**
- * Refresh access token
- */
-export const refreshAccessToken = async (refreshToken: string) => {
-  // Spec 053 §3: look up by hash first, then by the plain column for sessions made before the deploy.
-  const session = await prisma.session.findFirst({
-    where: {
-      OR: [{ refreshTokenHash: hashToken(refreshToken) }, { refreshToken }],
-    },
-    include: { user: true },
-  });
-
-  if (!session) {
-    throw new UnauthorizedError("Invalid refresh token");
-  }
-
-  // Check if token expired
-  if (session.expiresAt < new Date()) {
-    await prisma.session.delete({
-      where: { id: session.id },
-    });
-    throw new UnauthorizedError("Refresh token has expired. Please log in again.");
-  }
-
-  // Check if user is still active
-  if (!session.user.isActive) {
-    throw new UnauthorizedError("Account is deactivated");
-  }
-
-  // Generate new access token
-  const authUser: AuthUser = {
-    id: session.user.id,
-    email: session.user.email,
-    role: session.user.role,
-    tokenVersion: session.user.tokenVersion,
-    sessionId: session.id,
-  };
-
-  const { accessToken } = generateTokenPair(authUser);
-
-  return {
-    accessToken,
-  };
-};
-
-/**
  * Logout of one device: its refresh token and its access tokens stop working (spec 071)
  */
 export const logout = async (refreshToken: string) => {
-  const ended = await prisma.session.findMany({
-    where: {
-      OR: [{ refreshTokenHash: hashToken(refreshToken) }, { refreshToken }],
-    },
-    select: { id: true },
-  });
-  const ids = ended.map((session) => session.id);
-  await prisma.session.deleteMany({ where: { id: { in: ids } } });
-  // The access tokens of this login stop now, not when they run out (spec 071)
-  ids.forEach((id) => setCachedSessionLive(id, false));
+  const sessionId = await findSessionId(refreshToken);
+  if (sessionId) await endSession(sessionId);
 
   return {
     message: "Logged out successfully",

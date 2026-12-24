@@ -25,6 +25,7 @@ import {
   verifyEmailSchema,
   requestPasswordResetSchema,
   resetPasswordSchema,
+  refreshSessionSchema,
   refreshTokenSchema,
   changePasswordSchema,
   deleteAccountSchema,
@@ -85,7 +86,7 @@ router.post(
 // Refresh access token
 router.post(
   "/refresh",
-  validateBody(refreshTokenSchema),
+  validateBody(refreshSessionSchema),
   refreshLimiter,
   authController.refreshToken,
 );

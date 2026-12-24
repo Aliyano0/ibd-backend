@@ -10,7 +10,7 @@ Spec: [053-api-security-hardening.md](./053-api-security-hardening.md)
 | 3. Duplicate orders | §5 | ✅ done | 2026-11-30 | 1490 tests pass on local `ibd_test`; lint 0 errors / 280 warnings; required key, replay, 409, 422, stale retake, parallel claims |
 | 4. Bot check | §6 | ⏸ deferred | | Owner decision 6: no Turnstile site/secret keys yet; implement when the owner creates them |
 | 5. Rotation runbook | §8 | ✅ done | 2026-11-30 | `specs/053-secret-rotation-runbook.md`: names, locations, breakage, steps, checks |
-| 6. Refresh rotation | §9, proof first | ⏸ deferred | | Owner decision 6: storefront has not yet proven every refresh path saves the rotated cookie |
+| 6. Refresh rotation | §9, proof first | ✅ built in spec 071 §3 | 2026-12-25 | Works without every path saving the cookie; not released |
 | 7. Rollout | Owner | ⬜ not started | | Signature mode already `enforce` (owner, 2026-12-04); review the open follow-ups below first |
 
 ## Open follow-ups — review before rolling out this branch

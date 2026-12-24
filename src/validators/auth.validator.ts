@@ -73,6 +73,11 @@ export const refreshTokenSchema = z.object({
   refreshToken: z.string().min(1, "Refresh token is required"),
 });
 
+/** `rotate`: the caller can save a new refresh token and wants one (spec 071 §3). */
+export const refreshSessionSchema = refreshTokenSchema.extend({
+  rotate: z.boolean().optional().default(false),
+});
+
 /**
  * Change password validation schema (for authenticated users)
  */
@@ -92,6 +97,7 @@ export const oauthExchangeSchema = z.object({
 });
 
 export type RefreshTokenInput = z.infer<typeof refreshTokenSchema>;
+export type RefreshSessionInput = z.infer<typeof refreshSessionSchema>;
 export type OauthExchangeInput = z.infer<typeof oauthExchangeSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 

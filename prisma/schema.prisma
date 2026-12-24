@@ -56,6 +56,12 @@ model Session {
   // nullable for 7 days so pre-deploy rows can still be looked up. Remove it in a later release.
   refreshToken     String?  @unique
   refreshTokenHash String?  @unique
+  // Spec 071 §3: replacing the refresh token. `refreshTokenHash` is the token the browser is known to have; the next one
+  // is only issued until it is used for the first time.
+  nextTokenId       String?
+  nextIssuedAt      DateTime?
+  previousTokenHash String?
+  confirmedAt       DateTime?
   expiresAt    DateTime
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt

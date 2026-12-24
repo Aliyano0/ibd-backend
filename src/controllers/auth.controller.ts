@@ -5,10 +5,12 @@
 
 import type { Request, Response, NextFunction } from "express";
 import * as authService from "@services/auth.service.js";
+import { refreshAccessToken } from "@services/session-refresh.service.js";
 import { sendSuccess, sendCreated } from "@utils/response.js";
 import type {
   ChangePasswordInput,
   LoginInput,
+  RefreshSessionInput,
   RefreshTokenInput,
   RegisterInput,
   RequestPasswordResetInput,
@@ -89,8 +91,8 @@ export const refreshToken = async (
   next: NextFunction,
 ): Promise<void> => {
   try {
-    const { refreshToken } = req.body as RefreshTokenInput;
-    const result = await authService.refreshAccessToken(refreshToken);
+    const { refreshToken, rotate } = req.body as RefreshSessionInput;
+    const result = await refreshAccessToken(refreshToken, { rotate });
     sendSuccess(res, result, "Token refreshed successfully");
   } catch (error) {
     next(error);

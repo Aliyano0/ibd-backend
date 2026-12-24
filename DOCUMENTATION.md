@@ -447,13 +447,14 @@ Verify user email with token from email link.
 }
 ```
 
-#### POST /auth/refresh-token
-Get new access token using refresh token.
+#### POST /auth/refresh
+Get new access token using refresh token. `rotate` (optional) also gives a new refresh token to save (spec 071 §3).
 
 **Request Body:**
 ```json
 {
-  "refreshToken": "existing-refresh-token"
+  "refreshToken": "existing-refresh-token",
+  "rotate": true
 }
 ```
 
@@ -2039,7 +2040,8 @@ TOKEN_REVOKED` on protected **and** optional-auth routes. The version is raised 
 password reset, both password-change paths, role change, deactivation and account deletion; single-device logout
 removes one session only, and that session's access tokens end with it (claim `sid`, spec 071). The account lock is 10 wrong passwords. Refresh, reset and verification tokens are stored as
 SHA-256 hashes, with a fallback lookup for rows made before the deploy. Details: `specs/053-api-security-hardening.md`,
-`specs/053-api-security-hardening-API.md`. Bot checks and refresh-token rotation are deferred (owner decision 6).
+`specs/053-api-security-hardening-API.md`. Bot checks are deferred (owner decision 6);
+refresh tokens are replaced on use since spec 071.
 
 Spec 053 also adds failure-counted rate limits: login 5/15 min per IP + email and 30/15 min per IP, reset/verify 10/15
 min, password change 5/15 min per user, refresh 60/15 min per token hash, saved-checkout reads 30/15 min. A bearer
@@ -2351,3 +2353,5 @@ manual orders. It works the region out from the address; a region or price sent 
   remembered for 60 seconds in `utils/auth-user-cache.ts`.
 - `services/last-admin.service.ts` keeps at least one active admin when an account is demoted, deactivated or deleted,
   also when two requests arrive together. Details: `specs/071-logout-and-last-admin.md`.
+- `services/session-refresh.service.ts` replaces the refresh token for callers that can save it. The old one works until
+  the new one is used; a replaced one that comes back later ends that login (`[Security]` in the log).

@@ -21,9 +21,9 @@ import {
   login,
   logout,
   logoutAll,
-  refreshAccessToken,
   resetPassword,
 } from "@services/auth.service.js";
+import { refreshAccessToken } from "@services/session-refresh.service.js";
 import { updatePassword } from "@services/user.service.js";
 import { updateUserRole, updateUserStatus } from "@services/admin.service.js";
 import { lockActiveAdmins } from "@services/last-admin.service.js";
