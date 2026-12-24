@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { inStockOrder } from "@utils/stock-order.js";
 
 /**
  * Restocking (Spec 041 §9.2, extracted from `order.service.cancelOrder`).
@@ -20,7 +21,7 @@ export const restockOrderItems = async (
 ): Promise<number> => {
   let restored = 0;
 
-  for (const item of items) {
+  for (const item of inStockOrder(items)) {
     if (item.variantId) {
       await tx.productVariant.update({
         where: { id: item.variantId },

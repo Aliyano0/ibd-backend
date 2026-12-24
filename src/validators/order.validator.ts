@@ -8,6 +8,7 @@ import {
   pakistaniPhoneSchema,
 } from "./shared/order-fields.js";
 import { reportDate } from "./shared/report-date.js";
+import { passwordSchema } from "./auth.validator.js";
 
 // Order Validators
 
@@ -40,7 +41,8 @@ export const createOrderSchema = z
 
     // Optional account creation during checkout
     createAccount: z.boolean().optional().default(false),
-    password: z.string().min(8, "Password must be at least 8 characters").optional(),
+    // The same rules as on the sign-up page (spec 071 §5)
+    password: passwordSchema.optional(),
 
     // Shipping and promo code (for security validation)
     // Required: the delivery cost comes from it, so an order without one used to be charged Rs. 0 (spec 051 §7.7)

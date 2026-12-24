@@ -8,6 +8,7 @@ import {
   isWrapStillAllowed,
   feeForLine,
 } from "@services/gift-wrap.service.js";
+import { lockCart } from "./cart-lock.js";
 import { variantRequiredError } from "./variant-selection.js";
 import { loadDealContext, priceBasket } from "@services/basket.service.js";
 import {
@@ -66,19 +67,19 @@ const CART_INCLUDE = {
  * Get or create cart for user
  */
 export const getOrCreateCart = async (userId: string) => {
-  let cart = await prisma.cart.findUnique({
+  const cart = await prisma.cart.findUnique({
     where: { userId },
     include: CART_INCLUDE,
   });
+  if (cart) return cart;
 
-  if (!cart) {
-    cart = await prisma.cart.create({
-      data: { userId },
-      include: CART_INCLUDE,
-    });
-  }
-
-  return cart;
+  // A customer's first requests often arrive together, from two tabs or devices. Whoever comes second finds the row
+  // there already, which is fine: a plain `create` failed for them (spec 071 §4).
+  await prisma.cart.createMany({ data: [{ userId }], skipDuplicates: true });
+  return prisma.cart.findUniqueOrThrow({
+    where: { userId },
+    include: CART_INCLUDE,
+  });
 };
 
 /**
@@ -263,8 +264,9 @@ export const addToCart = async (userId: string, data: AddToCartData) => {
     }
   }
 
-  // Check stock availability
-  if (product.stockQuantity < data.quantity) {
+  // Check stock availability. A product with options has no stock of its own that counts (spec 061 §11): the chosen
+  // option is checked below, as an order does.
+  if (!data.variantId && product.stockQuantity < data.quantity) {
     throw new BadRequestError(`Insufficient stock. Only ${product.stockQuantity} items available`);
   }
 
@@ -293,41 +295,54 @@ export const addToCart = async (userId: string, data: AddToCartData) => {
     }
   }
 
-  // Get or create cart
   const cart = await getOrCreateCart(userId);
 
-  // Check if item already exists in cart
-  const existingItem = await prisma.cartItem.findFirst({
-    where: {
-      cartId: cart.id,
-      productId: data.productId,
-      variantId: data.variantId || null,
-    },
-  });
+  // The same product added twice at once, from two tabs or devices, must stay one line with both quantities: the
+  // storefront shows one line per product, and an order would charge for two (spec 071 §5).
+  await prisma.$transaction(async (tx) => {
+    await lockCart(tx, cart.id);
+    const [existingItem, ...doubles] = await tx.cartItem.findMany({
+      where: {
+        cartId: cart.id,
+        productId: data.productId,
+        variantId: data.variantId || null,
+      },
+      orderBy: { createdAt: "asc" },
+    });
 
-  if (existingItem) {
-    // Update quantity if item already exists
-    const newQuantity = existingItem.quantity + data.quantity;
-
-    // Check stock for new quantity
-    if (data.variantId) {
-      const variant = await prisma.productVariant.findUnique({
-        where: { id: data.variantId },
+    if (!existingItem) {
+      await tx.cartItem.create({
+        data: {
+          cartId: cart.id,
+          productId: data.productId,
+          variantId: data.variantId || null,
+          quantity: data.quantity,
+          giftWrap: wantsWrap,
+          giftMessage: wantsWrap ? (data.giftMessage ?? null) : null,
+        },
       });
-      if (variant && variant.stockQuantity < newQuantity) {
-        throw new BadRequestError(
-          `Cannot add ${data.quantity} more. Only ${variant.stockQuantity - existingItem.quantity} additional items available`,
-        );
-      }
-    } else {
-      if (product.stockQuantity < newQuantity) {
-        throw new BadRequestError(
-          `Cannot add ${data.quantity} more. Only ${product.stockQuantity - existingItem.quantity} additional items available`,
-        );
-      }
+      return;
     }
 
-    await prisma.cartItem.update({
+    // Lines doubled before this rule are joined again
+    const held = doubles.reduce((sum, line) => sum + line.quantity, existingItem.quantity);
+    const newQuantity = held + data.quantity;
+
+    // Check stock for the new quantity
+    const variant = data.variantId
+      ? await tx.productVariant.findUnique({ where: { id: data.variantId } })
+      : null;
+    const available = variant?.stockQuantity ?? product.stockQuantity;
+    if (available < newQuantity) {
+      throw new BadRequestError(
+        `Cannot add ${data.quantity} more. Only ${Math.max(0, available - held)} additional items available`,
+      );
+    }
+
+    if (doubles.length > 0) {
+      await tx.cartItem.deleteMany({ where: { id: { in: doubles.map((line) => line.id) } } });
+    }
+    await tx.cartItem.update({
       where: { id: existingItem.id },
       data: {
         quantity: newQuantity,
@@ -335,19 +350,7 @@ export const addToCart = async (userId: string, data: AddToCartData) => {
         ...(wantsWrap && { giftWrap: true, giftMessage: data.giftMessage ?? null }),
       },
     });
-  } else {
-    // Add new item to cart
-    await prisma.cartItem.create({
-      data: {
-        cartId: cart.id,
-        productId: data.productId,
-        variantId: data.variantId || null,
-        quantity: data.quantity,
-        giftWrap: wantsWrap,
-        giftMessage: wantsWrap ? (data.giftMessage ?? null) : null,
-      },
-    });
-  }
+  });
 
   // Return updated cart
   return await getCart(userId);
@@ -516,25 +519,29 @@ export const addKitToCart = async (
   const choices = canonicalChoices(first!);
   const key = choicesKey(choices);
 
-  const existing = await prisma.cartKit.findUnique({
-    where: { cartId_kitId_choicesKey: { cartId: cart.id, kitId: data.kitId, choicesKey: key } },
-  });
+  const line = { cartId: cart.id, kitId: data.kitId, choicesKey: key };
+  const assertFits = (quantity: number) => {
+    if (quantity > MAX_KITS_PER_LINE) {
+      throw new BadRequestError(
+        `At most ${MAX_KITS_PER_LINE} of the same kit on one line. Add it again with a different choice if you need more.`,
+      );
+    }
+  };
+  const existing = await prisma.cartKit.findUnique({ where: { cartId_kitId_choicesKey: line } });
   const quantity = (existing?.quantity ?? 0) + data.quantity;
-  if (quantity > MAX_KITS_PER_LINE) {
-    throw new BadRequestError(
-      `At most ${MAX_KITS_PER_LINE} of the same kit on one line. Add it again with a different choice if you need more.`,
-    );
-  }
+  assertFits(quantity);
   const [total] = await resolveKits([{ kitId: data.kitId, quantity, choices }]);
   assertKitsOrderable(total ? [total] : []);
 
-  if (existing) {
-    await prisma.cartKit.update({ where: { id: existing.id }, data: { quantity } });
-  } else {
-    await prisma.cartKit.create({
-      data: { cartId: cart.id, kitId: data.kitId, quantity, choices, choicesKey: key },
+  await prisma.$transaction(async (tx) => {
+    await lockCart(tx, cart.id); // the same kit added twice at once: as in `addToCart`
+    const saved = await tx.cartKit.upsert({
+      where: { cartId_kitId_choicesKey: line },
+      create: { ...line, quantity: data.quantity, choices },
+      update: { quantity: { increment: data.quantity } },
     });
-  }
+    assertFits(saved.quantity);
+  });
   return getCart(userId);
 };
 

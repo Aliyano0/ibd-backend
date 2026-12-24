@@ -1,3 +1,4 @@
+import { inStockOrder } from "@utils/stock-order.js";
 import type { OrderStatus, PaymentMethod, PaymentStatus, Prisma } from "@prisma/client";
 import { prisma } from "@config/database.js";
 import { BadRequestError } from "@utils/errors.js";
@@ -362,7 +363,7 @@ export const decrementOrderStock = async (
   tx: Prisma.TransactionClient,
   orderItems: PreparedOrderItem[],
 ): Promise<void> => {
-  for (const item of orderItems) {
+  for (const item of inStockOrder(orderItems)) {
     if (item.variantId) {
       const result = await tx.productVariant.updateMany({
         where: {

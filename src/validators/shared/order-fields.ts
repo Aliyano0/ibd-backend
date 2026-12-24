@@ -58,4 +58,13 @@ export const checkoutItemSchema = z.object({
   giftMessage: giftMessageSchema,
 });
 
-export const guestEmailSchema = z.string().email("Valid email is required").optional();
+/**
+ * In small letters, as the sign-up page stores it. An account made at checkout with a capital in its address could never
+ * sign in, because signing in looks for small letters (spec 071 §5).
+ */
+export const guestEmailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .email("Valid email is required")
+  .optional();

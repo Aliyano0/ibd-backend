@@ -20,6 +20,7 @@ import {
   sendOrderDeliveredEmail,
   sendOrderShippedEmail,
 } from "./email.service.js";
+import { lockCart } from "./cart-lock.js";
 import { variantRequiredError } from "./variant-selection.js";
 import {
   ORDER_CREATE_INCLUDE,
@@ -36,6 +37,7 @@ import {
   type CheckedLine,
   type PreparedOrderItem,
 } from "@services/order-shared.js";
+import { resendVerificationEmail } from "@services/auth.service.js";
 import { priceDelivery } from "@services/delivery-pricing.js";
 import { orderFilterWhere } from "@services/order-filters.js";
 import { buildOrderReceiptData } from "./order-email.service.js";
@@ -150,6 +152,69 @@ const toCustomerOrder = <T extends Record<string, unknown>>(order: T): T => {
   return copy as T;
 };
 
+type PricedCart = {
+  id: string;
+  items: { id: string; quantity: number; giftWrap: boolean }[];
+  kits: { id: string; quantity: number }[];
+};
+
+/**
+ * Holds the cart and makes sure it still has the lines that were priced. Otherwise it was ordered or changed in another
+ * tab or on another device, and this order would be a second one, or not what the customer saw (spec 071 §5).
+ */
+const assertCartUnchanged = async (
+  tx: Prisma.TransactionClient,
+  priced: PricedCart,
+): Promise<void> => {
+  await lockCart(tx, priced.id);
+  const [items, kits] = [
+    await tx.cartItem.findMany({ where: { cartId: priced.id } }),
+    await tx.cartKit.findMany({ where: { cartId: priced.id } }),
+  ];
+  const same =
+    priced.items.every((line) =>
+      items.some(
+        (now) =>
+          now.id === line.id && now.quantity === line.quantity && now.giftWrap === line.giftWrap,
+      ),
+    ) &&
+    priced.kits.every((line) =>
+      kits.some((now) => now.id === line.id && now.quantity === line.quantity),
+    );
+  if (!same) {
+    throw new BadRequestError(
+      "Your cart changed while the order was being placed, maybe in another tab or on another device. Please check your cart and your orders, then try again.",
+    );
+  }
+};
+
+/**
+ * Counts one use of a promo code, unless its last use was taken since the order was priced. The update holds the row, so
+ * orders with the same code take turns and the limits are checked against what is really there (spec 071 §5).
+ */
+const usePromoCode = async (
+  tx: Prisma.TransactionClient,
+  promoCodeId: string,
+  userId: string | undefined,
+): Promise<void> => {
+  const promo = await tx.promoCode.update({
+    where: { id: promoCodeId },
+    data: { usageCount: { increment: 1 } },
+  });
+  if (promo.usageLimit && promo.usageCount > promo.usageLimit) {
+    throw new BadRequestError("This promo code has reached its usage limit");
+  }
+  if (userId && promo.perUserLimit) {
+    // This order is saved already, so it is one of them
+    const used = await tx.order.count({ where: { userId, promoCodeId } });
+    if (used > promo.perUserLimit) {
+      throw new BadRequestError(
+        "You have already used this promo code the maximum number of times",
+      );
+    }
+  }
+};
+
 /**
  * Create order from user's cart (authenticated) or request body (guest)
  */
@@ -177,7 +242,8 @@ export const createOrder = async (
   let autoDiscountName: string | null = null;
   // Gift wrap (spec 047): the switch and the fee come from the server's settings, never from the request
   const wrapCtx = await getGiftWrapContext();
-  let cartId: string | null = null;
+  /** A customer's cart as it was priced: the order takes exactly these lines (spec 071 §5) */
+  let pricedCart: PricedCart | null = null;
 
   // Each line is checked first, then every line is priced together: a quantity deal counts units across lines
   // (spec 057 §5.2), so no line's price is known until all of them are.
@@ -214,7 +280,7 @@ export const createOrder = async (
       throw new BadRequestError("Cart is empty");
     }
 
-    cartId = cart.id;
+    pricedCart = cart;
     kitRequests = cart.kits.map((entry) => ({
       kitId: entry.kitId,
       quantity: entry.quantity,
@@ -394,6 +460,8 @@ export const createOrder = async (
 
   // Create order in transaction
   const order = await prisma.$transaction(async (tx) => {
+    if (pricedCart) await assertCartUnchanged(tx, pricedCart);
+
     // Handle optional account creation for guests
     let newUserId = userId;
 
@@ -465,26 +533,14 @@ export const createOrder = async (
     // Reduce stock for each item atomically (prevents race conditions)
     await decrementOrderStock(tx, orderItems);
 
-    // Clear cart for authenticated users
-    if (!isGuest && cartId) {
-      await tx.cartItem.deleteMany({
-        where: { cartId },
-      });
-      await tx.cartKit.deleteMany({
-        where: { cartId },
-      });
+    // Take the ordered lines out of the customer's cart. Something added meanwhile was not ordered, so it stays.
+    if (pricedCart) {
+      await tx.cartItem.deleteMany({ where: { id: { in: pricedCart.items.map((i) => i.id) } } });
+      await tx.cartKit.deleteMany({ where: { id: { in: pricedCart.kits.map((k) => k.id) } } });
     }
 
-    // Increment promo code usage count
     if (promoCodeId) {
-      await tx.promoCode.update({
-        where: { id: promoCodeId },
-        data: {
-          usageCount: {
-            increment: 1,
-          },
-        },
-      });
+      await usePromoCode(tx, promoCodeId, userId);
 
       logger.info("Promo code usage incremented", {
         promoCodeId,
@@ -655,6 +711,15 @@ export const createOrder = async (
     } catch (emailError) {
       // Log email error but don't fail the order creation
       logger.error(`Failed to send order emails for order ${order.id}:`, emailError);
+    }
+  }
+
+  // An account made with this order must be verified before the first sign-in, like one from the sign-up page
+  if (isGuest && order.userId && data.guestEmail) {
+    try {
+      await resendVerificationEmail(data.guestEmail);
+    } catch (emailError) {
+      logger.error(`Failed to send the verification email for order ${order.id}:`, emailError);
     }
   }
 

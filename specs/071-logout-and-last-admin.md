@@ -55,3 +55,29 @@ token.
 
 **Going back** to the older backend after the release signs out people whose browser holds a successor that was not used
 yet. The columns can stay.
+
+## 4. A customer's first cart
+Found by the repeated sign-in tests; older than this spec. The cart row is made when it is first asked for. When several
+requests asked at once (two tabs, or devices signing in together), one made it and the others failed with `409`. At
+sign-in the storefront then skipped sending the guest's items to the account until the next page load, so an item could be
+missing from an order. `getOrCreateCart` now adds the row only if it is not there and reads it back.
+
+## 5. Carts and orders at the same moment
+Found on 2026-12-25 by testing the cart and checkout against a running backend. All older than this spec.
+
+| Fault | Now |
+|---|---|
+| One product added several times at once became two or three lines | `addToCart` and `addKitToCart` hold the cart (`lockCart`, `src/services/cart-lock.ts`); lines doubled before are joined at the next add |
+| One cart ordered from two tabs gave two orders, 4 times of 4: each tab has its own idempotency key | The order holds the cart and refuses (`400`, "Your cart changed…") unless the lines it priced are still there with the same quantity and wrap |
+| Something added while the order was being placed was deleted, 5 times of 8 | Only the ordered lines leave the cart |
+| A promo code for one use worked on 4 orders placed at once | The use is counted first, which holds the code's row, then both limits are checked (`usePromoCode`) |
+| Orders with the same products in another sequence blocked each other: 43 of 48 refused with "Database operation failed" | Stock is always written in one sequence (`src/utils/stock-order.ts`), by orders and by cancellations |
+| An option in stock could not be added when the product's own number was 0, which does not count for such products (spec 061 §11) | The cart checks the option only, as the order does |
+| An account made at checkout kept capitals in its address, so it could never sign in, and a second account for the same address was possible | `guestEmailSchema` trims and uses small letters |
+| Such an account never got its verification email, without which it cannot sign in | Sent after the order; a failure is logged and does not touch the order |
+| Checkout accepted a password the sign-up page refuses | Same rules (`passwordSchema`), answer `422` |
+
+An account already saved with capitals is not repaired by this; look for them after the release:
+`select id, email from users where email <> lower(email)`.
+
+No migration. An older storefront works with it: a guest's weak password is then refused by the server with its reason.

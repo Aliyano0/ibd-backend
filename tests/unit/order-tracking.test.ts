@@ -26,6 +26,9 @@ jest.unstable_mockModule("@services/email.service.js", () => ({
   sendOrderPendingVerificationEmail: jest.fn(),
   sendAdminPaymentReceiptEmail: jest.fn(),
 }));
+jest.unstable_mockModule("@services/auth.service.js", () => ({
+  resendVerificationEmail: jest.fn(),
+}));
 jest.unstable_mockModule("@services/order-stock.service.js", () => ({
   restockOrderItems: jest.fn(),
 }));

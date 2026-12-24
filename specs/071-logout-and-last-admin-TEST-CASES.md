@@ -22,4 +22,15 @@
 | RR-7 | False signature ends nothing; logging out works with an unused successor; a login from before the release is taken along | ✅ same |
 | RR-8 | Browser with access tokens of about 2 seconds: 72 pages in 3 tabs, admin pages, lost answers, a stolen cookie | ✅ 2026-12-25, frontend 072 RT-1 to RT-4 |
 | RR-9 | On the live site: no `[Security] A replaced refresh token` lines from ordinary customers in the first days | ⬜ after the release |
+| CA-1 | 8 requests at once for a customer without a cart: one cart, no error; 4 different products added at once: all kept | ✅ `cart-first-use.db`; both fail on the old code |
+| CA-2 | Guests on 3 devices, one item each, sign in to the same account at once, 3 rounds | ✅ browser, 2026-12-25: all 3 items each time; old code lost 2 of 3 in one round |
 | LO-6 | On the live site: log out, sign in again | ⬜ after the release |
+| CO-1 | One product added 3 times at once: one line with every piece; old doubled lines are joined and counted against the stock | ✅ `cart-order-races.db` |
+| CO-2 | One cart ordered from 3 tabs at once: one order, stock taken once | ✅ same; browser with two tabs, 2026-12-25 |
+| CO-3 | Something added while ordering is in the order or still in the cart | ✅ same |
+| CO-4 | A code for 2 uses, 5 orders at once: 2 orders | ✅ same |
+| CO-5 | 10 orders at once with the same 5 products in opposite sequences: none refused | ✅ same; 48 orders against a running backend |
+| CO-6 | An option in stock while the product's own number is 0 | ✅ same |
+| CO-7 | Account at checkout: small letters, one verification link, sign-in after verifying, no second account, weak password refused | ✅ same |
+| CO-8 | Last piece, 4 orders at once: one order; false total, quantity 0, -1, 1.5 and a million: refused | ✅ running backend, 2026-12-25 |
+| CO-9 | On the live site: no account addresses with capitals left (query in §5) | ⬜ after the release |

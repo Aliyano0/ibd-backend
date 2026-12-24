@@ -2353,5 +2353,9 @@ manual orders. It works the region out from the address; a region or price sent 
   remembered for 60 seconds in `utils/auth-user-cache.ts`.
 - `services/last-admin.service.ts` keeps at least one active admin when an account is demoted, deactivated or deleted,
   also when two requests arrive together. Details: `specs/071-logout-and-last-admin.md`.
+- Adding to a cart and placing its order take turns (`lockCart`). `POST /orders` answers `400` when the customer's cart
+  changed since it was priced, and only the ordered lines leave the cart.
+- `POST /orders` with `createAccount`: the address is saved in small letters, `password` follows the sign-up rules
+  (`422` otherwise), and the verification email is sent, because the account cannot sign in before it is verified (§5).
 - `services/session-refresh.service.ts` replaces the refresh token for callers that can save it. The old one works until
   the new one is used; a replaced one that comes back later ends that login (`[Security]` in the log).
