@@ -94,7 +94,8 @@
     "typescript-eslint": "^8.72.0"
   },
   "overrides": {
-    "effect": "3.22.5"
+    "effect": "3.22.5",
+    "mysql2": "3.25.0"
   },
   "keywords": [
     "e-commerce",
