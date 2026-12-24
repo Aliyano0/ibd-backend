@@ -82,6 +82,7 @@ describe("every sample email", () => {
       expect(images[0]).toContain('src="https://iqbalbookdepot.com/ibd-logo-main.png"');
       expect(images[0]).toContain('alt="Iqbal Book Depot"');
       expect(sample.html).toContain("Sat – Thu: 10am – 10pm");
+      expect(sample.html).toContain("Friday: 10am – 1pm, 4pm – 8pm");
       expect(sample.html).toContain('href="https://wa.me/923332359864"');
       expect(sample.html).toContain("Chat on WhatsApp");
       expect(sample.html).toContain('href="https://shop.example.test/track-order"');
