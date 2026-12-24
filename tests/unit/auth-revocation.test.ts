@@ -27,16 +27,17 @@ const userUpdate = jest.fn(async ({ data }: { data: Record<string, unknown> }) =
   return row;
 });
 const sessionDeleteMany = jest.fn(async () => ({ count: 1 }));
+const sessionFindUnique = jest.fn(async (): Promise<{ id: string } | null> => ({ id: "s-1" }));
 
 jest.unstable_mockModule("@config/database.js", () => ({
   prisma: {
     user: { findUnique, update: userUpdate },
-    session: { deleteMany: sessionDeleteMany },
+    session: { deleteMany: sessionDeleteMany, findUnique: sessionFindUnique },
   },
 }));
 
 const { authenticate, optionalAuthenticate } = await import("@middleware/auth.middleware.js");
-const { clearAuthUserCache } = await import("@utils/auth-user-cache.js");
+const { clearAuthUserCache, setCachedSessionLive } = await import("@utils/auth-user-cache.js");
 const { revokeUserTokens } = await import("@services/token-revocation.service.js");
 
 const tokenFor = (version?: number, role = USER_ROLES.USER, id = "user-1"): string =>
@@ -127,6 +128,58 @@ describe("spec 053 §3 — access tokens follow the user row", () => {
     clearAuthUserCache();
     await run(authenticate, tokenFor(0));
     expect(findUnique).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("spec 071 — access tokens follow their login", () => {
+  const token = () =>
+    generateAccessToken({
+      id: "user-1",
+      email: "buyer@example.com",
+      role: USER_ROLES.USER,
+      tokenVersion: 0,
+      sessionId: "s-1",
+    });
+
+  beforeEach(() => {
+    row = {
+      id: "user-1",
+      email: "buyer@example.com",
+      role: USER_ROLES.USER,
+      tokenVersion: 0,
+      isActive: true,
+    };
+    sessionFindUnique.mockReset().mockResolvedValue({ id: "s-1" });
+    clearAuthUserCache();
+  });
+
+  it("asks for the login once a minute, not on every request", async () => {
+    expect((await run(authenticate, token())).next).toHaveBeenCalledWith();
+    expect((await run(authenticate, token())).next).toHaveBeenCalledWith();
+    expect(sessionFindUnique).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a token whose login is gone, on optional routes too", async () => {
+    sessionFindUnique.mockResolvedValue(null);
+    for (const middleware of [authenticate, optionalAuthenticate]) {
+      const { next } = await run(middleware, token());
+      expect(revokedError(next)?.code).toBe(ERROR_CODES.TOKEN_REVOKED);
+    }
+  });
+
+  it("a logout during the check wins: the login is not put back", async () => {
+    sessionFindUnique.mockImplementation(async () => {
+      setCachedSessionLive("s-1", false); // the logout finishes after this read saw the row
+      return { id: "s-1" };
+    });
+    expect(revokedError((await run(authenticate, token())).next)?.code).toBe(
+      ERROR_CODES.TOKEN_REVOKED,
+    );
+  });
+
+  it("lets a token made before the release through, without a question", async () => {
+    expect((await run(authenticate, oldToken())).next).toHaveBeenCalledWith();
+    expect(sessionFindUnique).not.toHaveBeenCalled();
   });
 });
 

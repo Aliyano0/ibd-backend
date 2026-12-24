@@ -4,10 +4,16 @@
  */
 
 import bcrypt from "bcryptjs";
-import crypto from "crypto";
+import crypto, { randomUUID } from "crypto";
 import { prisma } from "@config/database.js";
 import { generateTokenPair } from "@config/jwt.js";
-import { BadRequestError, UnauthorizedError, ConflictError, NotFoundError } from "@utils/errors.js";
+import {
+  BadRequestError,
+  UnauthorizedError,
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+} from "@utils/errors.js";
 import type { AuthUser } from "@/src/types/express.js";
 import type { User } from "@prisma/client";
 import {
@@ -21,6 +27,8 @@ import {
   isSuspiciousPhoneNumber,
 } from "@utils/emailValidation.js";
 import { hashToken } from "@utils/token-hash.js";
+import { setCachedSessionLive } from "@utils/auth-user-cache.js";
+import { hasOtherActiveAdmin } from "@services/last-admin.service.js";
 import { revokeUserTokens } from "@services/token-revocation.service.js";
 
 const BCRYPT_ROUNDS = 12;
@@ -386,15 +394,18 @@ export const resendVerificationEmail = async (email: string) => {
 export const startSession = async (
   user: Pick<User, "id" | "email" | "role" | "tokenVersion">,
 ): Promise<{ accessToken: string; refreshToken: string }> => {
+  const sessionId = randomUUID(); // in the access token too, so logging out ends it (spec 071)
   const authUser: AuthUser = {
     id: user.id,
     email: user.email,
     role: user.role,
     tokenVersion: user.tokenVersion,
+    sessionId,
   };
   const tokens = generateTokenPair(authUser);
   await prisma.session.create({
     data: {
+      id: sessionId,
       userId: user.id,
       refreshToken: null,
       refreshTokenHash: hashToken(tokens.refreshToken),
@@ -531,6 +542,7 @@ export const refreshAccessToken = async (refreshToken: string) => {
     email: session.user.email,
     role: session.user.role,
     tokenVersion: session.user.tokenVersion,
+    sessionId: session.id,
   };
 
   const { accessToken } = generateTokenPair(authUser);
@@ -541,14 +553,19 @@ export const refreshAccessToken = async (refreshToken: string) => {
 };
 
 /**
- * Logout (invalidate refresh token)
+ * Logout of one device: its refresh token and its access tokens stop working (spec 071)
  */
 export const logout = async (refreshToken: string) => {
-  await prisma.session.deleteMany({
+  const ended = await prisma.session.findMany({
     where: {
       OR: [{ refreshTokenHash: hashToken(refreshToken) }, { refreshToken }],
     },
+    select: { id: true },
   });
+  const ids = ended.map((session) => session.id);
+  await prisma.session.deleteMany({ where: { id: { in: ids } } });
+  // The access tokens of this login stop now, not when they run out (spec 071)
+  ids.forEach((id) => setCachedSessionLive(id, false));
 
   return {
     message: "Logged out successfully",
@@ -769,9 +786,17 @@ export const deleteAccount = async (userId: string, password?: string) => {
   }
 
   // Soft delete: set isActive to false
-  await prisma.user.update({
-    where: { id: userId },
-    data: { isActive: false },
+  await prisma.$transaction(async (tx) => {
+    // The same rule as for demoting and deactivating: the shop always keeps an admin (spec 071)
+    if (user.role === "ADMIN" && !(await hasOtherActiveAdmin(tx, userId))) {
+      throw new ForbiddenError(
+        "You are the only admin. Make someone else an admin before you delete this account.",
+      );
+    }
+    await tx.user.update({
+      where: { id: userId },
+      data: { isActive: false },
+    });
   });
 
   // Invalidate every login, not just the refresh sessions.

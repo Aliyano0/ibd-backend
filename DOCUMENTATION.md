@@ -458,9 +458,14 @@ Get new access token using refresh token.
 ```
 
 #### POST /auth/logout
-Invalidate current refresh token.
+End this login: its refresh token and access tokens stop working at once; other devices stay signed in (spec 071).
 
-**Headers:** `Authorization: Bearer <access_token>`
+**Request Body:**
+```json
+{
+  "refreshToken": "existing-refresh-token"
+}
+```
 
 #### POST /auth/forgot-password
 Request password reset email.
@@ -2031,8 +2036,8 @@ Format, rollout and secret rotation: `specs/051-production-foundation-and-signed
 Access and refresh JWTs carry `tv` (tokens without it count as 0, so the deploy signs nobody out). `authenticate` reads a
 60-second cached user row: the role comes from that row, and a missing, inactive or version-mismatched user gets `401
 TOKEN_REVOKED` on protected **and** optional-auth routes. The version is raised and sessions deleted on logout-all,
-password reset, both password-change paths, role change, deactivation and account deletion; single-device logout still
-removes one session only. The account lock is 10 wrong passwords. Refresh, reset and verification tokens are stored as
+password reset, both password-change paths, role change, deactivation and account deletion; single-device logout
+removes one session only, and that session's access tokens end with it (claim `sid`, spec 071). The account lock is 10 wrong passwords. Refresh, reset and verification tokens are stored as
 SHA-256 hashes, with a fallback lookup for rows made before the deploy. Details: `specs/053-api-security-hardening.md`,
 `specs/053-api-security-hardening-API.md`. Bot checks and refresh-token rotation are deferred (owner decision 6).
 
@@ -2339,3 +2344,10 @@ the method's own prices; the other regions use `ShippingRate` rows (`PUT /shippi
 `priceDelivery` (`src/services/delivery-pricing.ts`) is the one price rule for quotes, web orders, saved checkouts and
 manual orders. It works the region out from the address; a region or price sent by a browser is never used. Orders store
 `shippingRegion`. Details: `specs/063-delivery-prices-by-region.md` and `-API.md`.
+
+## Logging out and the last admin (spec 071)
+
+- Access tokens carry `sid`, their `sessions` row. A token whose row is gone gets `401 TOKEN_REVOKED`; the check is
+  remembered for 60 seconds in `utils/auth-user-cache.ts`.
+- `services/last-admin.service.ts` keeps at least one active admin when an account is demoted, deactivated or deleted,
+  also when two requests arrive together. Details: `specs/071-logout-and-last-admin.md`.

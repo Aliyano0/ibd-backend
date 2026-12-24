@@ -11,6 +11,7 @@ import type {
 } from "@validators/admin.validator.js";
 import { NotFoundError, ForbiddenError } from "@utils/errors.js";
 import { REVENUE_STATUSES } from "@services/order-filters.js";
+import { hasOtherActiveAdmin } from "@services/last-admin.service.js";
 import { revokeUserTokens } from "@services/token-revocation.service.js";
 
 // Query blocks used by more than one answer below
@@ -397,33 +398,32 @@ export const getUsers = async (query: UserListQuery) => {
  * Update user role
  */
 export const updateUserRole = async (userId: string, data: UpdateUserRoleData) => {
-  // Check if user exists
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-  });
-
-  if (!user) {
-    throw new NotFoundError("User not found");
-  }
-
-  // Never leave the shop without an active admin: demoting the last one would lock everyone out of Users,
-  // Features and Shipping with no way back except the database (spec 048).
-  if (user.role === "ADMIN" && data.role !== "ADMIN") {
-    const otherActiveAdmins = await prisma.user.count({
-      where: { role: "ADMIN", isActive: true, id: { not: userId } },
+  const updatedUser = await prisma.$transaction(async (tx) => {
+    const user = await tx.user.findUnique({
+      where: { id: userId },
     });
-    if (otherActiveAdmins < 1) {
+
+    if (!user) {
+      throw new NotFoundError("User not found");
+    }
+
+    // Never leave the shop without an active admin: demoting the last one would lock everyone out of Users,
+    // Features and Shipping with no way back except the database (spec 048).
+    if (
+      user.role === "ADMIN" &&
+      data.role !== "ADMIN" &&
+      !(await hasOtherActiveAdmin(tx, userId))
+    ) {
       throw new ForbiddenError("Cannot change the role of the last active admin");
     }
-  }
 
-  // Update user role
-  const updatedUser = await prisma.user.update({
-    where: { id: userId },
-    data: {
-      role: data.role,
-    },
-    select: UPDATED_USER_SELECT,
+    return tx.user.update({
+      where: { id: userId },
+      data: {
+        role: data.role,
+      },
+      select: UPDATED_USER_SELECT,
+    });
   });
 
   // Spec 053 §3: an old access token carries the old role. End all logins so a
@@ -437,36 +437,27 @@ export const updateUserRole = async (userId: string, data: UpdateUserRoleData) =
  * Update user status (activate/deactivate)
  */
 export const updateUserStatus = async (userId: string, data: UpdateUserStatusData) => {
-  // Check if user exists
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-  });
-
-  if (!user) {
-    throw new NotFoundError("User not found");
-  }
-
-  // Prevent deactivating the last admin
-  if (!data.isActive && user.role === "ADMIN") {
-    const adminCount = await prisma.user.count({
-      where: {
-        role: "ADMIN",
-        isActive: true,
-      },
+  const updatedUser = await prisma.$transaction(async (tx) => {
+    const user = await tx.user.findUnique({
+      where: { id: userId },
     });
 
-    if (adminCount <= 1) {
+    if (!user) {
+      throw new NotFoundError("User not found");
+    }
+
+    // Prevent deactivating the last admin
+    if (!data.isActive && user.role === "ADMIN" && !(await hasOtherActiveAdmin(tx, userId))) {
       throw new ForbiddenError("Cannot deactivate the last active admin user");
     }
-  }
 
-  // Update user status
-  const updatedUser = await prisma.user.update({
-    where: { id: userId },
-    data: {
-      isActive: data.isActive,
-    },
-    select: UPDATED_USER_SELECT,
+    return tx.user.update({
+      where: { id: userId },
+      data: {
+        isActive: data.isActive,
+      },
+      select: UPDATED_USER_SELECT,
+    });
   });
 
   // Spec 053 §3: deactivation must end logins immediately. Reactivation already

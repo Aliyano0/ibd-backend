@@ -8,42 +8,72 @@ import { ERROR_CODES, STAFF_ROLES } from "@utils/constants.js";
 import {
   dropCachedAuthUser,
   getCachedAuthUser,
+  getCachedSessionLive,
   setCachedAuthUser,
+  setCachedSessionLive,
+  type CachedAuthUser,
 } from "@utils/auth-user-cache.js";
+
+const readUserRow = async (userId: string): Promise<CachedAuthUser | null> => {
+  const cached = getCachedAuthUser(userId);
+  if (cached) return cached;
+
+  const found = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      email: true,
+      role: true,
+      tokenVersion: true,
+      isActive: true,
+    },
+  });
+  if (!found) return null;
+
+  const row = {
+    id: found.id,
+    email: found.email,
+    role: found.role,
+    tokenVersion: found.tokenVersion,
+    isActive: found.isActive,
+  };
+  setCachedAuthUser(userId, row);
+  return row;
+};
+
+/**
+ * Spec 071: the login behind the token still exists; logging out deletes it. A token without a session id was made
+ * before that spec and lives at most 15 minutes, so it is let through: the release signs nobody out.
+ */
+const isSessionLive = async (sessionId: string | undefined): Promise<boolean> => {
+  if (!sessionId) return true;
+  const cached = getCachedSessionLive(sessionId);
+  if (cached !== undefined) return cached;
+
+  const found = await prisma.session.findUnique({
+    where: { id: sessionId },
+    select: { id: true },
+  });
+  setCachedSessionLive(sessionId, found !== null);
+  // Read back: a logout that finished while this query ran has the last word
+  return getCachedSessionLive(sessionId) ?? found !== null;
+};
 
 /**
  * Spec 053 §3: a valid JWT is not sufficient. The user row must still exist,
- * be active and carry the same tokenVersion. The role is taken from the row so
- * a role change or deactivation ends an old access token before it expires.
+ * be active and carry the same tokenVersion, and the login must not have been
+ * logged out (spec 071). The role is taken from the row so a role change or
+ * deactivation ends an old access token before it expires.
  */
 const resolveAuthUser = async (token: string): Promise<AuthUser> => {
   const claims = verifyAccessToken(token);
-  let row = getCachedAuthUser(claims.id);
+  const [row, sessionLive] = await Promise.all([
+    readUserRow(claims.id),
+    isSessionLive(claims.sessionId),
+  ]);
 
-  if (!row) {
-    const found = await prisma.user.findUnique({
-      where: { id: claims.id },
-      select: {
-        id: true,
-        email: true,
-        role: true,
-        tokenVersion: true,
-        isActive: true,
-      },
-    });
-
-    if (!found) {
-      throw new UnauthorizedError("Session is no longer valid", ERROR_CODES.TOKEN_REVOKED);
-    }
-
-    row = {
-      id: found.id,
-      email: found.email,
-      role: found.role,
-      tokenVersion: found.tokenVersion,
-      isActive: found.isActive,
-    };
-    setCachedAuthUser(claims.id, row);
+  if (!row || !sessionLive) {
+    throw new UnauthorizedError("Session is no longer valid", ERROR_CODES.TOKEN_REVOKED);
   }
 
   if (!row.isActive || claims.tokenVersion !== row.tokenVersion) {

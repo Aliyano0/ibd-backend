@@ -7,6 +7,8 @@ export interface AuthUser {
   role: UserRole;
   /** Spec 053 §3: compared with the user row's tokenVersion on every request. An absent value means 0. */
   tokenVersion?: number;
+  /** Spec 071: the login (`sessions` row) the token belongs to. Absent in tokens made before that spec. */
+  sessionId?: string;
 }
 
 declare global {

@@ -24,7 +24,7 @@ No new endpoints in phase 1. The changes are to how an existing bearer token is 
 A raised `tokenVersion` plus session deletion happens on: `POST /auth/logout-all`, password reset, both password-change
 paths (`POST /auth/change-password` and `PUT /users/password`), admin role change (`PUT /admin/users/:id/role`),
 deactivation (`PUT /admin/users/:id/status`), and `DELETE /auth/account`. Single-device `POST /auth/logout` removes one
-refresh session only. The account lock threshold is now 10 wrong passwords (the new per-email limiter stops earlier).
+session only; since spec 071 its access tokens end with it. The account lock threshold is now 10 wrong passwords (the new per-email limiter stops earlier).
 
 ## Stored tokens
 

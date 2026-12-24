@@ -21,6 +21,8 @@ interface TokenPayload {
   role: string;
   /** Spec 053 §3: token version. Tokens made before this field existed count as 0. */
   tv?: number;
+  /** Spec 071: id of the login's `sessions` row, so logging out ends the access token too. */
+  sid?: string;
 }
 
 /**
@@ -32,6 +34,7 @@ export const generateAccessToken = (user: AuthUser): string => {
     email: user.email,
     role: user.role,
     tv: user.tokenVersion ?? 0,
+    ...(user.sessionId ? { sid: user.sessionId } : {}),
   };
 
   return jwt.sign(payload, JWT_SECRET, {
@@ -71,6 +74,7 @@ export const verifyAccessToken = (token: string): AuthUser => {
       email: decoded.email,
       role: decoded.role as UserRole,
       tokenVersion: decoded.tv ?? 0,
+      ...(decoded.sid ? { sessionId: decoded.sid } : {}),
     };
   } catch (error) {
     if (error instanceof jwt.TokenExpiredError) {

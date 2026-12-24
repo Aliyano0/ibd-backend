@@ -15,6 +15,11 @@ const row = () => ({
   orders: [],
 });
 
+const db = {
+  user: { findUnique: async () => row(), update },
+  session: { deleteMany: async () => ({ count: 0 }) },
+  $transaction: async (run: (tx: unknown) => Promise<unknown>) => run(db),
+};
 jest.unstable_mockModule("@config/database.js", () => ({
   default: {
     connect: async () => undefined,
@@ -22,10 +27,7 @@ jest.unstable_mockModule("@config/database.js", () => ({
     getInstance: () => ({}),
     isConnected: () => false,
   },
-  prisma: {
-    user: { findUnique: async () => row(), update },
-    session: { deleteMany: async () => ({ count: 0 }) },
-  },
+  prisma: db,
 }));
 
 const { createApp } = await import("../../src/app.ts");

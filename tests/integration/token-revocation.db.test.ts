@@ -26,6 +26,7 @@ import {
 } from "@services/auth.service.js";
 import { updatePassword } from "@services/user.service.js";
 import { updateUserRole, updateUserStatus } from "@services/admin.service.js";
+import { lockActiveAdmins } from "@services/last-admin.service.js";
 
 // Several password hashes per case: Jest's default 5 s is too short on a busy machine (spec 060 §9).
 jest.setTimeout(60_000);
@@ -234,5 +235,52 @@ describeDb(SUITE, () => {
     await authenticate(req, {} as Response, next);
     expect(next).toHaveBeenCalledWith();
     expect(req.user?.role).toBe(USER_ROLES.USER);
+  });
+
+  it("logging out ends that login's access token at once and leaves the other devices alone (spec 071)", async () => {
+    await makeUser("one-device");
+    const signIn = () => login({ email: email("one-device"), password });
+    const phone = await signIn();
+    const laptop = await signIn();
+    const renewed = await refreshAccessToken(phone.refreshToken);
+    for (const token of [phone.accessToken, renewed.accessToken, laptop.accessToken]) {
+      expect(await authError(token)).toBeUndefined();
+    }
+
+    await logout(phone.refreshToken);
+    for (const token of [phone.accessToken, renewed.accessToken]) {
+      expect((await authError(token))?.code).toBe(ERROR_CODES.TOKEN_REVOKED);
+    }
+    await expect(refreshAccessToken(phone.refreshToken)).rejects.toThrow("Invalid refresh token");
+    expect(await authError(laptop.accessToken)).toBeUndefined();
+    expect((await refreshAccessToken(laptop.refreshToken)).accessToken).toBeTruthy();
+
+    // Also without anything remembered, as after a restart; and logging out twice is not an error
+    clearAuthUserCache();
+    expect((await authError(phone.accessToken))?.code).toBe(ERROR_CODES.TOKEN_REVOKED);
+    await expect(logout(phone.refreshToken)).resolves.toBeTruthy();
+  });
+
+  it("removing admins happens one at a time: the second sees what the first did (spec 071)", async () => {
+    // Other suites have admins in this database too, so this looks at the lock and leaves their rows alone
+    const [a, b] = [(await makeUser("admin-a")).id, (await makeUser("admin-b")).id];
+    await prisma.user.updateMany({
+      where: { id: { in: [a, b] } },
+      data: { role: USER_ROLES.ADMIN },
+    });
+
+    let second: Promise<string[]> | undefined;
+    let secondDone = false;
+    await prisma.$transaction(async (tx) => {
+      expect(await lockActiveAdmins(tx)).toEqual(expect.arrayContaining([a, b]));
+      second = prisma.$transaction((other) => lockActiveAdmins(other));
+      void second.then(() => (secondDone = true));
+      await tx.user.update({ where: { id: b }, data: { role: USER_ROLES.USER } });
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(secondDone).toBe(false); // it waits for this transaction
+    });
+    const seen = await second;
+    expect(seen).toContain(a);
+    expect(seen).not.toContain(b);
   });
 });
