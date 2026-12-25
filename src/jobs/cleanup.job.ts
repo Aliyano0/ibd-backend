@@ -4,9 +4,10 @@ import { Prisma } from "@prisma/client";
 import logger from "@utils/logger.js";
 import { describeError } from "@utils/describe-error.js";
 import { deleteExpiredIdempotencyKeys } from "@services/idempotency.service.js";
+import { deleteOldQuickLinks } from "@services/review-link.service.js";
 
 /**
- * Cleanup job (Spec 023) — daily at 2 AM
+ * Cleanup job (Spec 023) — nightly (spec 073)
  *
  * 1. Deletes expired draft orders (past their 72h window).
  * 2. Destroys orphaned tmp receipts: pre-uploads never attached to an order
@@ -15,6 +16,7 @@ import { deleteExpiredIdempotencyKeys } from "@services/idempotency.service.js";
  *    touched, even if the order-side rename failed.
  * 3. Applies XPay ledger retention (spec 041 §8.3).
  * 4. Deletes checkout idempotency claims older than 24 hours (spec 053 §5).
+ * 5. Deletes unused quick review links 90 days after they ended (spec 072 §6).
  */
 
 export const cleanupJob = async (): Promise<void> => {
@@ -124,5 +126,15 @@ export const cleanupJob = async (): Promise<void> => {
     logger.info("[CleanupJob] Expired idempotency claims deleted", { count: deletedClaims });
   } catch (error) {
     logger.error("[CleanupJob] Idempotency claim cleanup failed", { error: describeError(error) });
+  }
+
+  // ── 5. Quick review links (Spec 072 §6) ──────────────────────────────
+  // They hold a customer's name. Here and not in the review email job, which does nothing while its switch is off.
+  try {
+    logger.info("[CleanupJob] Old quick review links deleted", {
+      count: await deleteOldQuickLinks(),
+    });
+  } catch (error) {
+    logger.error("[CleanupJob] Quick review link cleanup failed", { error: describeError(error) });
   }
 };

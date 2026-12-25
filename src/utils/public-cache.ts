@@ -139,7 +139,13 @@ const NON_CATALOGUE_WRITE_PREFIXES = [
   "/promo-codes/validate",
   "/inquiries",
   "/webhooks/brevo",
+  // Spec 072: opening a review link is a POST, and a review sent with one waits for approval (which does clear it).
+  "/review-invites",
+  "/admin/review-links",
 ];
+
+/** `/admin/orders/:orderId/review-link` (spec 072); the other order writes change stock */
+const ORDER_REVIEW_LINK = /^\/admin\/orders\/[^/]+\/review-link\/?$/;
 
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -147,6 +153,7 @@ const isCatalogueWrite = (method: string, path: string, apiPrefix: string): bool
   if (READ_METHODS.has(method)) return false;
   if (!path.startsWith(apiPrefix)) return false;
   const rest = path.slice(apiPrefix.length);
+  if (ORDER_REVIEW_LINK.test(rest)) return false;
   return !NON_CATALOGUE_WRITE_PREFIXES.some(
     (prefix) => rest === prefix || rest.startsWith(`${prefix}/`) || rest.startsWith(`${prefix}?`),
   );

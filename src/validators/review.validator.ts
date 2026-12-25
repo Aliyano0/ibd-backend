@@ -77,7 +77,28 @@ export const reviewInviteSubmitSchema = z.object({
     .max(40, "Display name must be 2–40 characters"),
 });
 
+/** Spec 072 §4.4: a quick link for a sale that was never entered as an order. */
+export const createQuickLinkSchema = z.object({
+  customerName: plainText("Name cannot contain HTML")
+    .trim()
+    .min(2, "Name must be 2–40 characters")
+    .max(40, "Name must be 2–40 characters"),
+  productIds: z
+    .array(z.string().cuid("Invalid product ID"))
+    .min(1, "Choose at least one product")
+    .max(20, "Choose at most 20 products")
+    .refine((ids) => new Set(ids).size === ids.length, "Each product can be chosen once"),
+});
+
+/** Parsed by the controller, like `adminReviewQuerySchema`. */
+export const reviewLinkQuerySchema = z.object({
+  page: z.coerce.number().int().positive().optional().default(1),
+  limit: z.coerce.number().int().positive().max(100).optional().default(20),
+});
+
 // Type exports
+export type CreateQuickLinkData = z.infer<typeof createQuickLinkSchema>;
+export type ReviewLinkQueryData = z.infer<typeof reviewLinkQuerySchema>;
 export type CreateReviewData = z.infer<typeof createReviewSchema>;
 export type UpdateReviewData = z.infer<typeof updateReviewSchema>;
 export type ApproveReviewData = z.infer<typeof approveReviewSchema>;

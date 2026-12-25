@@ -166,6 +166,10 @@ const ACCESS = new Map<string, Level>([
   ...routes(
     "staff",
     "GET /admin/dashboard/stats",
+    // Spec 072: review links for orders. The service keeps cancelling a quick link for admins.
+    "GET /admin/orders/:orderId/review-link",
+    "POST /admin/orders/:orderId/review-link",
+    "DELETE /admin/review-links/:id",
     "GET /admin/dashboard/overview",
     "GET /admin/dashboard/orders",
     "GET /admin/products/low-stock",
@@ -267,6 +271,9 @@ const ACCESS = new Map<string, Level>([
     "PATCH /admin/spend-deals/:id/switch",
     "DELETE /admin/spend-deals/:id",
     "POST /admin/spend-deals/:id/copy",
+    // Spec 072: quick review links and the list of links (admin only).
+    "GET /admin/review-links",
+    "POST /admin/review-links",
     // Spec 057 — kits (admin only).
     "GET /admin/kits",
     "POST /admin/kits",

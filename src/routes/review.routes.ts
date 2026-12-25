@@ -1,9 +1,10 @@
 import { Router } from "express";
 import * as reviewController from "@controllers/review.controller.js";
-import { authenticate, requireAdmin } from "@middleware/auth.middleware.js";
+import * as reviewLinkController from "@controllers/review-link.controller.js";
+import { authenticate, requireAdmin, requireStaff } from "@middleware/auth.middleware.js";
 import { validateBody, validateQuery } from "@middleware/validate.middleware.js";
 import { optionalCsrfProtection } from "@middleware/csrf.middleware.js";
-import { reviewInviteLimiter } from "@middleware/rateLimiter.js";
+import { reviewInviteLimiter, reviewLinkLimiter } from "@middleware/rateLimiter.js";
 import {
   createReviewSchema,
   updateReviewSchema,
@@ -13,6 +14,8 @@ import {
   reviewStatusSchema,
   reviewInviteLookupSchema,
   reviewInviteSubmitSchema,
+  createQuickLinkSchema,
+  reviewLinkQuerySchema,
 } from "@validators/review.validator.js";
 
 const router = Router();
@@ -96,6 +99,48 @@ router.put(
   requireAdmin,
   validateBody(approveReviewSchema),
   reviewController.approveReview,
+);
+
+// Spec 072: review links made by staff. They live here and not in admin.routes.ts, where everything after the gate is
+// for admins only: a moderator makes links for orders.
+router.get(
+  "/admin/orders/:orderId/review-link",
+  authenticate,
+  requireStaff,
+  reviewLinkController.getOrderLink,
+);
+
+router.post(
+  "/admin/orders/:orderId/review-link",
+  authenticate,
+  requireStaff,
+  reviewLinkLimiter,
+  reviewLinkController.createOrderLink,
+);
+
+router.get(
+  "/admin/review-links",
+  authenticate,
+  requireAdmin,
+  validateQuery(reviewLinkQuerySchema),
+  reviewLinkController.listLinks,
+);
+
+router.post(
+  "/admin/review-links",
+  authenticate,
+  requireAdmin,
+  reviewLinkLimiter,
+  validateBody(createQuickLinkSchema),
+  reviewLinkController.createQuickLink,
+);
+
+// Staff at the route; the service keeps quick links for admins.
+router.delete(
+  "/admin/review-links/:id",
+  authenticate,
+  requireStaff,
+  reviewLinkController.cancelLink,
 );
 
 export default router;

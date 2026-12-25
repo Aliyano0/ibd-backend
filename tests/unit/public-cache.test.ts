@@ -233,6 +233,21 @@ describe("clearPublicCacheOnWrite", () => {
     expect(publicCacheSize()).toBe(1);
   });
 
+  it("keeps the cache for review links: opening one, sending a review with it, and making one (spec 072)", () => {
+    for (const path of [
+      "/review-invites/lookup",
+      "/review-invites/reviews",
+      "/admin/review-links",
+      "/admin/review-links/abc",
+      "/admin/orders/abc/review-link",
+    ]) {
+      expect([path, isCatalogueWrite("POST", `/api/v1${path}`, API)]).toEqual([path, false]);
+    }
+    // Approving a review and changing an order do change what the shop shows
+    expect(isCatalogueWrite("PUT", "/api/v1/admin/reviews/abc/status", API)).toBe(true);
+    expect(isCatalogueWrite("PUT", "/api/v1/admin/orders/abc/status", API)).toBe(true);
+  });
+
   it("matches prefixes on whole path segments only", () => {
     expect(isCatalogueWrite("POST", "/api/v1/orders/draft", API)).toBe(false);
     expect(isCatalogueWrite("POST", "/api/v1/orders/drafty", API)).toBe(true);

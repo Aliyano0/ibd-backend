@@ -114,7 +114,9 @@ export const inquiryDailyLimiter = rateLimit({
  */
 export const reviewInviteLimiter = rateLimit({
   windowMs: FIFTEEN_MINUTES,
-  max: 10,
+  // Spec 072: 10 stopped an order of ten products, and phones on one network share an address. The token cannot be
+  // guessed, so this only has to stop floods.
+  max: 30,
   keyGenerator: (req) => visitorIp(req),
   validate: { keyGeneratorIpFallback: false },
   message: rateLimitBody(
@@ -377,6 +379,20 @@ export const manualOrderLimiter = rateLimit({
   skipSuccessfulRequests: true,
   message: rateLimitBody(
     "Too many orders created. Please try again in 15 minutes.",
+    FIFTEEN_MINUTES,
+  ),
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+/** Spec 072 §5: review links made by staff, per user. */
+export const reviewLinkLimiter = rateLimit({
+  windowMs: FIFTEEN_MINUTES,
+  max: 30,
+  keyGenerator: (req) => `review-link:${req.user?.id ?? "guest"}`,
+  validate: { keyGeneratorIpFallback: false },
+  message: rateLimitBody(
+    "Too many review links made. Please try again in 15 minutes.",
     FIFTEEN_MINUTES,
   ),
   standardHeaders: true,

@@ -37,6 +37,8 @@ model User {
   reviews             Review[]
   /// Spec 056 §7 — staff who last moderated a review.
   moderatedReviews    Review[]             @relation("ReviewModerator")
+  /// Spec 072: review links this user made (when they are staff).
+  reviewLinks         ReviewInvite[]       @relation("ReviewLinkCreator")
   /// Spec 055 §3: staff who recorded a shipment. Separate from `orders` (the customer relation).
   shipmentsCreated    Shipment[]           @relation("ShipmentCreatedByStaff")
   sessions            Session[]
@@ -223,6 +225,7 @@ model Product {
   images              ProductImage[]
   specifications      ProductSpecification[]
   variants            ProductVariant[]
+  reviewInviteItems   ReviewInviteItem[]
   reviews             Review[]
   wishlistItems       WishlistItem[]
   kitItems            KitItem[]
@@ -375,22 +378,47 @@ model Review {
 
 /// Spec 056 §3/§5 — one emailed link per delivered order. Only the token hash is stored.
 model ReviewInvite {
-  id           String    @id @default(cuid())
-  orderId      String    @unique
-  email        String
+  id           String              @id @default(cuid())
+  /// Empty on a quick link: a sale that was never entered as an order (spec 072 §4.4).
+  orderId      String?             @unique
+  /// Empty on a link made by staff for an order without an email.
+  email        String?
+  channel      ReviewInviteChannel @default(EMAIL)
+  /// Typed by the admin for a quick link.
+  customerName String?             @map("customer_name")
+  /// The staff member who made the link; empty on emailed links.
+  createdById  String?             @map("created_by_id")
   scheduledFor DateTime
   sentAt       DateTime?
   expiresAt    DateTime?
-  tokenHash    String?   @unique
+  tokenHash    String?             @unique
   cancelledAt  DateTime?
-  attempts     Int       @default(0)
-  createdAt    DateTime  @default(now())
+  attempts     Int                 @default(0)
+  createdAt    DateTime            @default(now())
 
-  order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  reviews Review[]
+  order     Order?             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  createdBy User?              @relation("ReviewLinkCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  /// The products of a quick link. An order link reads the order's items.
+  items     ReviewInviteItem[]
+  reviews   Review[]
 
   @@index([scheduledFor, sentAt])
+  @@index([createdById])
   @@map("review_invites")
+}
+
+/// Spec 072 §4.1: one product a quick link asks about.
+model ReviewInviteItem {
+  id        String @id @default(cuid())
+  inviteId  String @map("invite_id")
+  productId String @map("product_id")
+
+  invite  ReviewInvite @relation(fields: [inviteId], references: [id], onDelete: Cascade)
+  product Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([inviteId, productId])
+  @@index([productId])
+  @@map("review_invite_items")
 }
 
 model Cart {
@@ -947,6 +975,12 @@ enum ShipmentSource {
 }
 
 /// Spec 056 §3 — moderation states. `isApproved` mirrors APPROVED for older readers.
+/// Spec 072: who sends a review link, the daily email job or a staff member.
+enum ReviewInviteChannel {
+  EMAIL
+  STAFF
+}
+
 enum ReviewStatus {
   PENDING
   APPROVED

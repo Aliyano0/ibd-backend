@@ -157,6 +157,30 @@ export const getProductReviews = async (productId: string, query: ReviewQueryDat
   };
 };
 
+/** Where a review came from, for the admin who approves it (spec 072 §5). Never in a public answer. */
+export type ReviewSource = "ORDER" | "EMAIL_LINK" | "STAFF_LINK" | "QUICK_LINK";
+
+const reviewSource = (review: {
+  createdAt: Date;
+  invite: {
+    orderId: string | null;
+    channel: "EMAIL" | "STAFF";
+    sentAt: Date | null;
+    createdBy: { fullName: string } | null;
+  } | null;
+}): { source: ReviewSource; linkCreatedBy: string | null } => {
+  const { invite } = review;
+  // No link; or a new link was made for the order after this review, and the row now describes that one
+  if (!invite || (invite.sentAt && review.createdAt < invite.sentAt)) {
+    return { source: "ORDER", linkCreatedBy: null };
+  }
+  if (invite.channel === "EMAIL") return { source: "EMAIL_LINK", linkCreatedBy: null };
+  return {
+    source: invite.orderId ? "STAFF_LINK" : "QUICK_LINK",
+    linkCreatedBy: invite.createdBy?.fullName ?? null,
+  };
+};
+
 /** Spec 056 §7 — moderation queue (admin only at the route). */
 export const listReviewsForModeration = async (query: AdminReviewQueryData) => {
   const { status, productId, page = 1, limit = 10 } = query;
@@ -170,7 +194,17 @@ export const listReviewsForModeration = async (query: AdminReviewQueryData) => {
   const [rows, total] = await Promise.all([
     prisma.review.findMany({
       where,
-      include: REVIEW_INCLUDE,
+      include: {
+        ...REVIEW_INCLUDE,
+        invite: {
+          select: {
+            orderId: true,
+            channel: true,
+            sentAt: true,
+            createdBy: { select: { fullName: true } },
+          },
+        },
+      },
       orderBy: { createdAt: "desc" },
       skip: (pageNum - 1) * limitNum,
       take: limitNum,
@@ -179,7 +213,11 @@ export const listReviewsForModeration = async (query: AdminReviewQueryData) => {
   ]);
 
   return {
-    reviews: rows.map((row) => ({ ...publicReview(row), product: row.product })),
+    reviews: rows.map((row) => ({
+      ...publicReview(row),
+      product: row.product,
+      ...reviewSource(row),
+    })),
     pagination: generatePaginationMeta(pageNum, limitNum, total),
   };
 };

@@ -1533,7 +1533,7 @@ All features are documented in the `specs/` directory:
   account. **Every** new review starts PENDING; only APPROVED reviews are public and count towards a product's
   rating. Signed-in reviews without an invite require a delivered purchase.
 - `reviewInvites` feature switch is off by default (wait 1–30 days, default 3). On the first admin delivery, with
-  the switch on and an email present, one `ReviewInvite` is scheduled. A daily 10:00 Asia/Karachi job sends due
+  the switch on and an email present, one `ReviewInvite` is scheduled. A nightly job (04:03 Asia/Karachi, spec 073) sends due
   invites in batches with atomic claims, up to 3 retries, a 14-day stop and a 20/day cap; tokens are 32 random
   bytes encoded base64url with only their SHA-256 hash stored, and expire after 7 days.
 - Public `POST /review-invites/lookup` and `/reviews` accept the token in the body (guest CSRF + 10/15 min limiter)
@@ -1542,6 +1542,22 @@ All features are documented in the `specs/` directory:
 - Additive migrations `20261202000000_review_links` and `20261202010000_review_invite_email_type` were applied to
   local `ibd_test`; the full suite (92 suites / 1575 tests) passes there. Staging/production rollout needs the
   owner's go-ahead. **Rollback note:** hide guest reviews before rolling back past the first one.
+
+### Review links made by staff (spec 072, backend built 2026-12-25)
+
+`specs/072-staff-review-links.md` · API: `specs/072-staff-review-links-API.md`
+
+- Staff make a 30-day link for a delivered order; admins also a quick link for a sale that was never entered as an order.
+  Same table, page and approval as the emailed links. Only the token's hash is stored, so a link is shown once.
+- `ReviewInvite.orderId` and `email` are optional, with `channel`, `customerName`, `createdById`, and `ReviewInviteItem` for
+  quick links. Migration `20261225180000_staff_review_links` (additive).
+- **Rollback note:** cancel open quick links before going back to older code, which expects an order on every invite.
+
+### Scheduled jobs run once a night (spec 073, built 2026-12-25)
+
+`specs/073-nightly-jobs.md`: clean-up, XPay report, monitoring digest, review emails and cart reminders run from 04:00
+Asia/Karachi within 5 minutes, so they wake Neon once a day. XPay sweeps keep their 10/15 minutes while there is XPay work;
+deal starts and ends stay on time. This replaces the times given under spec 049 above.
 
 ---
 

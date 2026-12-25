@@ -91,8 +91,8 @@ invite.
 
 ## 5. Scheduling and sending
 - When the admin status update **first** sets `DELIVERED`, create the invite with `scheduledFor = deliveredAt + 3
-  days`. No email on the order means no invite (sharing a link by hand is out of scope).
-- A daily job at about 10:00 Pakistan time **(proposed)** sends every due, unsent invite, in small batches. A missed
+  days`. No email on the order means no invite (staff can make a link by hand since [072](./072-staff-review-links.md)).
+- A nightly job (at about 10:00 until [073](./073-nightly-jobs.md)) sends every due, unsent invite, in small batches. A missed
   day is caught up the next time. Claim each row before sending so it cannot be sent twice; retry a failed send on
   later days, at most 3 times; stop trying 14 days after `scheduledFor`.
 - Skip and cancel if the order is no longer `DELIVERED` or its payment is `REFUNDED`.
