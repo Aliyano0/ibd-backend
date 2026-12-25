@@ -385,7 +385,9 @@ export const manualOrderLimiter = rateLimit({
 
 export const refreshLimiter = rateLimit({
   windowMs: FIFTEEN_MINUTES,
-  max: 60,
+  // Each call a page makes with an access token that ran out renews it by itself, so 60 stopped a busy admin
+  // (spec 071 §6). This is only a stop for a loop.
+  max: 600,
   // The storefront may call refresh without a visitor IP, so the token is the key.
   keyGenerator: (req) => `refresh:${hashToken(bodyString(req, "refreshToken"))}`,
   validate: { keyGeneratorIpFallback: false },

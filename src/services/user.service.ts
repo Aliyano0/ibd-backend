@@ -6,7 +6,7 @@ import type {
   UpdateProfileInput,
 } from "@validators/user.validator.js";
 import type { Prisma } from "@prisma/client";
-import bcrypt from "bcryptjs";
+import { comparePassword, hashPassword } from "@utils/password.js";
 import { revokeUserTokens } from "@services/token-revocation.service.js";
 
 // ============================================
@@ -116,19 +116,19 @@ export const updatePassword = async (
   }
 
   // Verify current password
-  const isPasswordValid = await bcrypt.compare(currentPassword, user.password);
+  const isPasswordValid = await comparePassword(currentPassword, user.password);
   if (!isPasswordValid) {
     throw new BadRequestError("Current password is incorrect");
   }
 
   // Check if new password is same as current
-  const isSamePassword = await bcrypt.compare(newPassword, user.password);
+  const isSamePassword = await comparePassword(newPassword, user.password);
   if (isSamePassword) {
     throw new BadRequestError("New password must be different from current password");
   }
 
   // Hash new password
-  const hashedPassword = await bcrypt.hash(newPassword, 10);
+  const hashedPassword = await hashPassword(newPassword);
 
   await prisma.user.update({
     where: { id: userId },

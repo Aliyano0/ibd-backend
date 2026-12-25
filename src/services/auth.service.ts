@@ -3,7 +3,7 @@
  * Handles user registration, login, email verification, password reset
  */
 
-import bcrypt from "bcryptjs";
+import { comparePassword, hashPassword } from "@utils/password.js";
 import crypto, { randomUUID } from "crypto";
 import { prisma } from "@config/database.js";
 import { generateTokenPair } from "@config/jwt.js";
@@ -31,8 +31,8 @@ import { hasOtherActiveAdmin } from "@services/last-admin.service.js";
 import { endSession, findSessionId } from "@services/session-refresh.service.js";
 import { revokeUserTokens } from "@services/token-revocation.service.js";
 
-const BCRYPT_ROUNDS = 12;
 const SESSION_LIFETIME = 7 * 24 * 60 * 60 * 1000; // 7 days
+const REMEMBERED_SESSION_LIFETIME = 30 * 24 * 60 * 60 * 1000; // "Remember me" (spec 071 §6)
 const VERIFICATION_TOKEN_EXPIRY = 24 * 60 * 60 * 1000; // 24 hours
 const PASSWORD_RESET_TOKEN_EXPIRY = 60 * 60 * 1000; // 1 hour
 // Spec 053 §4 / owner decision 2: the IP + email limiter is the first stop, so a
@@ -53,6 +53,7 @@ interface RegisterData {
 interface LoginData {
   email: string;
   password: string;
+  rememberMe?: boolean | undefined;
 }
 
 /**
@@ -138,20 +139,6 @@ const canSendPasswordResetEmail = async (email: string): Promise<void> => {
   if (recentTokens >= PASSWORD_RESET_RATE_LIMIT) {
     throw new BadRequestError(`Too many password reset requests. Please try again tomorrow.`);
   }
-};
-
-/**
- * Hash password with bcrypt
- */
-const hashPassword = async (password: string): Promise<string> => {
-  return bcrypt.hash(password, BCRYPT_ROUNDS);
-};
-
-/**
- * Compare password with hash
- */
-const comparePassword = async (password: string, hash: string): Promise<boolean> => {
-  return bcrypt.compare(password, hash);
 };
 
 /**
@@ -393,6 +380,7 @@ export const resendVerificationEmail = async (email: string) => {
  */
 export const startSession = async (
   user: Pick<User, "id" | "email" | "role" | "tokenVersion">,
+  options: { rememberMe?: boolean | undefined } = {},
 ): Promise<{ accessToken: string; refreshToken: string }> => {
   const sessionId = randomUUID(); // in the access token too, so logging out ends it (spec 071)
   const authUser: AuthUser = {
@@ -402,14 +390,19 @@ export const startSession = async (
     tokenVersion: user.tokenVersion,
     sessionId,
   };
-  const tokens = generateTokenPair(authUser);
+  const tokens = generateTokenPair(
+    authUser,
+    options.rememberMe ? REMEMBERED_SESSION_LIFETIME : undefined,
+  );
   await prisma.session.create({
     data: {
       id: sessionId,
       userId: user.id,
       refreshToken: null,
       refreshTokenHash: hashToken(tokens.refreshToken),
-      expiresAt: new Date(Date.now() + SESSION_LIFETIME),
+      expiresAt: new Date(
+        Date.now() + (options.rememberMe ? REMEMBERED_SESSION_LIFETIME : SESSION_LIFETIME),
+      ),
     },
   });
   return tokens;
@@ -493,7 +486,7 @@ export const login = async (data: LoginData) => {
     },
   });
 
-  const { accessToken, refreshToken } = await startSession(user);
+  const { accessToken, refreshToken } = await startSession(user, { rememberMe: data.rememberMe });
 
   return {
     user: {

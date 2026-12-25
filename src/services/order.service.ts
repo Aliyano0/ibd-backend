@@ -38,6 +38,7 @@ import {
   type PreparedOrderItem,
 } from "@services/order-shared.js";
 import { resendVerificationEmail } from "@services/auth.service.js";
+import { hashPassword } from "@utils/password.js";
 import { priceDelivery } from "@services/delivery-pricing.js";
 import { orderFilterWhere } from "@services/order-filters.js";
 import { buildOrderReceiptData } from "./order-email.service.js";
@@ -458,6 +459,10 @@ export const createOrder = async (
     }
   }
 
+  // Slow on purpose, so before the transaction: inside it, other orders would wait for the locks
+  const newAccountPassword =
+    isGuest && data.createAccount && data.password ? await hashPassword(data.password) : null;
+
   // Create order in transaction
   const order = await prisma.$transaction(async (tx) => {
     if (pricedCart) await assertCartUnchanged(tx, pricedCart);
@@ -465,7 +470,7 @@ export const createOrder = async (
     // Handle optional account creation for guests
     let newUserId = userId;
 
-    if (isGuest && data.createAccount && data.password) {
+    if (newAccountPassword) {
       // Check if email already exists
       const existingUser = await tx.user.findUnique({
         where: { email: data.guestEmail! },
@@ -475,15 +480,11 @@ export const createOrder = async (
         throw new BadRequestError("Email already registered. Please login instead.");
       }
 
-      // Hash password
-      const bcrypt = await import("bcryptjs");
-      const hashedPassword = await bcrypt.hash(data.password, 10);
-
       // Create new user
       const newUser = await tx.user.create({
         data: {
           email: data.guestEmail!,
-          password: hashedPassword,
+          password: newAccountPassword,
           fullName: data.guestFullName!,
           phoneNumber: data.guestPhone ?? null,
           emailVerified: false,

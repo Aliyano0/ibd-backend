@@ -194,6 +194,8 @@ describeDb(SUITE, () => {
       await first(user.id);
       expect((await authError(token))?.code).toBe(ERROR_CODES.TOKEN_REVOKED);
       await second(user.id);
+      const { password: hash } = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+      if (name === "change-password") expect(hash).toMatch(/^\$2[aby]\$12\$/); // spec 071 §7
       expect((await authError(token))?.code).toBe(ERROR_CODES.TOKEN_REVOKED);
     }
   });

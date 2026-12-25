@@ -24,6 +24,9 @@ export const queryTimeoutMs = (env: NodeJS.ProcessEnv = process.env): number | u
   return parsed === 0 ? undefined : parsed;
 };
 
+/** How long a request waits for a database connection. */
+const CONNECTION_TIMEOUT_MS = 10_000;
+
 class DatabaseClient {
   private static instance: PrismaClient | null = null;
   private static pool: pg.Pool | null = null;
@@ -92,7 +95,7 @@ class DatabaseClient {
         max: poolMax, // Maximum pool size
         min: Math.min(2, poolMax), // Minimum pool size (keep connections warm)
         idleTimeoutMillis: 30000, // Close idle connections after 30s
-        connectionTimeoutMillis: 10000, // Wait 10s for new connection
+        connectionTimeoutMillis: CONNECTION_TIMEOUT_MS,
         allowExitOnIdle: false, // Keep pool alive
         // Spec 059 (D-02): a query on an already-open connection had no time limit, so while the database stalled
         // every request hung until it came back. `query_timeout` is enforced by the driver in this process (it is
@@ -117,6 +120,9 @@ class DatabaseClient {
         // Spec 052: product rows are returned by cart, order, wishlist and other queries; a hidden brand must not
         // show through them. Queries that need the brand select the relation (src/services/product-brand.ts).
         omit: { product: { brandId: true } },
+        // Spec 071 §6: Prisma's own 2 s is shorter than Neon needs to wake, so the first transaction after a quiet
+        // time failed. As long as the pool waits for a connection.
+        transactionOptions: { maxWait: CONNECTION_TIMEOUT_MS },
         log:
           process.env.NODE_ENV === "development"
             ? ["query", "info", "warn", "error"]

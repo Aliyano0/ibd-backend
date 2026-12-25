@@ -34,3 +34,8 @@
 | CO-7 | Account at checkout: small letters, one verification link, sign-in after verifying, no second account, weak password refused | ✅ same |
 | CO-8 | Last piece, 4 orders at once: one order; false total, quantity 0, -1, 1.5 and a million: refused | ✅ running backend, 2026-12-25 |
 | CO-9 | On the live site: no account addresses with capitals left (query in §5) | ⬜ after the release |
+| SI-1 | The database needs 4 seconds to wake: the renewal succeeds. Same with every connection of the pool busy for 3 seconds | ✅ running backend and `refresh-rotation.db`, 2026-12-25; the first failed on the released code |
+| SI-2 | 70 renewals of one login in a row: all accepted; the 601st is refused | ✅ running backend and `security-limits` |
+| SI-3 | Remember me on, off and not sent: 30, 7 and 7 days, for the login and its token, also after a new token | ✅ `refresh-rotation.db` |
+| SI-4 | On the live site: stay signed in through a working day in the admin area | ⬜ after the release |
+| PW-1 | A password set at checkout and one changed in the account page have strength 12 and work at sign-in; one stored with strength 10 still works | ✅ `cart-order-races.db` and `token-revocation.db`, 2026-12-25 |

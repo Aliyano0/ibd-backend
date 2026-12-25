@@ -11,4 +11,6 @@ Spec: [071-logout-and-last-admin.md](./071-logout-and-last-admin.md)
 | 4b. Refresh token | Replaced on use | ✅ built | 2026-12-25 | §3, branch `feat/refresh-token-rotation`; one migration; 2,532 tests |
 | 4c. First cart | Several first requests at once | ✅ built | 2026-12-25 | §4, branch `fix/cart-first-use` |
 | 4d. Cart and orders | Several things at the same moment, accounts made at checkout | ✅ built | 2026-12-25 | §5, same branch, no migration; 2,542 tests |
-| 5. Release | Push, CI, deploy | ⬜ | | With frontend 072 §4.9; either half can go first |
+| 5. Release | Push, CI, migration, deploy | ✅ live | 2026-12-25 | `ec1ca4b`. Migration run by hand on `ep-bold-wildflower` (production since 2026-12-22), then `git push space main`. No account with capitals in its address. Left: LO-6 and RR-9 |
+| 6. Stay signed in | Patient renewals, higher limit, Remember me | ✅ built | 2026-12-25 | §6, branch `fix/stay-signed-in`, no migration; 2,546 tests. Not released |
+| 7. Password strength | 12 everywhere | ✅ built | 2026-12-25 | §7, same branch |

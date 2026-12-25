@@ -42,6 +42,8 @@ export const registerSchema = z.object({
 export const loginSchema = z.object({
   email: emailSchema,
   password: z.string().min(1, "Password is required"),
+  /** Stay signed in for 30 days instead of 7 (spec 071 §6). */
+  rememberMe: z.boolean().optional(),
 });
 
 /**

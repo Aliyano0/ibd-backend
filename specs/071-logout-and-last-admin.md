@@ -81,3 +81,28 @@ An account already saved with capitals is not repaired by this; look for them af
 `select id, email from users where email <> lower(email)`.
 
 No migration. An older storefront works with it: a guest's weak password is then refused by the server with its reason.
+
+## 6. Renewals that must not fail, and "Remember me"
+
+On 2026-12-25 the owner was signed out of the admin area in the middle of work. A renewal of the access token could fail
+although the login was fine, and the storefront took every failure for the end of the login (frontend 072 §4.15). Both
+causes were reproduced on the released code:
+
+| Cause | Before | Now |
+|---|---|---|
+| §3 renews in a transaction, and Prisma waits 2 seconds for a connection. Neon needs longer to wake up | Failed at a database that wakes in 4 seconds | Every transaction waits up to 10 seconds, like the connection pool (`src/config/database.ts`) |
+| `refreshLimiter` allowed 60 renewals per login in 15 minutes. Each call an admin page makes can be one | Refused from about the 60th | 600: only a stop for a loop |
+
+A renewal may now also wait 15 seconds for other renewals of the same login.
+
+**"Remember me"** was sent by the sign-in page and ignored here: every login lasted 7 days. `POST /auth/login` takes
+`rememberMe`; with it the login and its refresh token last 30 days. Google sign-ins stay at 7. Renewing still does not extend
+a login. No migration.
+
+## 7. One password strength
+Sign-up and reset used bcrypt strength 12; an account made at checkout and `PUT /users/password` used 10. All use
+`src/utils/password.ts` now, with 12. Existing passwords keep working and get 12 when they are next changed. At checkout the
+hash is made before the order's transaction, so other orders do not wait for it.
+
+Argon2id was considered and left for after the server move (owner, 2026-12-25): bcrypt at 12 is sound, and Argon2id
+wants about 19 MB of memory per sign-in.

@@ -122,7 +122,7 @@ describe("spec 053 §4 — rate limits", () => {
   it("limits refreshes by a hash of the refresh token, not the visitor's IP", async () => {
     const app = appFor(refreshLimiter);
     const ip = nextIp();
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 600; i++) {
       await request(app)
         .post("/action")
         .set("X-Forwarded-For", ip)

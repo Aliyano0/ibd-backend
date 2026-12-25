@@ -11,3 +11,5 @@ No new routes. One new optional field.
 | `PUT /admin/users/:id/role`, `PUT /admin/users/:id/status` | Same `403` answers as before, now also when two requests arrive together |
 
 Access token claims: `userId`, `email`, `role` (not trusted), `tv`, and new `sid`.
+
+`POST /auth/login` takes an optional `rememberMe` (boolean): the login lasts 30 days instead of 7 (§6).

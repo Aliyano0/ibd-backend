@@ -43,9 +43,9 @@ export const generateAccessToken = (user: AuthUser): string => {
 };
 
 /**
- * Generate refresh token (long-lived)
+ * Generate refresh token (long-lived). `lifetimeMs` replaces the usual lifetime.
  */
-export const generateRefreshToken = (user: AuthUser): string => {
+export const generateRefreshToken = (user: AuthUser, lifetimeMs?: number): string => {
   const payload: TokenPayload = {
     userId: user.id,
     email: user.email,
@@ -58,7 +58,9 @@ export const generateRefreshToken = (user: AuthUser): string => {
   // token held only the user and a time in whole seconds, and the second session's unique hash answered 409.
   // Older tokens have no `jti` and still verify: nothing reads it back.
   return jwt.sign(payload, JWT_REFRESH_SECRET, {
-    expiresIn: process.env.JWT_REFRESH_TOKEN_EXPIRY || TOKEN_EXPIRY.REFRESH_TOKEN,
+    expiresIn: lifetimeMs
+      ? Math.floor(lifetimeMs / 1000)
+      : process.env.JWT_REFRESH_TOKEN_EXPIRY || TOKEN_EXPIRY.REFRESH_TOKEN,
     jwtid: randomUUID(),
   } as SignOptions);
 };
@@ -142,9 +144,10 @@ export const readRefreshTokenSession = (token: string): string | null => {
  */
 export const generateTokenPair = (
   user: AuthUser,
+  refreshLifetimeMs?: number,
 ): { accessToken: string; refreshToken: string } => {
   return {
     accessToken: generateAccessToken(user),
-    refreshToken: generateRefreshToken(user),
+    refreshToken: generateRefreshToken(user, refreshLifetimeMs),
   };
 };

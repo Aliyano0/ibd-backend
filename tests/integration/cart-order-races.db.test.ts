@@ -199,6 +199,7 @@ describeDb(SUITE, () => {
     expect(user.verificationTokens).toHaveLength(1);
     expect(user.orders).toHaveLength(1);
     await expect(login({ email: address, password })).rejects.toThrow("Please verify your email");
+    expect(user.password).toMatch(/^\$2[aby]\$12\$/);
     await prisma.user.update({ where: { id: user.id }, data: { emailVerified: true } });
     await expect(login({ email: address, password })).resolves.toHaveProperty("accessToken");
 

@@ -76,6 +76,36 @@ describeDb(SUITE, () => {
     await DatabaseClient.disconnect();
   });
 
+  it.each([
+    [undefined, 7],
+    [false, 7],
+    [true, 30],
+  ])(
+    "remember me %s: the login and its token last %i days, also after a new token",
+    async (rememberMe, days) => {
+      await prisma.session.deleteMany({ where: { userId } });
+      const { refreshToken } = await login({ email, password, rememberMe });
+      const ends = Date.now() + days * 86_400_000;
+      for (const token of [refreshToken, await rotate(refreshToken)]) {
+        const { exp } = jwt.decode(token) as { exp: number };
+        expect(Math.abs(exp * 1000 - ends)).toBeLessThan(10_000);
+      }
+      const [row] = await sessions();
+      expect(Math.abs(row.expiresAt.getTime() - ends)).toBeLessThan(10_000);
+    },
+  );
+
+  it("renews when the database takes longer than Prisma's 2 seconds to give a connection", async () => {
+    // Every connection of the pool is busy, as when Neon wakes up
+    const holders = Array.from(
+      { length: Number(process.env.DATABASE_POOL_MAX) },
+      () => prisma.$queryRaw`SELECT 1 FROM pg_sleep(3)`,
+    );
+    const { accessToken } = await refreshAccessToken(first.refreshToken, { rotate: true });
+    expect(accessToken).toBeTruthy();
+    await Promise.all(holders);
+  });
+
   it("gives a new token each time, for the same login, without making it last longer", async () => {
     const [before] = await sessions();
     const second = await rotate(first.refreshToken);

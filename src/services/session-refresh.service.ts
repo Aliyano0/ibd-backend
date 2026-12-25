@@ -14,6 +14,9 @@ import { hashToken } from "@utils/token-hash.js";
 /** Calls that left the browser together may still carry the token that was just replaced. */
 export const PARALLEL_CALLS_MS = 60_000;
 
+/** A page of the admin area renews many times at once, and those calls wait for each other. */
+const LOCK_WAIT_MS = 15_000;
+
 /** The login a refresh token belongs to. Tokens made before spec 071 do not name it and are found by their hash. */
 export const findSessionId = async (refreshToken: string): Promise<string | null> => {
   const named = readRefreshTokenSession(refreshToken);
@@ -46,76 +49,81 @@ const refreshLocked = (
   refreshToken: string,
   rotate: boolean,
 ): Promise<Refreshed | Refusal> =>
-  prisma.$transaction(async (tx) => {
-    // One refresh of a login at a time, so parallel calls agree on one successor
-    await tx.$queryRaw`SELECT "id" FROM "sessions" WHERE "id" = ${sessionId} FOR UPDATE`;
-    const session = await tx.session.findUnique({
-      where: { id: sessionId },
-      include: {
-        user: { select: { id: true, email: true, role: true, tokenVersion: true, isActive: true } },
-      },
-    });
-    if (!session) return "gone";
-    if (session.expiresAt < new Date()) return "expired";
-    if (!session.user.isActive) return "inactive";
+  prisma.$transaction(
+    async (tx) => {
+      // One refresh of a login at a time, so parallel calls agree on one successor
+      await tx.$queryRaw`SELECT "id" FROM "sessions" WHERE "id" = ${sessionId} FOR UPDATE`;
+      const session = await tx.session.findUnique({
+        where: { id: sessionId },
+        include: {
+          user: {
+            select: { id: true, email: true, role: true, tokenVersion: true, isActive: true },
+          },
+        },
+      });
+      if (!session) return "gone";
+      if (session.expiresAt < new Date()) return "expired";
+      if (!session.user.isActive) return "inactive";
 
-    const now = new Date();
-    const isRecent = (at: Date | null) =>
-      at !== null && now.getTime() - at.getTime() < PARALLEL_CALLS_MS;
-    const replacement = (tokenId: string, issuedAt: Date) =>
-      generateReplacementRefreshToken({
-        userId: session.userId,
+      const now = new Date();
+      const isRecent = (at: Date | null) =>
+        at !== null && now.getTime() - at.getTime() < PARALLEL_CALLS_MS;
+      const replacement = (tokenId: string, issuedAt: Date) =>
+        generateReplacementRefreshToken({
+          userId: session.userId,
+          sessionId,
+          tokenId,
+          issuedAt,
+          expiresAt: session.expiresAt,
+        });
+
+      const hash = hashToken(refreshToken);
+      const next =
+        session.nextTokenId && session.nextIssuedAt
+          ? replacement(session.nextTokenId, session.nextIssuedAt)
+          : null;
+      const isCurrent = session.refreshTokenHash === hash || session.refreshToken === refreshToken;
+      const isNext = next !== null && next === refreshToken;
+      const isJustReplaced = session.previousTokenHash === hash && isRecent(session.confirmedAt);
+      if (!isCurrent && !isNext && !isJustReplaced) return "reused";
+
+      const accessToken = generateAccessToken({
+        id: session.user.id,
+        email: session.user.email,
+        role: session.user.role,
+        tokenVersion: session.user.tokenVersion,
         sessionId,
-        tokenId,
-        issuedAt,
-        expiresAt: session.expiresAt,
       });
 
-    const hash = hashToken(refreshToken);
-    const next =
-      session.nextTokenId && session.nextIssuedAt
-        ? replacement(session.nextTokenId, session.nextIssuedAt)
+      // The browser has the new token: from here on it is the current one
+      const confirmed = isNext
+        ? {
+            refreshToken: null,
+            refreshTokenHash: hash,
+            previousTokenHash: session.refreshTokenHash,
+            confirmedAt: now,
+            nextTokenId: null,
+            nextIssuedAt: null,
+          }
         : null;
-    const isCurrent = session.refreshTokenHash === hash || session.refreshToken === refreshToken;
-    const isNext = next !== null && next === refreshToken;
-    const isJustReplaced = session.previousTokenHash === hash && isRecent(session.confirmedAt);
-    if (!isCurrent && !isNext && !isJustReplaced) return "reused";
 
-    const accessToken = generateAccessToken({
-      id: session.user.id,
-      email: session.user.email,
-      role: session.user.role,
-      tokenVersion: session.user.tokenVersion,
-      sessionId,
-    });
+      if (!rotate || isJustReplaced) {
+        if (confirmed) await tx.session.update({ where: { id: sessionId }, data: confirmed });
+        return { accessToken };
+      }
+      if (isCurrent && next && isRecent(session.nextIssuedAt)) {
+        return { accessToken, refreshToken: next };
+      }
 
-    // The browser has the new token: from here on it is the current one
-    const confirmed = isNext
-      ? {
-          refreshToken: null,
-          refreshTokenHash: hash,
-          previousTokenHash: session.refreshTokenHash,
-          confirmedAt: now,
-          nextTokenId: null,
-          nextIssuedAt: null,
-        }
-      : null;
-
-    if (!rotate || isJustReplaced) {
-      if (confirmed) await tx.session.update({ where: { id: sessionId }, data: confirmed });
-      return { accessToken };
-    }
-    if (isCurrent && next && isRecent(session.nextIssuedAt)) {
-      return { accessToken, refreshToken: next };
-    }
-
-    const tokenId = randomUUID();
-    await tx.session.update({
-      where: { id: sessionId },
-      data: { ...confirmed, nextTokenId: tokenId, nextIssuedAt: now },
-    });
-    return { accessToken, refreshToken: replacement(tokenId, now) };
-  });
+      const tokenId = randomUUID();
+      await tx.session.update({
+        where: { id: sessionId },
+        data: { ...confirmed, nextTokenId: tokenId, nextIssuedAt: now },
+      });
+      return { accessToken, refreshToken: replacement(tokenId, now) };
+    },
+    { timeout: LOCK_WAIT_MS },
+  );
 
 /**
  * Refresh access token using refresh token

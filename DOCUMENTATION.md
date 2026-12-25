@@ -1302,7 +1302,7 @@ The full contract, rules and examples are in `specs/045-homepage-support-apis-AP
 The system uses a dual-token approach:
 
 1. **Access Token**: Short-lived (15 minutes), contains user ID, email, and role
-2. **Refresh Token**: Long-lived (7 days), used to obtain new access tokens
+2. **Refresh Token**: Long-lived (7 days, or 30 with `rememberMe` at sign-in; spec 071 §6), used to obtain new access tokens
 
 ### Token Flow
 
