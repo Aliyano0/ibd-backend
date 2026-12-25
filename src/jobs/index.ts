@@ -1,6 +1,7 @@
 import cron from "node-cron";
 import { runDetached } from "@utils/detached.js";
-import { withJobMetrics } from "@utils/job-metrics.js";
+import { withJobMetrics, type JobName } from "@utils/job-metrics.js";
+import { NIGHTLY_TIMEZONE, nightlyAt } from "@utils/nightly-window.js";
 import { gateXPaySweep } from "@utils/xpay-work.js";
 import logger from "@utils/logger.js";
 import { abandonedCartEmailJob } from "./abandoned-cart-email.job.js";
@@ -52,35 +53,37 @@ export const initializeJobs = (): void => {
   // `withJobMetrics` re-throws after counting, so `runDetached` below still sees the failure —
   // the count never replaces the log.
 
-  // Abandoned cart recovery emails — every 3 hours, on the hour (spec 049 §5). Drafts only become
-  // eligible 6 h after their last edit, so an hourly poll mostly found nothing while holding the Neon
-  // compute awake; 3 h delays an email by at most 3 h. 00/06/12/18 coincide with the XPay idle checks.
-  cron.schedule("0 */3 * * *", () => {
-    runDetached(
-      "job.abandoned-cart-email",
-      withJobMetrics("abandoned-cart-email", abandonedCartEmailJob),
-    );
-  });
+  // ── The nightly jobs (spec 073) ───────────────────────────────────────
+  // All from 04:00 Pakistan time, a minute apart, so they wake the database once a day between them. Separate crons and
+  // not one after the other: a job that hangs or fails must not stop the next. Keep the last one within 5 minutes of the
+  // first: jobs that are switched off ask nothing, and in a longer gap the database would stop and start again.
+  const nightly = (minute: number, job: JobName, run: () => Promise<void>): void => {
+    cron.schedule(nightlyAt(minute), () => runDetached(`job.${job}`, withJobMetrics(job, run)), {
+      timezone: NIGHTLY_TIMEZONE,
+    });
+  };
 
-  // Cleanup (expired drafts + orphan tmp receipts) — daily at 2 AM
-  cron.schedule("0 2 * * *", () => {
-    runDetached("job.cleanup", withJobMetrics("cleanup", cleanupJob));
-  });
+  // Expired drafts, orphan receipts, retention.
+  nightly(0, "cleanup", cleanupJob);
 
-  // Review invites (spec 056 §5) — daily at 10:00 Pakistan time. The job itself no-ops while the
-  // feature switch is off; missed days are caught up by the next run's due query.
-  cron.schedule(
-    "0 10 * * *",
-    () => {
-      runDetached(
-        "job.review-invites",
-        withJobMetrics("review-invites", async () => {
-          await sendDueReviewInvites();
-        }),
-      );
-    },
-    { timezone: "Asia/Karachi" },
-  );
+  // D5: daily money report (Spec 041 §12.7). After the cleanup so its numbers reflect the night's retention work.
+  nightly(1, "xpay.reconcile-report", sendXPayReconciliationReport);
+
+  // Spec 041 §13: the daily *monitoring* digest: one email describing what is standing (firing and pending), the three
+  // derived gauges and the last 24 h of counters. After the D5 report on purpose: the digest reports
+  // `increase(xpay_reconcile_report_sent_total[24h])`, so this order makes that number deterministic ("1", the report
+  // that just went out) instead of a race. It is the *state*-based counterpart to Alertmanager's event-based emails:
+  // see src/jobs/ops-digest.job.ts and monitoring/ARCHITECTURE.md §7.
+  //
+  // **Paused while the monitoring stack is unwired** (spec 041 changelog 2.2g): the job no-ops unless
+  // `OPS_DIGEST_ENABLED=true`, otherwise a deployment with no Prometheus would email "monitoring unreachable" daily.
+  nightly(2, "ops-digest", sendOpsDigest);
+
+  // Review invites (spec 056 §5). No-ops while the feature switch is off; missed days are caught up by the next run.
+  nightly(3, "review-invites", () => sendDueReviewInvites());
+
+  // Abandoned cart recovery emails, for drafts left alone for 6 hours. Last, so they arrive nearest to morning.
+  nightly(4, "abandoned-cart-email", abandonedCartEmailJob);
 
   // ── XPay reconciliation (Spec 041 §8.3) ───────────────────────────────
   //
@@ -123,38 +126,12 @@ export const initializeJobs = (): void => {
     runDetached("job.xpay.sweep-abandoned", withJobMetrics("xpay.sweep-abandoned", sweepAbandoned));
   });
 
-  // D5 — daily money-reconciliation digest (Spec 041 §12.7). After the 2 AM
-  // cleanup so its numbers reflect the night's retention work.
-  cron.schedule("0 3 * * *", () => {
-    runDetached(
-      "job.xpay.reconcile-report",
-      withJobMetrics("xpay.reconcile-report", sendXPayReconciliationReport),
-    );
-  });
-
-  // Spec 041 §13 — the daily *monitoring* digest: one email describing what is standing
-  // (firing and pending), the three derived gauges and the last 24 h of counters. Shares the
-  // idle 3 AM window with the D5 report, offset by five minutes on purpose: the digest reports
-  // `increase(xpay_reconcile_report_sent_total[24h])`, so running after the report makes that
-  // number deterministic ("1", the report that just went out) instead of a race.
-  //
-  // It is deliberately the *state*-based counterpart to Alertmanager's event-based emails —
-  // see src/jobs/ops-digest.job.ts and monitoring/ARCHITECTURE.md §7.
-  //
-  // **Paused while the monitoring stack is unwired** (spec 041 changelog 2.2g). The schedule
-  // below still exists so re-wiring is a one-variable change, but the job itself no-ops unless
-  // `OPS_DIGEST_ENABLED=true` — otherwise a deployment with no Prometheus would email
-  // "monitoring unreachable" every morning at 03:05.
-  cron.schedule("5 3 * * *", () => {
-    runDetached("job.ops-digest", withJobMetrics("ops-digest", sendOpsDigest));
-  });
-
   // Spec 057 §7.3: catch up on deal boundaries missed while down, then wait for the next one. Not a cron: it
   // sleeps until the next start or end and queries the database only then.
   runDetached("job.deal-boundary-start", startDealBoundaryScheduler);
 
   initialized = true;
   logger.info(
-    "Scheduled jobs initialized (abandoned-cart every 3h, cleanup daily 2AM, XPay reconcile 10m/replay 15m/sweep 15m, XPay report daily 3AM, monitoring digest daily 3:05AM)",
+    "Scheduled jobs initialized (nightly from 04:00 Pakistan time: cleanup, XPay report, monitoring digest, review invites, abandoned carts; XPay reconcile 10m/replay 15m/sweep 15m while there is XPay work)",
   );
 };

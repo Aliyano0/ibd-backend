@@ -8,7 +8,7 @@
  * Why this exists next to Alertmanager: Alertmanager's job is to **interrupt** a human, and
  * it does that per rule with its own timing (first email in ~1 min, then a repeat per
  * `repeat_interval`). This job is the opposite half of the same design — one scheduled
- * summary, at **03:00 Asia/Karachi**, the idle window the D5 report already uses, so that
+ * summary, right after the D5 report in the nightly window (spec 073), so that
  * everything which is *not* urgent still gets read in the morning instead of being muted at
  * night and forgotten. The two are deliberately not redundant:
  *
@@ -460,7 +460,7 @@ const renderDigestHtml = (sections: DigestSection[]): string => {
     title: "IBD ops digest",
     heading: "Daily monitoring digest",
     intro:
-      "One snapshot a day, sent at 03:00 Karachi time (spec 041 §13). Alerts that matter now are emailed " +
+      "One snapshot a day, sent at about 04:00 Karachi time (spec 041 §13). Alerts that matter now are emailed " +
       "separately by Alertmanager the moment they fire.",
     attention: waiting.length ? `Needs a look: ${waiting.join(" · ")}` : undefined,
     sections: sections.map((entry) => ({
@@ -492,7 +492,7 @@ const renderDigestHtml = (sections: DigestSection[]): string => {
 export const sendOpsDigest = async (): Promise<void> => {
   // **Opt-in, and off by default since 2026-09-26.** The digest reads Prometheus, and the
   // monitoring stack is unwired (built and verified, but not deployed — spec 041 changelog
-  // 2.2g), so leaving it enabled would email "monitoring unreachable" every morning at 03:05.
+  // 2.2g), so leaving it enabled would email "monitoring unreachable" every morning.
   // Re-enabling it is one variable (`OPS_DIGEST_ENABLED=true`) once the stack is hosted again;
   // nothing in this file has to change.
   if (process.env.OPS_DIGEST_ENABLED !== "true") {

@@ -16,15 +16,14 @@
  *
  * Work stays "possible" for `XPAY_ORDER_ABANDON_HOURS + 1 h` after the last signal, because that is
  * how long an order can wait before the abandoned-order sweep is the thing that closes it. Past that
- * window an idle process still checks at 00:00, 06:00, 12:00 and 18:00 server time (the hourly
- * abandoned-cart job runs at :00 too, so the checks share a wake-up) and once on the first tick
- * after boot, so a missed signal costs hours, never correctness.
+ * window an idle process still checks once a night, at the start of the nightly jobs so they share a
+ * wake-up (spec 073), and once on the first tick after boot, so a missed signal costs at most a day,
+ * never correctness.
  */
 
 import { XPAY_CONFIG } from "@config/xpay.js";
 import logger from "@utils/logger.js";
-
-const IDLE_CHECK_EVERY_HOURS = 6;
+import { isNightlyStart } from "@utils/nightly-window.js";
 
 let lastWorkAt = 0;
 
@@ -35,9 +34,6 @@ export const markXPayWork = (): void => {
 
 const workIsPossible = (): boolean =>
   Date.now() - lastWorkAt < (XPAY_CONFIG.orderAbandonHours + 1) * 3_600_000;
-
-const idleCheckIsDue = (now: Date): boolean =>
-  now.getMinutes() === 0 && now.getHours() % IDLE_CHECK_EVERY_HOURS === 0;
 
 /**
  * Wraps a sweep so a tick with no possible work returns without touching the database.
@@ -50,7 +46,7 @@ export const gateXPaySweep = (name: string, sweep: () => Promise<void>): (() => 
   let ranSinceBoot = false;
 
   return async (): Promise<void> => {
-    if (ranSinceBoot && !workIsPossible() && !idleCheckIsDue(new Date())) {
+    if (ranSinceBoot && !workIsPossible() && !isNightlyStart(new Date())) {
       logger.debug(`[XPayReconcile] ${name}: no XPay activity recently — tick skipped`);
       return;
     }

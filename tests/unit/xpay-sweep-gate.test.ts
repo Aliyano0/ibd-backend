@@ -77,23 +77,27 @@ describe("gateXPaySweep", () => {
     expect(sweep).toHaveBeenCalledTimes(1);
   });
 
-  it("still checks an idle database at the top of every 6th hour", async () => {
-    setClock(22, 3, 10);
+  it("checks an idle database once a night, at 04:00 Pakistan time whatever the server's zone", async () => {
+    const at = (utcHour: number, minute: number): void => {
+      jest.setSystemTime(new Date(Date.UTC(2026, 9, 24, utcHour, minute, 0)));
+    };
+    at(3, 10);
     const sweep = jest.fn(async () => {});
     const gated = gateXPaySweep("t5", sweep);
     await gated(); // boot tick
 
-    setClock(22, 5, 0); // hour 5 — not a check hour
-    await gated();
-    setClock(22, 6, 10); // hour 6 but :10 — not the top of the hour
+    for (const hour of Array.from({ length: 24 }, (_, i) => i)) {
+      if (hour === 23) continue;
+      at(hour, 0); // the old checks at 00, 06, 12 and 18 are among these
+      await gated();
+    }
+    at(23, 10); // 04:10
     await gated();
     expect(sweep).toHaveBeenCalledTimes(1);
 
-    setClock(22, 6, 0); // 06:00 — idle check
+    at(23, 0); // 04:00
     await gated();
-    setClock(22, 12, 0); // 12:00 — idle check
-    await gated();
-    expect(sweep).toHaveBeenCalledTimes(3);
+    expect(sweep).toHaveBeenCalledTimes(2);
   });
 
   it("lets a failing sweep reject (the sweeps contain their own failures; the gate adds none)", async () => {

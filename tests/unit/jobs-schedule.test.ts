@@ -5,7 +5,7 @@
  */
 import { jest, describe, it, expect, beforeAll, beforeEach, afterAll } from "@jest/globals";
 
-const crons: Array<{ expression: string; tick: () => void }> = [];
+const crons: Array<{ expression: string; tick: () => void; timezone?: string | undefined }> = [];
 const job = () => jest.fn(async () => {});
 const reconcile = job();
 const replay = job();
@@ -15,7 +15,8 @@ const abandonedCart = job();
 jest.mock("@utils/logger.js");
 jest.unstable_mockModule("node-cron", () => ({
   default: {
-    schedule: (expression: string, tick: () => void) => crons.push({ expression, tick }),
+    schedule: (expression: string, tick: () => void, options?: { timezone?: string }) =>
+      crons.push({ expression, tick, timezone: options?.timezone }),
   },
 }));
 jest.unstable_mockModule("../../src/jobs/xpay-reconciliation.job.js", () => ({
@@ -43,9 +44,9 @@ const { markXPayWork } = await import("@utils/xpay-work.js");
 
 const FREQUENT = ["*/10 * * * *", "*/15 * * * *"];
 
-/** Runs the 10- and 15-minute crons once, as node-cron would, at the given local time */
+/** Runs the 10- and 15-minute crons once, as node-cron would, at the given Pakistan time */
 const tickAt = async (hour: number, minute: number): Promise<void> => {
-  jest.setSystemTime(new Date(2026, 11, 21, hour, minute, 0));
+  jest.setSystemTime(new Date(Date.UTC(2026, 11, 21, hour - 5, minute, 0)));
   for (const { expression, tick } of crons) {
     if (FREQUENT.includes(expression)) tick();
   }
@@ -86,18 +87,35 @@ describe("scheduled jobs, as they are wired", () => {
     expect(sweeps()).toEqual([1, 1, 1]);
   });
 
-  it("still looks every six hours, in case a signal was missed", async () => {
+  it("still looks once a night, together with the nightly jobs, in case a signal was missed", async () => {
     await tickAt(12, 0);
+    await tickAt(18, 0);
+    expect(sweeps()).toEqual([0, 0, 0]);
+    await tickAt(24 + 4, 0);
     expect(sweeps()).toEqual([1, 1, 1]);
-    await tickAt(12, 10);
+    await tickAt(24 + 4, 10);
     expect(sweeps()).toEqual([1, 1, 1]);
   });
 
+  it("wakes the database once a night: every other cron is in one unbroken run at 04:00 (spec 073)", () => {
+    const nightly = crons.filter(({ expression }) => !FREQUENT.includes(expression));
+    expect(nightly).toHaveLength(5);
+    expect(new Set(nightly.map(({ timezone }) => timezone))).toEqual(new Set(["Asia/Karachi"]));
+    const minutes = nightly.map(({ expression }) => {
+      expect(expression).toMatch(/^\d+ 4 \* \* \*$/);
+      return Number(expression.split(" ")[0]);
+    });
+    minutes.sort((a, b) => a - b);
+    expect(minutes[0]).toBe(0); // with the XPay check
+    // Neon stops 5 minutes after the last query, and any job in between may be switched off
+    expect(minutes.at(-1)).toBeLessThan(5);
+  });
+
   it("goes back to every tick as soon as there is XPay work", async () => {
-    jest.setSystemTime(new Date(2026, 11, 21, 13, 5, 0));
+    jest.setSystemTime(new Date(Date.UTC(2026, 11, 22, 8, 5, 0)));
     markXPayWork();
-    await tickAt(13, 10);
-    await tickAt(13, 20);
+    await tickAt(24 + 13, 10);
+    await tickAt(24 + 13, 20);
     expect(sweeps()).toEqual([2, 2, 2]);
   });
 });

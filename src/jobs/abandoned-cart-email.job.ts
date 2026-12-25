@@ -10,12 +10,15 @@ import { savedCheckoutEmail, markAbandonedEmailSent } from "@services/draft-orde
  * Finds draft orders left behind 6+ hours ago that haven't been emailed yet,
  * sends a recovery email with a resume link, and marks them sent.
  *
- * Anti-spam: one abandoned email per recipient email per 24 hours, enforced
+ * Runs once a night (spec 073).
+ *
+ * Anti-spam: one abandoned email per recipient email per night, enforced
  * both per-draft (lastAbandonedEmailAt) and across drafts (in-job check).
  */
 
 const DELAY_HOURS = parseInt(process.env.ABANDONED_CART_EMAIL_DELAY_HOURS || "6", 10);
-const ANTI_SPAM_WINDOW_MS = 24 * 60 * 60 * 1000;
+// An hour short of a day: a full day would skip every second night, whenever a run starts a moment earlier than the last
+const ANTI_SPAM_WINDOW_MS = 23 * 60 * 60 * 1000;
 
 export const abandonedCartEmailJob = async (): Promise<void> => {
   const startedAt = Date.now();
